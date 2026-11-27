@@ -18,7 +18,7 @@ import {
   Lock,
   Calendar,
   Scale,
-  Clock
+  Clock as ClockIcon
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -449,7 +449,7 @@ export default function BatchImportModal({
             `wh-${whName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
 
           const newBatch: Batch = {
-            id: row.data.batchId || `BAT-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            id: row.data.batchId || `BAT-${DomainClock.getCurrentDate().getTime()}-${Math.floor(Math.random() * 1000)}`,
             itemId: row.data.itemId!,
             batchNumber: row.data.batchNumber,
             warehouseId: resolvedWhId,

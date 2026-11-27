@@ -43,7 +43,7 @@ export function createAuditEvent(params: AuditEventParams): StrictAuditEvent {
   const entityType = params.entityType?.trim() || 'General';
 
   return {
-    id: `LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    id: `LOG-${Clock.getCurrentDate().getTime()}-${Math.floor(Math.random() * 1000)}`,
     timestamp,
     operatorName,
     user: operatorName,

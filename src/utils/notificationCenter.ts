@@ -8,6 +8,7 @@ import {
   Staff
 } from '../types';
 import { calculateExpiryStatus, APP_REFERENCE_DATE } from './batchImport';
+import { Clock } from '../rules/clock';
 
 export type NotificationType =
   | 'out_of_stock'
@@ -223,7 +224,7 @@ export function generateNotifications(params: {
 
   // Helper to calculate days difference
   const getDaysAgo = (dateStr: string) => {
-    const time = new Date(dateStr).getTime();
+    const time = Clock.parse(dateStr);
     if (isNaN(time)) return 0;
     return Math.max(0, Math.floor((refTime - time) / (1000 * 60 * 60 * 24)));
   };
@@ -421,7 +422,7 @@ export function generateNotifications(params: {
       const isPaid = invoice.status === 'paid' || invoice.status === 'void';
       if (isPaid) continue;
 
-      const dueTime = new Date(invoice.dueDate).getTime();
+      const dueTime = Clock.parse(invoice.dueDate);
       const isPastDue = !isNaN(dueTime) && dueTime < refTime;
       const isOverdue = invoice.status === 'overdue' || isPastDue;
 
@@ -520,7 +521,7 @@ export function generateNotifications(params: {
     // If snoozed and snooze has not expired yet, skip
     const snoozeUntil = updatedSnoozedMap[notif.id];
     if (snoozeUntil) {
-      if (new Date(snoozeUntil).getTime() > refTime) {
+      if (Clock.parse(snoozeUntil) > refTime) {
         return false;
       } else {
         // Snooze expired, remove from snooze map

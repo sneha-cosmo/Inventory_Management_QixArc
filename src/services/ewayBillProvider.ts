@@ -119,7 +119,7 @@ export class MockEwayBillProvider implements EwayBillProvider {
     const toAddr = (request.toParty.addressLines || [request.toParty.place]).join(', ');
 
     const newEwb: EwayBill = {
-      id: `EWB-${Date.now()}`,
+      id: `EWB-${Clock.getCurrentDate().getTime()}`,
       ewbNo,
       ewbDate: nowIso,
       validUpto: validity.validUptoString,

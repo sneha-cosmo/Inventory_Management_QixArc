@@ -40,7 +40,7 @@ export function calculateExpiryStatus(expiryDateStr: string, referenceDate: Date
   label: string;
   badgeClass: string;
 } {
-  const expiryTime = new Date(expiryDateStr).getTime();
+  const expiryTime = Clock.parse(expiryDateStr);
   const refTime = referenceDate.getTime();
   
   if (isNaN(expiryTime)) {
@@ -115,7 +115,7 @@ export function parseFlexibleDate(val: any): {
     const serial = parseFloat(trimmed);
     // Excel bug: 1900 leap year offset
     const utcDays = serial - 25569;
-    const dateObj = new Date(utcDays * 86400 * 1000);
+    const dateObj = Clock.fromDate(utcDays * 86400 * 1000);
     if (!isNaN(dateObj.getTime())) {
       const year = dateObj.getUTCFullYear();
       const month = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
@@ -151,7 +151,7 @@ export function parseFlexibleDate(val: any): {
     }
 
     // Check specific days in month
-    const daysInMonth = new Date(year, month, 0).getDate();
+    const daysInMonth = Clock.getDaysInMonth(year, month);
     if (day > daysInMonth) {
       return { dateString: null, formattedDisplay: trimmed, error: `Invalid day (${day}) for month ${month} in year ${year}` };
     }
@@ -374,8 +374,8 @@ export function validateBulkImportBatches(
 
     // Chronological order: Expiry must be after Manufacturing date
     if (parsedMfg.dateString && parsedExp.dateString) {
-      const mfgTime = new Date(parsedMfg.dateString).getTime();
-      const expTime = new Date(parsedExp.dateString).getTime();
+      const mfgTime = Clock.parse(parsedMfg.dateString);
+      const expTime = Clock.parse(parsedExp.dateString);
       if (expTime <= mfgTime) {
         errors.push(`Expiry date (${parsedExp.dateString}) must be after manufacturing date (${parsedMfg.dateString})`);
       }

@@ -110,7 +110,12 @@ import {
   INITIAL_SUPPLIERS,
   INITIAL_PURCHASE_ORDERS,
   INITIAL_ADJUSTMENTS,
-  INITIAL_EWAY_BILLS
+  INITIAL_EWAY_BILLS,
+  INITIAL_BATCHES,
+  INITIAL_STAFF,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_TRANSFERS,
+  INITIAL_SYNC_STATUSES
 } from './constants';
 
 import { LOCALES, Language, tText } from './locales';
@@ -171,193 +176,7 @@ import {
 } from './rules/permissions';
 import { createAuditEvent } from './rules/audit';
 
-const INITIAL_BATCHES: Batch[] = [
-  {
-    id: 'BAT-001',
-    itemId: '1',
-    batchNumber: 'BAT-COT-26A',
-    manufactureDate: AppClock.offsetDaysString(-140),
-    expiryDate: AppClock.offsetDaysString(6), // Critical warning (< 7 days)
-    quantity: 150,
-    warehouseId: 'wh-1'
-  },
-  {
-    id: 'BAT-002',
-    itemId: '1',
-    batchNumber: 'BAT-COT-26B',
-    manufactureDate: AppClock.offsetDaysString(-100),
-    expiryDate: AppClock.offsetDaysString(14), // Near warning (< 15 days)
-    quantity: 200,
-    warehouseId: 'wh-1'
-  },
-  {
-    id: 'BAT-003',
-    itemId: '1',
-    batchNumber: 'BAT-COT-26C',
-    manufactureDate: AppClock.offsetDaysString(-50),
-    expiryDate: AppClock.offsetDaysString(190), // Healthy
-    quantity: 150,
-    warehouseId: 'wh-2'
-  },
-  {
-    id: 'BAT-004',
-    itemId: '2',
-    batchNumber: 'BAT-THR-26A',
-    manufactureDate: AppClock.offsetDaysString(-190),
-    expiryDate: AppClock.offsetDaysString(-14), // Expired
-    quantity: 30,
-    warehouseId: 'wh-1'
-  },
-  {
-    id: 'BAT-005',
-    itemId: '2',
-    batchNumber: 'BAT-THR-26B',
-    manufactureDate: AppClock.offsetDaysString(-80),
-    expiryDate: AppClock.offsetDaysString(28), // Warning Warning (< 30 days)
-    quantity: 50,
-    warehouseId: 'wh-2'
-  },
-  {
-    id: 'BAT-006',
-    itemId: '3',
-    batchNumber: 'BAT-BTN-26A',
-    manufactureDate: AppClock.offsetDaysString(-140),
-    expiryDate: AppClock.offsetDaysString(55), // Healthy
-    quantity: 1200,
-    warehouseId: 'wh-1'
-  },
-  {
-    id: 'BAT-007',
-    itemId: '3',
-    batchNumber: 'BAT-BTN-26B',
-    manufactureDate: AppClock.offsetDaysString(-75),
-    expiryDate: AppClock.offsetDaysString(290), // Healthy
-    quantity: 800,
-    warehouseId: 'wh-2'
-  }
-];
-
-export const INITIAL_STAFF: Staff[] = [
-  {
-    id: 'STF-001',
-    name: 'Sneha R.',
-    email: 'snehar2007@gmail.com',
-    role: 'admin',
-    lastActive: AppClock.offsetDaysString(0) + ' 17:15',
-    permissions: {
-      editInventory: true,
-      manageBatches: true,
-      makeAdjustments: true,
-      executeRecall: true,
-      manageSuppliers: true,
-      createOrders: true,
-      recordPayments: true,
-      viewReports: true,
-      manageStaff: true
-    }
-  },
-  {
-    id: 'STF-002',
-    name: 'Amit Sharma',
-    email: 'amit.inventory@company.com',
-    role: 'inventory_manager',
-    lastActive: AppClock.offsetDaysString(0) + ' 16:30',
-    permissions: {
-      editInventory: true,
-      manageBatches: true,
-      makeAdjustments: true,
-      executeRecall: true,
-      manageSuppliers: true,
-      createOrders: true,
-      recordPayments: false,
-      viewReports: true,
-      manageStaff: false
-    }
-  },
-  {
-    id: 'STF-003',
-    name: 'Priya Patel',
-    email: 'priya.billing@company.com',
-    role: 'billing_clerk',
-    lastActive: AppClock.offsetDaysString(0) + ' 17:01',
-    permissions: {
-      editInventory: false,
-      manageBatches: false,
-      makeAdjustments: false,
-      executeRecall: false,
-      manageSuppliers: false,
-      createOrders: true,
-      recordPayments: true,
-      viewReports: true,
-      manageStaff: false
-    }
-  },
-  {
-    id: 'STF-004',
-    name: 'Rohan Das',
-    email: 'rohan.viewer@company.com',
-    role: 'viewer',
-    lastActive: AppClock.offsetDaysString(-1) + ' 11:20',
-    permissions: {
-      editInventory: false,
-      manageBatches: false,
-      makeAdjustments: false,
-      executeRecall: false,
-      manageSuppliers: false,
-      createOrders: false,
-      recordPayments: false,
-      viewReports: false,
-      manageStaff: false
-    }
-  }
-];
-
-export const INITIAL_AUDIT_LOGS: AuditLog[] = [
-  {
-    id: 'LOG-1',
-    timestamp: AppClock.offsetDays(-1).toISOString(),
-    action: 'Create Sales Order',
-    entityType: 'SalesOrder',
-    entityId: 'SO-001',
-    details: 'SO created for customer Tech Solutions Ltd. GST Calculated: ₹14,500.00 (CGST+SGST). Invoice generated.',
-    operatorId: 'STF-003',
-    operatorName: 'Priya Patel',
-    operatorRole: 'billing_clerk'
-  },
-  {
-    id: 'LOG-2',
-    timestamp: AppClock.offsetDays(-1).toISOString(),
-    action: 'Batch Recall',
-    entityType: 'Batch',
-    entityId: 'BAT-002',
-    details: 'Emergency product recall initiated for Lot #BAT-SHR-26A. Quarantined 500 items from active supply lines.',
-    operatorId: 'STF-002',
-    operatorName: 'Amit Sharma',
-    operatorRole: 'inventory_manager'
-  },
-  {
-    id: 'LOG-3',
-    timestamp: AppClock.offsetDays(-1).toISOString(),
-    action: 'Inventory Adjustment',
-    entityType: 'InventoryAdjustment',
-    entityId: 'adj-1',
-    details: 'DAMAGE correction of -45 kg for Cotton Yarn in Central Warehouse due to high humidity levels.',
-    operatorId: 'STF-002',
-    operatorName: 'Amit Sharma',
-    operatorRole: 'inventory_manager'
-  },
-  {
-    id: 'LOG-4',
-    timestamp: AppClock.offsetDays(-2).toISOString(),
-    action: 'Add Batch',
-    entityType: 'Batch',
-    entityId: 'BAT-005',
-    details: 'Batch LOT-BTN-26A created with 1,200 units of Finished Buttons.',
-    operatorId: 'STF-001',
-    operatorName: 'Sneha R.',
-    operatorRole: 'admin'
-  }
-];
+export { INITIAL_STAFF, INITIAL_AUDIT_LOGS };
 
 export default function App() {
   const [inventory, setInventory] = useState<InventoryItem[]>(INITIAL_INVENTORY);
@@ -434,57 +253,9 @@ export default function App() {
     return initial;
   });
 
-  const [transfers, setTransfers] = useState<StockTransfer[]>([
-    {
-      id: 'TRF-001',
-      itemId: '1',
-      quantity: 50,
-      sourceWarehouseId: 'wh-1',
-      destWarehouseId: 'wh-2',
-      date: AppClock.offsetDaysString(-8),
-      status: 'received',
-      trackingNumber: 'TRF-AWB-823901',
-      carrier: 'Blue Dart India',
-      transporterName: 'Blue Dart India',
-      transportMode: 'Road',
-      vehicleNumber: 'MH12AB1234',
-      approxDistanceKm: 150,
-      notes: 'Cotton Fiber balance realignment'
-    },
-    {
-      id: 'TRF-002',
-      itemId: '4',
-      quantity: 100,
-      sourceWarehouseId: 'wh-2',
-      destWarehouseId: 'wh-1',
-      date: AppClock.offsetDaysString(-1),
-      status: 'transit',
-      trackingNumber: 'TRF-AWB-109038',
-      carrier: 'Delhivery Surface Logistics',
-      transporterName: 'Delhivery Surface Logistics',
-      transportMode: 'Road',
-      vehicleNumber: 'MH14CD5678',
-      approxDistanceKm: 150,
-      notes: 'Golden lace urgent deployment for Mumbai sewing factory'
-    }
-  ]);
+  const [transfers, setTransfers] = useState<StockTransfer[]>(INITIAL_TRANSFERS);
 
-  const [syncStatuses, setSyncStatuses] = useState<BranchSyncStatus[]>([
-    {
-      warehouseId: 'wh-1',
-      lastSyncedAt: AppClock.offsetDaysString(0) + ' 02:15:00',
-      syncStatus: 'synced',
-      unresolvedChangesCount: 0,
-      latencyMs: 38
-    },
-    {
-      warehouseId: 'wh-2',
-      lastSyncedAt: AppClock.offsetDaysString(0) + ' 02:12:00',
-      syncStatus: 'synced',
-      unresolvedChangesCount: 0,
-      latencyMs: 45
-    }
-  ]);
+  const [syncStatuses, setSyncStatuses] = useState<BranchSyncStatus[]>(INITIAL_SYNC_STATUSES);
   
   const currentUser = useMemo(() => {
     return staff.find(s => s.id === currentStaffId) || staff[0];
@@ -1180,7 +951,7 @@ export default function App() {
   const handleGenerateIRN = (invoiceId: string) => {
     if (!checkActionPermission('generateInvoices', 'Generate E-Invoice & IRN')) return;
     const ackNo = Math.floor(1000000000 + Math.random() * 9000000000).toString();
-    const ackDate = new Date().toISOString().replace('T', ' ').substring(0, 19).replace(/-/g, '/');
+    const ackDate = AppClock.formatDateTime().replace(/-/g, '/');
     const irn = Array.from({length: 64}, () => Math.floor(Math.random()*16).toString(16)).join('');
     
     setInvoices(prevInvoices => prevInvoices.map(inv => {
@@ -1807,11 +1578,11 @@ export default function App() {
                   ));
 
                   // 4. Update / create batch
-                  const lotNum = batchNumber || `LOT-${targetPO.id.replace('PO-', '')}-${Date.now().toString().slice(-4)}`;
+                  const lotNum = batchNumber || `LOT-${targetPO.id.replace('PO-', '')}-${String(AppClock.getCurrentDate().getTime()).slice(-4)}`;
                   const expDate = expiryDate || AppClock.getCurrentDateString();
                   setBatches(prevBatches => [
                     {
-                      id: `BAT-${Date.now()}`,
+                      id: `BAT-${AppClock.getCurrentDate().getTime()}`,
                       itemId: item.itemId,
                       batchNumber: lotNum,
                       manufactureDate: AppClock.getCurrentDateString(),
@@ -1914,7 +1685,7 @@ export default function App() {
                     const itemBatchesIndices = updatedBatches
                       .map((b, index) => ({ b, index }))
                       .filter(entry => entry.b.itemId === soldItem.itemId && !entry.b.recalled && entry.b.quantity > 0)
-                      .sort((a, b) => new Date(a.b.manufactureDate).getTime() - new Date(b.b.manufactureDate).getTime());
+                      .sort((a, b) => AppClock.parse(a.b.manufactureDate) - AppClock.parse(b.b.manufactureDate));
                     
                     const totalDeductionsForThisItem: { batchNumber: string, qty: number }[] = [];
                     for (const entry of itemBatchesIndices) {
@@ -1960,7 +1731,7 @@ export default function App() {
                     orderId: so.id,
                     orderType: 'sales',
                     date: so.date,
-                    dueDate: new Date(new Date(so.date).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                    dueDate: AppClock.offsetDaysString(14, so.date),
                     totalAmount: finalInvoiceTotal,
                     paidAmount: 0,
                     status: 'unpaid',
@@ -2215,7 +1986,7 @@ export default function App() {
                     if (s.warehouseId === whId) {
                       return {
                         ...s,
-                        lastSyncedAt: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString(),
+                        lastSyncedAt: AppClock.formatDateTime(),
                         syncStatus: 'synced',
                         unresolvedChangesCount: 0
                       };
@@ -2229,7 +2000,7 @@ export default function App() {
                   setSyncStatuses(prev => prev.map(s => {
                     return {
                       ...s,
-                      lastSyncedAt: new Date().toLocaleDateString() + ' ' + new Date().toLocaleTimeString(),
+                      lastSyncedAt: AppClock.formatDateTime(),
                       syncStatus: 'synced',
                       unresolvedChangesCount: 0
                     };
@@ -2292,7 +2063,7 @@ function PlanningPage({ inventory, onAddOrder, language = 'en', currentUser }: {
 
     const newOrder: ProductionOrder = {
       id: orderId || `ORD-${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`,
-      date: new Date().toISOString().split('T')[0],
+      date: AppClock.getCurrentDateString(),
       status: 'planned',
       items: [{
         id: Math.random().toString(36).substr(2, 9),
@@ -2658,7 +2429,7 @@ function WarehousePage({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!can(currentUser, 'manageWarehouses')) return;
-    onAddWarehouse({ id: `wh-${Date.now()}`, name, location });
+    onAddWarehouse({ id: `wh-${AppClock.getCurrentDate().getTime()}`, name, location });
     setOpen(false);
     setName('');
     setLocation('');
@@ -2948,12 +2719,12 @@ function AdjustmentPage({ adjustments, inventory, warehouses, onAddAdjustment, l
     e.preventDefault();
     if (!canAdjust) return;
     onAddAdjustment({
-      id: `ADJ-${Date.now()}`,
+      id: `ADJ-${AppClock.getCurrentDate().getTime()}`,
       itemId: formData.itemId,
       warehouseId: formData.warehouseId,
       type: formData.type,
       quantity: Number(formData.quantity),
-      date: new Date().toISOString().split('T')[0],
+      date: AppClock.getCurrentDateString(),
       reason: formData.reason
     });
     setOpen(false);
@@ -3114,7 +2885,7 @@ function BatchPage({
     // Auto-fill manufactureDate if empty
     const mDate = formData.manufactureDate || AppClock.getCurrentDateString();
     onAddBatch({ 
-      id: `BAT-${Date.now()}`, 
+      id: `BAT-${AppClock.getCurrentDate().getTime()}`, 
       itemId: formData.itemId,
       batchNumber: formData.batchNumber || `BAT-LOT-${Math.floor(Math.random() * 10000)}`,
       manufactureDate: mDate,
@@ -3200,7 +2971,7 @@ function BatchPage({
   const fifoItemBatches = useMemo(() => {
     return enrichedBatches
       .filter(b => b.itemId === sandboxItemId)
-      .sort((a, b) => new Date(a.manufactureDate).getTime() - new Date(b.manufactureDate).getTime());
+      .sort((a, b) => AppClock.parse(a.manufactureDate) - AppClock.parse(b.manufactureDate));
   }, [enrichedBatches, sandboxItemId]);
 
   return (
@@ -3775,7 +3546,7 @@ function PurchasePage({
     if (!can(currentUser, 'createPO')) return;
     const total = Number(poData.quantity) * Number(poData.rate);
     onAddPO({
-      id: `PO-${Date.now()}`,
+      id: `PO-${AppClock.getCurrentDate().getTime()}`,
       supplierId: poData.supplierId,
       date: AppClock.getCurrentDateString(),
       status: 'pending',
@@ -3790,7 +3561,7 @@ function PurchasePage({
     e.preventDefault();
     if (!can(currentUser, 'manageSuppliers')) return;
     onAddSupplier({
-      id: `SUP-${Date.now()}`,
+      id: `SUP-${AppClock.getCurrentDate().getTime()}`,
       name: supData.name,
       contact: supData.contact,
       email: supData.email,
@@ -3807,9 +3578,7 @@ function PurchasePage({
     const alreadyReceived = item?.receivedQuantity || 0;
     const remaining = Math.max(0, ordered - alreadyReceived);
     
-    const nextYear = new Date(AppClock.getCurrentDate());
-    nextYear.setFullYear(nextYear.getFullYear() + 1);
-    const defaultExpiry = nextYear.toISOString().split('T')[0];
+    const defaultExpiry = AppClock.offsetDaysString(365);
     
     setReceivingPO(po);
     setReceiveData({
@@ -4068,7 +3837,7 @@ function PurchasePage({
               <div className="space-y-2"><Label>Email</Label><Input value={supData.email} onChange={e => setSupData({...supData, email: e.target.value})} /></div>
             </div>
             <Button className="w-full bg-indigo-600 text-white" onClick={() => {
-              onAddSupplier({ id: `SUP-${Date.now()}`, ...supData });
+              onAddSupplier({ id: `SUP-${AppClock.getCurrentDate().getTime()}`, ...supData });
               setSupData({ name: '', contact: '', email: '', category: '' });
             }}>Add Supplier</Button>
             <Separator />
@@ -4170,7 +3939,7 @@ function SalesPage({
 
     const customer = customers.find(c => c.id === formData.customerId);
     const total = requestedQty * Number(formData.rate);
-    const soId = `SO-${Date.now()}`;
+    const soId = `SO-${AppClock.getCurrentDate().getTime()}`;
     onAddSO({
       id: soId,
       customerId: formData.customerId,
@@ -4474,7 +4243,7 @@ function BillingPage({
   const stats = {
     totalOutstanding: invoices.filter(i => i.status !== 'paid').reduce((sum, i) => sum + (i.totalAmount - i.paidAmount), 0),
     totalReceived: payments.reduce((sum, p) => sum + p.amount, 0),
-    overdueInvoices: invoices.filter(i => i.status === 'unpaid' && new Date(i.dueDate) < new Date()).length
+    overdueInvoices: invoices.filter(i => i.status === 'unpaid' && AppClock.parse(i.dueDate) < AppClock.getCurrentDate().getTime()).length
   };
 
   const gstSummary = useMemo(() => {
@@ -4840,9 +4609,9 @@ function AddPaymentDialog({ open, onOpenChange, invoices, onAdd }: {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onAdd({
-      id: `PAY-${Date.now()}`,
+      id: `PAY-${AppClock.getCurrentDate().getTime()}`,
       invoiceId: formData.invoiceId,
-      date: new Date().toISOString().split('T')[0],
+      date: AppClock.getCurrentDateString(),
       amount: Number(formData.amount),
       method: formData.method,
       reference: formData.reference
@@ -4905,7 +4674,7 @@ function AddCustomerDialog({ open, onOpenChange, onAdd }: {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onAdd({
-      id: `cust-${Date.now()}`,
+      id: `cust-${AppClock.getCurrentDate().getTime()}`,
       ...formData
     });
     onOpenChange(false);
@@ -5196,8 +4965,8 @@ function AuditLogPage({ logs, language = 'en' }: { logs: AuditLog[], language?: 
                         <TableRow key={log.id} className="hover:bg-slate-50/50 align-top">
                           {/* Timestamp */}
                           <TableCell className="py-4 text-[10px] font-medium text-slate-400 font-mono w-24">
-                            {new Date(log.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                            <div className="text-[9px] mt-0.5">{new Date(log.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
+                            {AppClock.parseDate(log.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                            <div className="text-[9px] mt-0.5">{AppClock.parseDate(log.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
                           </TableCell>
 
                           {/* Employee Identity */}

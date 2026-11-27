@@ -136,7 +136,7 @@ export default function DeadStockDamagedPage({
       
       let lastDate = '';
       if (allDates.length > 0) {
-        allDates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+        allDates.sort((a, b) => Clock.parse(b) - Clock.parse(a));
         lastDate = allDates[0];
       } else {
         // Dynamic movement dates representing varying lag relative to Clock
@@ -156,7 +156,7 @@ export default function DeadStockDamagedPage({
 
     return inventory.map(item => {
       const lastDateStr = lastMovementDates.get(item.id) || Clock.offsetDaysString(-30);
-      const lastDate = new Date(lastDateStr);
+      const lastDate = Clock.parseDate(lastDateStr);
       const diffTime = Math.abs(currentDate.getTime() - lastDate.getTime());
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
       const costPrice = getItemCost(item.id);
@@ -309,14 +309,14 @@ export default function DeadStockDamagedPage({
     
     if (action === 'scrap') {
       // Reduce inventory entirely, create damage adjustment
-      const adjId = `ADJ-DEAD-SCRP-${Date.now()}`;
+      const adjId = `ADJ-DEAD-SCRP-${Clock.getCurrentDate().getTime()}`;
       onAddAdjustment({
         id: adjId,
         itemId: itemId,
         warehouseId: warehouses[0]?.id || 'wh-1',
         type: 'damage',
         quantity: -qty, // deduct style
-        date: new Date().toISOString().split('T')[0],
+        date: Clock.getCurrentDateString(),
         reason: `Dead Stock Liquidation: Completely scrapped/recycled due to no movement for over 60 days`,
         severity: 'Total Loss',
         disposition: 'Scrapped'
@@ -324,14 +324,14 @@ export default function DeadStockDamagedPage({
       alert(`✅ Dead stock successfully scrapped! ${qty} ${item.unit} of ${item.name} written off. General ledger and item master updated.`);
     } else if (action === 'return') {
       // Return to supplier
-      const adjId = `ADJ-DEAD-RET-${Date.now()}`;
+      const adjId = `ADJ-DEAD-RET-${Clock.getCurrentDate().getTime()}`;
       onAddAdjustment({
         id: adjId,
         itemId: itemId,
         warehouseId: warehouses[0]?.id || 'wh-1',
         type: 'correction',
         quantity: -qty,
-        date: new Date().toISOString().split('T')[0],
+        date: Clock.getCurrentDateString(),
         reason: `Supplier Return: Relocating dead stock to partner supplier warehouse for trade-in/credit refund`,
         severity: 'Minor',
         disposition: 'Returned to Supplier'
@@ -339,14 +339,14 @@ export default function DeadStockDamagedPage({
       alert(`✅ Dead stock successfully returned to Supplier! A return credit note of ₹${(qty * itemCost).toLocaleString()} requested.`);
     } else if (action === 'discount') {
       // Keep stock but mark it with discount in audit log / adjustment
-      const adjId = `ADJ-DEAD-DSC-${Date.now()}`;
+      const adjId = `ADJ-DEAD-DSC-${Clock.getCurrentDate().getTime()}`;
       onAddAdjustment({
         id: adjId,
         itemId: itemId,
         warehouseId: warehouses[0]?.id || 'wh-1',
         type: 'correction',
         quantity: 0, // Stock quantity doesn't drop immediately until sales order, just logging discount policy
-        date: new Date().toISOString().split('T')[0],
+        date: Clock.getCurrentDateString(),
         reason: `Promotional Clearance Discount: Active clearance campaign initiated at 45% Markdown`,
         severity: 'Minor',
         disposition: 'Sold at Discount'
@@ -381,12 +381,12 @@ export default function DeadStockDamagedPage({
     }
 
     onAddAdjustment({
-      id: `ADJ-DMG-${Date.now()}`,
+      id: `ADJ-DMG-${Clock.getCurrentDate().getTime()}`,
       itemId: damageForm.itemId,
       warehouseId: damageForm.warehouseId,
       type: 'damage',
       quantity: -qtyNum, // deduct quantity
-      date: new Date().toISOString().split('T')[0],
+      date: Clock.getCurrentDateString(),
       reason: damageForm.reason || `Corrosion/spillage reported directly in console`,
       severity: damageForm.severity,
       disposition: damageForm.disposition

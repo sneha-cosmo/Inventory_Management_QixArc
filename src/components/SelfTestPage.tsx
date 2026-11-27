@@ -183,7 +183,7 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
     // Test 6: An item with exactly 7 days left -> Critical using today's real date
     try {
       const realToday = Clock.getCurrentDate();
-      const target7DaysDate = new Date(realToday.getTime() + (7 * 24 * 60 * 60 * 1000));
+      const target7DaysDate = Clock.offsetDays(7, realToday);
       const target7DaysStr = target7DaysDate.toISOString().split('T')[0];
       const expiryResult = classifyExpiry(target7DaysStr, realToday);
       const passed = expiryResult.status === 'Critical' && expiryResult.diffDays === 7;

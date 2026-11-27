@@ -7,6 +7,7 @@ import {
 } from '../utils/notificationCenter';
 import { Staff } from '../types';
 import { LOCALES, Language } from '../locales';
+import { Clock as DomainClock } from '../rules/clock';
 import {
   Bell,
   Check,
@@ -168,8 +169,7 @@ export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = (
   };
 
   const handleSnooze = (id: string, days: number) => {
-    const targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + days);
+    const targetDate = DomainClock.offsetDays(days);
     onUpdateUserState({
       ...userState,
       snoozedMap: {

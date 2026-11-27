@@ -11,6 +11,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DeliveryChallan, EwayBill } from '../types';
+import { Clock } from '../rules/clock';
 
 interface DeliveryChallanModalProps {
   open: boolean;
@@ -125,7 +126,7 @@ export default function DeliveryChallanModal({
               </div>
               <div className="text-right">
                 <span className="text-slate-500 block">Valid Until:</span>
-                <span className="font-mono font-bold text-slate-800">{new Date(ewayBill.validUpto).toLocaleDateString()}</span>
+                <span className="font-mono font-bold text-slate-800">{Clock.parseDate(ewayBill.validUpto).toLocaleDateString()}</span>
               </div>
             </div>
           )}

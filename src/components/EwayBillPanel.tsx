@@ -203,7 +203,7 @@ export default function EwayBillPanel({
   const getValidityDisplay = () => {
     if (!existingEwb) return null;
     const now = Clock.getCurrentDate().getTime();
-    const expiry = new Date(existingEwb.validUpto).getTime();
+    const expiry = Clock.parse(existingEwb.validUpto);
     const diffMs = expiry - now;
     if (diffMs <= 0) {
       return { text: 'Expired', isExpired: true };
@@ -333,7 +333,7 @@ export default function EwayBillPanel({
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">Generated On</span>
                 <span className="text-xs font-semibold text-slate-700 block mt-0.5">
-                  {new Date(existingEwb.ewbDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  {Clock.parseDate(existingEwb.ewbDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
                 </span>
               </div>
 
@@ -341,7 +341,7 @@ export default function EwayBillPanel({
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">{tText("Valid Until", language)}</span>
                 <div className="flex items-center gap-1 mt-0.5">
                   <span className={`text-xs font-bold ${validityInfo?.isExpired ? 'text-rose-600' : 'text-slate-700'}`}>
-                    {new Date(existingEwb.validUpto).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                    {Clock.parseDate(existingEwb.validUpto).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
                   </span>
                   {validityInfo && (
                     <Badge variant="outline" className={`text-[9px] py-0 px-1 font-mono ${validityInfo.isExpired ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
@@ -693,7 +693,7 @@ export default function EwayBillPanel({
                 <h4 className="text-xs font-bold text-slate-600">e-Way Bill (Consolidated Transit Document)</h4>
                 <div className="flex justify-center items-center gap-4 mt-2 font-mono text-xs">
                   <span><strong>e-Way Bill No:</strong> {existingEwb.ewbNo}</span>
-                  <span><strong>Date:</strong> {new Date(existingEwb.ewbDate).toLocaleDateString()}</span>
+                  <span><strong>Date:</strong> {Clock.parseDate(existingEwb.ewbDate).toLocaleDateString()}</span>
                 </div>
               </div>
 
@@ -781,7 +781,7 @@ export default function EwayBillPanel({
                   </div>
                   <div>
                     <span className="font-bold text-slate-500 block text-[10px]">Valid Until:</span>
-                    <span className="font-bold">{new Date(existingEwb.validUpto).toLocaleString()}</span>
+                    <span className="font-bold">{Clock.parseDate(existingEwb.validUpto).toLocaleString()}</span>
                   </div>
                 </div>
               </div>

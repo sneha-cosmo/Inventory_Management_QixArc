@@ -206,7 +206,7 @@ export default function SplitMergePanel({
           status: 'occupied' as const,
           customerId,
           customerName: cust.name,
-          date: new Date().toISOString().split('T')[0]
+          date: Clock.getCurrentDateString()
         };
       }
       return t;
@@ -390,12 +390,12 @@ export default function SplitMergePanel({
     const newSalesOrders: SalesOrder[] = [];
     const newInvoices: Invoice[] = [];
 
-    const now = new Date().toISOString().split('T')[0];
+    const now = Clock.getCurrentDateString();
     const customer = customers.find(c => c.id === sourceTable.customerId) || customers[0];
 
     for (let i = 1; i <= splitWayCount; i++) {
-      const soId = `SO-SPLIT-${Date.now()}-${i}`;
-      const invId = `INV-SPLIT-${Date.now()}-${i}`;
+      const soId = `SO-SPLIT-${Clock.getCurrentDate().getTime()}-${i}`;
+      const invId = `INV-SPLIT-${Clock.getCurrentDate().getTime()}-${i}`;
 
       const so: SalesOrder = {
         id: soId,
@@ -574,15 +574,15 @@ export default function SplitMergePanel({
     const totalTax = cgst + sgst + igst;
     const finalInvoiceTotal = taxableAmount + totalTax;
 
-    const soId = `SO-TABLE-${Date.now()}`;
-    const invId = `INV-TABLE-${Date.now()}`;
+    const soId = `SO-TABLE-${Clock.getCurrentDate().getTime()}`;
+    const invId = `INV-TABLE-${Clock.getCurrentDate().getTime()}`;
 
     // Create the SalesOrder structure
     const so: SalesOrder = {
       id: soId,
       customerId: targetCustomer.id,
       customerName: activeSelectedTable.customerName,
-      date: new Date().toISOString().split('T')[0],
+      date: Clock.getCurrentDateString(),
       status: 'delivered',
       items: activeSelectedTable.items.map(it => ({
         itemId: it.itemId,
@@ -598,7 +598,7 @@ export default function SplitMergePanel({
       orderId: soId,
       orderType: 'sales',
       date: so.date,
-      dueDate: new Date(new Date(so.date).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      dueDate: Clock.offsetDaysString(14, so.date),
       totalAmount: finalInvoiceTotal,
       paidAmount: finalInvoiceTotal, // Mark as fully settled paid!
       status: 'paid', // Directly mark as settled fully paid POS ticket!
@@ -607,7 +607,7 @@ export default function SplitMergePanel({
       sgst,
       igst,
       irnGenerated: true,
-      irn: `887b40bc6aef01fdcf375${Date.now().toString().substring(4)}`
+      irn: `887b40bc6aef01fdcf375${String(Clock.getCurrentDate().getTime()).substring(4)}`
     };
 
     // Update central states

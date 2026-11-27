@@ -69,7 +69,7 @@ export default function CategorySalesPanel({
     
     return salesOrders.filter(so => {
       if (periodFilter === 'last30') {
-        const orderDate = new Date(so.date);
+        const orderDate = Clock.parseDate(so.date);
         return orderDate >= thirtyDaysAgo || so.date.startsWith(currentMonthPrefix);
       }
       if (periodFilter === 'ytd') {

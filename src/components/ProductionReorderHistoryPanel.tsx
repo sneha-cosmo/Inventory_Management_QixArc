@@ -223,7 +223,7 @@ export default function ProductionReorderHistoryPanel({
     const variancePercent = (variance / plannedCost) * 100;
 
     const newRecord: ProductionHistoryRecord = {
-      id: `PR-${Date.now()}`,
+      id: `PR-${Clock.getCurrentDate().getTime()}`,
       date: prodDate,
       itemId: prodItemId,
       itemName: item.name,
@@ -266,7 +266,7 @@ export default function ProductionReorderHistoryPanel({
     const errorRate = ((ac - rq) / (rq || 1)) * 100;
 
     const newRecord: ReorderHistoryRecord = {
-      id: `RR-${Date.now()}`,
+      id: `RR-${Clock.getCurrentDate().getTime()}`,
       date: predictDate,
       itemId: predictItemId,
       itemName: item.name,

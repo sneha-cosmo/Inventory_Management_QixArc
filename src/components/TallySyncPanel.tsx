@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Clock } from '../rules/clock';
 import { 
   Database, 
   RefreshCcw, 
@@ -81,9 +82,9 @@ export default function TallySyncPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncLogs, setSyncLogs] = useState<string[]>([
-    `[${new Date().toLocaleTimeString()}] Tally Sync engine initialised.`,
-    `[${new Date().toLocaleTimeString()}] Listening for local Tally Gateway connection at ${tallyConfig.host}:${tallyConfig.port}...`,
-    `[${new Date().toLocaleTimeString()}] Standby. Ready to parse transactions to XML standard.`
+    `[${Clock.getCurrentDate().toLocaleTimeString()}] Tally Sync engine initialised.`,
+    `[${Clock.getCurrentDate().toLocaleTimeString()}] Listening for local Tally Gateway connection at ${tallyConfig.host}:${tallyConfig.port}...`,
+    `[${Clock.getCurrentDate().toLocaleTimeString()}] Standby. Ready to parse transactions to XML standard.`
   ]);
 
   // Manage Tally ledger mapping state
@@ -249,7 +250,7 @@ export default function TallySyncPanel({
     const item = ledgerMappings.find(m => m.id === id);
     if (item) {
       setSyncLogs(prev => [
-        `[${new Date().toLocaleTimeString()}] Updated account code mapping for "${item.sourceName}" to Tally ERP Ledger "${newLedgerName}".`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] Updated account code mapping for "${item.sourceName}" to Tally ERP Ledger "${newLedgerName}".`,
         ...prev
       ]);
     }
@@ -329,7 +330,7 @@ export default function TallySyncPanel({
     
     onAddAuditLog('Tally XML Download', 'TallySync', v.id, `Downloaded standalone TallyXML payload for voucher ${v.id}`);
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] Generated offline import packet "TallyVoucher_${v.type}_${v.id}.xml". Saved to filesystem.`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] Generated offline import packet "TallyVoucher_${v.type}_${v.id}.xml". Saved to filesystem.`,
       ...prev
     ]);
   };
@@ -342,8 +343,8 @@ export default function TallySyncPanel({
     }
 
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] 📦 Serialising voucher ledger ${v.id} (${v.type}) to Tally XML standards...`,
-      `[${new Date().toLocaleTimeString()}] 🌐 POSTing request to ${tallyConfig.host}:${tallyConfig.port}/tally-api/vouch ...`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] 📦 Serialising voucher ledger ${v.id} (${v.type}) to Tally XML standards...`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] 🌐 POSTing request to ${tallyConfig.host}:${tallyConfig.port}/tally-api/vouch ...`,
       ...prev
     ]);
 
@@ -356,7 +357,7 @@ export default function TallySyncPanel({
       }));
 
       setSyncLogs(prev => [
-        `[${new Date().toLocaleTimeString()}] ✅ Response 200 OK from Tally XML Server: Created 1, Altered 0, Errors 0. Linked Tally Voucher ID: ${tallyVchId}`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Response 200 OK from Tally XML Server: Created 1, Altered 0, Errors 0. Linked Tally Voucher ID: ${tallyVchId}`,
         ...prev
       ]);
       onAddAuditLog('Tally Live Reconcile', 'TallySync', v.id, `Simulated SOAP posting to TallyPrime at port ${tallyConfig.port}. Linked Voucher ID ${tallyVchId}`);
@@ -374,7 +375,7 @@ export default function TallySyncPanel({
     const pendingVchs = tallyVouchersList.filter(v => v.status === 'pending');
     
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] ⚡ Initialising bulk SOAP dispatch for ${pendingVchs.length} transactions ...`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Initialising bulk SOAP dispatch for ${pendingVchs.length} transactions ...`,
       ...prev
     ]);
 
@@ -388,7 +389,7 @@ export default function TallySyncPanel({
       setLocalVoucherStatus(updatedStatusObj);
       setIsSyncingAll(false);
       setSyncLogs(prev => [
-        `[${new Date().toLocaleTimeString()}] ✅ Bulk synchronization complete. ${pendingVchs.length} voucher journals posted, all remote LEDGER totals updated in company "${tallyConfig.companyName}".`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Bulk synchronization complete. ${pendingVchs.length} voucher journals posted, all remote LEDGER totals updated in company "${tallyConfig.companyName}".`,
         ...prev
       ]);
       onAddAuditLog('Tally Bulk Sync', 'TallySync', 'ALL', `Bulk synced ${pendingVchs.length} vouchers to Tally company ${tallyConfig.companyName}`);

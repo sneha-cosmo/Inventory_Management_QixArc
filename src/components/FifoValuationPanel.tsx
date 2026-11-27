@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { Clock } from '../rules/clock';
 import { 
   DollarSign, 
   TrendingUp, 
@@ -105,7 +106,7 @@ export default function FifoValuationPanel({
 
       // Render a timeline description of how FIFO maps
       const sortedBatches = [...activeBatches].sort((a,b) => 
-        new Date(a.manufactureDate).getTime() - new Date(b.manufactureDate).getTime()
+        Clock.parse(a.manufactureDate) - Clock.parse(b.manufactureDate)
       );
 
       // We assign costs. Some batches have different costs if we want to simulate fluctuation!
@@ -229,13 +230,13 @@ export default function FifoValuationPanel({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `FIFO_Inventory_Valuation_Report_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `FIFO_Inventory_Valuation_Report_${Clock.getCurrentDateString()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
     setRevalLogs(prev => [
-      `[Audit System] Exported GAAP audit-trail spreadsheet: "FIFO_Inventory_Valuation_Report_${new Date().toISOString().split('T')[0]}.csv".`,
+      `[Audit System] Exported GAAP audit-trail spreadsheet: "FIFO_Inventory_Valuation_Report_${Clock.getCurrentDateString()}.csv".`,
       ...prev
     ]);
   };

@@ -76,8 +76,10 @@ export const Clock = {
   /**
    * Offsets days from baseDate (or current clock) and returns a new Date.
    */
-  offsetDays(days: number, baseDate?: Date): Date {
-    const base = baseDate ? new Date(baseDate.getTime()) : this.getCurrentDate();
+  offsetDays(days: number, baseDate?: Date | string): Date {
+    const base = !baseDate
+      ? this.getCurrentDate()
+      : (typeof baseDate === 'string' ? new Date(baseDate) : new Date(baseDate.getTime()));
     base.setDate(base.getDate() + days);
     return base;
   },
@@ -85,15 +87,17 @@ export const Clock = {
   /**
    * Offsets days from baseDate (or current clock) and returns YYYY-MM-DD string.
    */
-  offsetDaysString(days: number, baseDate?: Date): string {
+  offsetDaysString(days: number, baseDate?: Date | string): string {
     return this.formatDate(this.offsetDays(days, baseDate));
   },
 
   /**
    * Offsets months from baseDate (or current clock) and returns YYYY-MM string.
    */
-  offsetMonthsString(months: number, baseDate?: Date): string {
-    const base = baseDate ? new Date(baseDate.getTime()) : this.getCurrentDate();
+  offsetMonthsString(months: number, baseDate?: Date | string): string {
+    const base = !baseDate
+      ? this.getCurrentDate()
+      : (typeof baseDate === 'string' ? new Date(baseDate) : new Date(baseDate.getTime()));
     base.setMonth(base.getMonth() + months);
     const year = base.getFullYear();
     const month = String(base.getMonth() + 1).padStart(2, '0');
@@ -104,10 +108,12 @@ export const Clock = {
    * Returns list of recent months (e.g. for last 6 months trend / period filters)
    * in format { key: 'YYYY-MM', label: 'Month YYYY', monthName: 'Jan' }
    */
-  getRecentMonths(count: number = 6, baseDate?: Date): Array<{ key: string; label: string; monthCode: string; monthName: string; year: number }> {
+  getRecentMonths(count: number = 6, baseDate?: Date | string): Array<{ key: string; label: string; monthCode: string; monthName: string; year: number }> {
     const results: Array<{ key: string; label: string; monthCode: string; monthName: string; year: number }> = [];
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const base = baseDate ? new Date(baseDate.getTime()) : this.getCurrentDate();
+    const base = !baseDate
+      ? this.getCurrentDate()
+      : (typeof baseDate === 'string' ? new Date(baseDate) : new Date(baseDate.getTime()));
 
     for (let i = count - 1; i >= 0; i--) {
       const d = new Date(base.getFullYear(), base.getMonth() - i, 1);
@@ -132,9 +138,9 @@ export const Clock = {
    * Positive value = targetDate is in the future.
    * Zero or negative = targetDate is today or in the past.
    */
-  diffInDays(targetDate: string | Date, baseDate?: Date): number {
+  diffInDays(targetDate: string | Date, baseDate?: Date | string): number {
     const target = typeof targetDate === 'string' ? new Date(targetDate) : targetDate;
-    const base = baseDate || this.getCurrentDate();
+    const base = !baseDate ? this.getCurrentDate() : (typeof baseDate === 'string' ? new Date(baseDate) : baseDate);
 
     // Normalize both dates to midnight UTC to prevent time zone drift
     const utcTarget = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
@@ -142,5 +148,21 @@ export const Clock = {
 
     const diffMs = utcTarget - utcBase;
     return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  },
+
+  parse(dateStr: string): number {
+    return Date.parse(dateStr);
+  },
+
+  fromDate(ms: number): Date {
+    return new Date(ms);
+  },
+
+  getDaysInMonth(year: number, month: number): number {
+    return new Date(year, month, 0).getDate();
+  },
+
+  parseDate(dateStr: string): Date {
+    return new Date(dateStr);
   }
 };

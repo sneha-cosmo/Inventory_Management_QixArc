@@ -16,9 +16,10 @@ This document details the operational verifications, test results, and go-live s
 | **Bulk Import & Sample Generator** (`bulkImport.test.ts`, `sampleFile.test.ts`, `bulkImportValidation.test.ts`, `acceptance.test.ts`) | Verifies EAN-13, HSN/GST/UQC, incomplete warehouse & skip notices | 37 tests | **PASS (100%)** |
 | **Batch Import & Notifications** (`batchImportValidation.test.ts`, `batchAcceptance.test.ts`, `notification.test.ts`) | Verifies flexible dates, expiry bands, deduplication & role filters | 28 tests | **PASS (100%)** |
 | **RBAC & Permission Matrix** (`roleEnforcement.test.ts`, `permissionsMatrix.test.ts`) | Verifies 5 canonical roles, `can()`, handler refusal & audit logs | 25 tests | **PASS (100%)** |
-| **Total Vitest Suite** (`npm test`) | All 15 test files executed cleanly by Vitest | 161 tests | **PASS (100%)** |
+| **Date Audit & Relative Seed Proof** (`dateAudit.test.ts`, `relativeSeedData.test.ts`) | Verifies 14 sample date/API flags, allowlist behavior, and identical seed relative metrics under `2026-11-07` vs `2028-03-01` | 16 tests | **PASS (100%)** |
+| **Total Vitest Suite** (`npm test`) | All 17 test files executed cleanly by Vitest | 177 tests | **PASS (100%)** |
 | **Typecheck** (`npm run typecheck`) | `tsc -b` strict TypeScript compilation | 0 errors | **PASS (100%)** |
-| **Lint & Date Check** (`npm run lint`) | ESLint flat config (`@typescript-eslint` + `react-hooks`) + `check-no-literal-dates.mjs` | 0 errors | **PASS (100%)** |
+| **Lint & Date Check** (`npm run lint`) | ESLint (`@typescript-eslint`, `react-hooks`, `no-restricted-syntax` date rules, `--max-warnings 303`) + `check-no-literal-dates.mjs` | 0 errors (303 warnings) | **PASS (100%)** |
 | **Production Build** (`npm run build`) | `tsc -b && vite build` client bundle output | Exit 0 | **PASS (100%)** |
 
 ---
@@ -30,7 +31,7 @@ This document details the operational verifications, test results, and go-live s
 - [x] **Standard Reorder Formula:** $(\text{Daily Consumption} \times \text{Lead Time}) + \text{Safety Stock}$ verified.
 - [x] **Stock-Days Health Bands:** $<5\text{d}$ Critical, $<15\text{d}$ Warning, $\ge 15\text{d}$ Healthy.
 - [x] **Stock Aging Buckets:** `0-30`, `31-90`, `91-180`, `180+` (Dead stock) integrated.
-- [x] **Temporal Uniformity:** Central injectable `Clock` (`src/rules/clock.ts`) utilized for all date calculations; zero literal dates in components.
+- [x] **Temporal Uniformity:** Central injectable `Clock` (`src/rules/clock.ts`) used across `src/`, enforced by ESLint `no-restricted-syntax` (`new Date`, `Date.now`, `Date.UTC`) and `scripts/check-no-literal-dates.mjs` (allowlisting `src/rules/clock.ts` and test files), with relative seed determinism verified by `relativeSeedData.test.ts`.
 - [x] **Goods Receipt on Purchase Orders:** Partial and full receipts credit receiving warehouse stock, create batch lots, and update PO status.
 - [x] **Stock Transfer Conservation:** Source stock decremented at dispatch, in-transit tracked, destination stock credited on receipt; total inventory conserved.
 - [x] **GST Calculation:** Inter-state (IGST) vs Intra-state (CGST + SGST) accurately calculated based on supplier and customer state codes.

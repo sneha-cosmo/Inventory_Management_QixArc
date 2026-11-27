@@ -127,7 +127,7 @@ export default function BranchSyncTransferPage({
     }
     setSyncingAll(true);
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] ⚡ Initiating Global synchronized reconciliation cycle...`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Initiating Global synchronized reconciliation cycle...`,
       ...prev
     ]);
 
@@ -135,9 +135,9 @@ export default function BranchSyncTransferPage({
       onSyncAllBranches();
       setSyncingAll(false);
       setSyncLogs(prev => [
-        `[${new Date().toLocaleTimeString()}] ✅ Global Sync complete: Synchronized catalog schemas, verified hash keys, updated regional storage profiles. Inter-depot parity is 100%.`,
-        `[${new Date().toLocaleTimeString()}] 📍 Mumbai: Latency 38ms | Status: ACTIVE`,
-        `[${new Date().toLocaleTimeString()}] 📍 Pune: Latency 45ms | Status: ACTIVE`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Global Sync complete: Synchronized catalog schemas, verified hash keys, updated regional storage profiles. Inter-depot parity is 100%.`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] 📍 Mumbai: Latency 38ms | Status: ACTIVE`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] 📍 Pune: Latency 45ms | Status: ACTIVE`,
         ...prev
       ]);
       alert("🌀 Deep parity synchronization complete! Remote regional branches are successfully synced with local headquarters.");
@@ -147,8 +147,8 @@ export default function BranchSyncTransferPage({
   const handlePerformSyncSingle = (whId: string, whName: string) => {
     onSyncBranch(whId);
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] ⚡ Reconnecting branch cluster [${whName}] - validating local transaction buffer...`,
-      `[${new Date().toLocaleTimeString()}] ✅ Parity established for [${whName}]. Transaction ledger successfully verified with central hub.`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Reconnecting branch cluster [${whName}] - validating local transaction buffer...`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Parity established for [${whName}]. Transaction ledger successfully verified with central hub.`,
       ...prev
     ]);
     alert(`🌀 Regional branch [${whName}] sync complete! Local on-hand changes pushed to regional API.`);
@@ -163,7 +163,7 @@ export default function BranchSyncTransferPage({
     if (!newBranchForm.name || !newBranchForm.location) return;
 
     onAddWarehouse({
-      id: `wh-${Date.now()}`,
+      id: `wh-${Clock.getCurrentDate().getTime()}`,
       name: newBranchForm.name,
       location: newBranchForm.location
     });
@@ -171,7 +171,7 @@ export default function BranchSyncTransferPage({
     setOpenNewBranchDialog(false);
     setNewBranchForm({ name: '', location: '' });
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] 🏢 Registered new node: "${newBranchForm.name}" at location "${newBranchForm.location}". Intraday sync initialized.`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] 🏢 Registered new node: "${newBranchForm.name}" at location "${newBranchForm.location}". Intraday sync initialized.`,
       ...prev
     ]);
     alert(`🏢 New branch node successfully provisioned. Regional connection set to 'Pending Sync'.`);
@@ -206,12 +206,12 @@ export default function BranchSyncTransferPage({
 
     const serialNum = `TRF-AWB-${Math.floor(100000 + Math.random() * 900000)}`;
     onAddTransfer({
-      id: `TRF-${Date.now()}`,
+      id: `TRF-${Clock.getCurrentDate().getTime()}`,
       itemId: newTransfer.itemId,
       quantity: qtyNum,
       sourceWarehouseId: newTransfer.sourceWarehouseId,
       destWarehouseId: newTransfer.destWarehouseId,
-      date: new Date().toISOString().split('T')[0],
+      date: Clock.getCurrentDateString(),
       status: 'pending',
       trackingNumber: serialNum,
       carrier: newTransfer.carrier || 'Express Inland Logistics',
@@ -239,7 +239,7 @@ export default function BranchSyncTransferPage({
     });
 
     setSyncLogs(prev => [
-      `[${new Date().toLocaleTimeString()}] 📤 Created transfer request ${serialNum} for ${qtyNum}x of ${itemName}. Standing in verification queue.`,
+      `[${Clock.getCurrentDate().toLocaleTimeString()}] 📤 Created transfer request ${serialNum} for ${qtyNum}x of ${itemName}. Standing in verification queue.`,
       ...prev
     ]);
     alert(`📤 Stock transfer initiated! Shipment created in "Pending" status under ${serialNum}. Click "Dispatch" to release cargo.`);
@@ -753,7 +753,7 @@ export default function BranchSyncTransferPage({
                               const ewb = ewayBills.find(b => b.documentRefId === trf.id && b.status === 'ACT');
                               if (ewb) {
                                 const now = Clock.getCurrentDate().getTime();
-                                const exp = new Date(ewb.validUpto).getTime();
+                                const exp = Clock.parse(ewb.validUpto);
                                 const diffHours = (exp - now) / (1000 * 60 * 60);
                                 const isPast = diffHours <= 0;
                                 if (isPast) {
@@ -833,7 +833,7 @@ export default function BranchSyncTransferPage({
 
                                       onUpdateTransferStatus(trf.id, 'transit');
                                       setSyncLogs(prev => [
-                                        `[${new Date().toLocaleTimeString()}] 🚚 Dispatched cargo truck. Transfer ${trf.trackingNumber} status is now IN TRANSIT.`,
+                                        `[${Clock.getCurrentDate().toLocaleTimeString()}] 🚚 Dispatched cargo truck. Transfer ${trf.trackingNumber} status is now IN TRANSIT.`,
                                         ...prev
                                       ]);
                                     }}
@@ -847,7 +847,7 @@ export default function BranchSyncTransferPage({
                                     onClick={() => {
                                       onUpdateTransferStatus(trf.id, 'cancelled');
                                       setSyncLogs(prev => [
-                                        `[${new Date().toLocaleTimeString()}] ❌ Cancelled pending transfer request ${trf.trackingNumber}.`,
+                                        `[${Clock.getCurrentDate().toLocaleTimeString()}] ❌ Cancelled pending transfer request ${trf.trackingNumber}.`,
                                         ...prev
                                       ]);
                                     }}
@@ -864,7 +864,7 @@ export default function BranchSyncTransferPage({
                                   onClick={() => {
                                     onUpdateTransferStatus(trf.id, 'received');
                                     setSyncLogs(prev => [
-                                      `[${new Date().toLocaleTimeString()}] ✅ Verified receipt for transfer ${trf.trackingNumber}. Destination stock increased, ledger updated.`,
+                                      `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Verified receipt for transfer ${trf.trackingNumber}. Destination stock increased, ledger updated.`,
                                       ...prev
                                     ]);
                                   }}
@@ -1072,7 +1072,7 @@ export default function BranchSyncTransferPage({
                 {warehouses.map(wh => {
                   const statusObj = syncStatuses.find(s => s.warehouseId === wh.id) || {
                     warehouseId: wh.id,
-                    lastSyncedAt: new Date().toLocaleDateString(),
+                    lastSyncedAt: Clock.getCurrentDate().toLocaleDateString(),
                     syncStatus: 'synced',
                     unresolvedChangesCount: 0,
                     latencyMs: 42

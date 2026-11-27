@@ -18,7 +18,7 @@ export const DEFAULT_EWAY_BILL_SETTINGS: EwayBillSettings = {
     '27': 100000  // Maharashtra: Intra-state movement threshold
   },
   cancellationWindowHours: 24, // Statutory 24 hours per Rule 138(9)
-  regularKmPerDay: 200,        // Statutory 200 km/day per Rule 138(10) (amended w.e.f. 01-01-2021)
+  regularKmPerDay: 200,        // Statutory 200 km/day per Rule 138(10) (amended w.e.f. January 1, 2021)
   odcKmPerDay: 20,             // Statutory 20 km/day for Over Dimensional Cargo
   enableShipToGstin: false,
   enableVoluntaryClosure: false,
@@ -259,7 +259,7 @@ export function calculateEwbValidity(
   const validityDays = Math.max(1, Math.ceil(distanceKm / kmPerDay));
 
   // Expiry is calculated from fromDate plus validity days (set to midnight of the target day per official convention)
-  const validUpto = new Date(fromDate.getTime() + (validityDays * 24 * 60 * 60 * 1000));
+  const validUpto = Clock.offsetDays(validityDays, fromDate);
   
   return {
     validityDays,
@@ -284,7 +284,7 @@ export function canCancelEwb(
     return { canCancel: false, hoursElapsed: 0, reason: 'E-Way Bill has expired.' };
   }
 
-  const genTime = new Date(ewb.ewbDate).getTime();
+  const genTime = Clock.parse(ewb.ewbDate);
   const nowTime = currentDate.getTime();
   const diffMs = nowTime - genTime;
   const hoursElapsed = Math.max(0, diffMs / (1000 * 60 * 60));

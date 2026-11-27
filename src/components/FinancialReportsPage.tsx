@@ -91,7 +91,7 @@ export default function FinancialReportsPage({
   const filteredSalesOrders = useMemo(() => {
     return salesOrders.filter(so => {
       if (period === 'last30') {
-        const orderDate = new Date(so.date);
+        const orderDate = Clock.parseDate(so.date);
         return orderDate >= thirtyDaysAgo || so.date.startsWith(currentMonthPrefix);
       }
       if (period === 'ytd') {
@@ -108,7 +108,7 @@ export default function FinancialReportsPage({
   const filteredPurchaseOrders = useMemo(() => {
     return purchaseOrders.filter(po => {
       if (period === 'last30') {
-        const orderDate = new Date(po.date);
+        const orderDate = Clock.parseDate(po.date);
         return orderDate >= thirtyDaysAgo || po.date.startsWith(currentMonthPrefix);
       }
       if (period === 'ytd') {
@@ -125,7 +125,7 @@ export default function FinancialReportsPage({
   const filteredProdOrders = useMemo(() => {
     return orders.filter(o => {
       if (period === 'last30') {
-        const orderDate = new Date(o.date);
+        const orderDate = Clock.parseDate(o.date);
         return orderDate >= thirtyDaysAgo || o.date.startsWith(currentMonthPrefix);
       }
       if (period === 'ytd') {
@@ -335,18 +335,20 @@ export default function FinancialReportsPage({
 
   // --- Chart Visualizer Formats ---
   const revenueVsCostChartData = useMemo(() => {
-    // Generate simulated monthly progression starting from early 2026
-    const months = ['Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'May 2026'];
+    // Generate simulated monthly progression dynamically relative to Clock
+    const recentMonths = Clock.getRecentMonths(5);
+    const months = recentMonths.map(m => m.label);
+    const currentMonthLabel = recentMonths[recentMonths.length - 1]?.label || '';
     
     // Scale simulation points depending on current filtered operations scale
     const baseRev = pnlMetrics.grossRevenue;
     const baseCogs = pnlMetrics.cogs;
-    const baseNet = pnlMetrics.netProfit;
 
     return months.map((m, idx) => {
       const scaleFactor = 0.65 + (idx * 0.09); // gradual growth simulation
-      const monthSales = m === 'May 2026' ? baseRev : baseRev * scaleFactor;
-      const monthCogs = m === 'May 2026' ? baseCogs : baseCogs * scaleFactor;
+      const isCurrent = m === currentMonthLabel;
+      const monthSales = isCurrent ? baseRev : baseRev * scaleFactor;
+      const monthCogs = isCurrent ? baseCogs : baseCogs * scaleFactor;
       const opEx = (pnlMetrics.totalOpex / 5) * (0.9 + idx * 0.02);
       const monthProfit = monthSales - (monthCogs + opEx);
 
@@ -405,13 +407,13 @@ export default function FinancialReportsPage({
               onClick={() => setPeriod('last30')}
               className={`px-3 py-1 text-[11px] font-bold rounded-xl transition ${period === 'last30' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              May 2026 (Live)
+              Current Month (Live)
             </button>
             <button 
               onClick={() => setPeriod('q1')}
               className={`px-3 py-1 text-[11px] font-bold rounded-xl transition ${period === 'q1' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              Q1-Q2 2026
+              Current Quarter
             </button>
             <button 
               onClick={() => setPeriod('ytd')}

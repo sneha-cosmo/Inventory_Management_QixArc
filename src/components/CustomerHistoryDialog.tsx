@@ -106,7 +106,7 @@ export default function CustomerHistoryDialog({
     const totalInvoiced = customerInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0);
     const totalPaid = customerInvoices.reduce((sum, inv) => sum + inv.paidAmount, 0);
     const balanceDue = Math.max(0, totalInvoiced - totalPaid);
-    const overdueCount = customerInvoices.filter(inv => inv.status === 'overdue' || (inv.status === 'unpaid' && new Date(inv.dueDate) < new Date())).length;
+    const overdueCount = customerInvoices.filter(inv => inv.status === 'overdue' || (inv.status === 'unpaid' && DomainClock.parse(inv.dueDate) < DomainClock.getCurrentDate().getTime())).length;
 
     // Monthly purchase breakdown for charting
     const monthsGroup: Record<string, number> = {};
@@ -230,7 +230,7 @@ export default function CustomerHistoryDialog({
 
   // Download statement file
   const handleDownloadLedger = () => {
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = DomainClock.getCurrentDateString();
     const header = `==================================================\n` +
                    `          CUSTOMER LEDGER & STATEMENT\n` +
                    `==================================================\n` +
