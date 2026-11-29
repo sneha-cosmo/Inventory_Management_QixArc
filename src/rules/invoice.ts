@@ -2,6 +2,8 @@
  * Pure Domain Rules: Invoice Numbering Validation and Status Lifecycle
  */
 import { Clock } from './clock';
+import { validateInvoiceLineRates } from './gstRates';
+import { Customer, InventoryItem, Invoice, InvoiceLine, SalesOrder } from '../types';
 
 export type InvoiceLifecycleStatus = 'draft' | 'unpaid' | 'partial' | 'paid' | 'overdue' | 'void';
 
@@ -71,3 +73,110 @@ export function computeInvoiceStatus(
 
   return 'unpaid';
 }
+
+export interface CreateInvoiceInput {
+  id: string;
+  salesOrder: SalesOrder;
+  customer?: Customer;
+  inventory: InventoryItem[];
+  invoiceDate?: string;
+  dueDate?: string;
+  homeState?: string;
+  lineGstRateOverrides?: Record<string, number>;
+}
+
+export interface CreateInvoiceResult {
+  valid: boolean;
+  invoice?: Invoice;
+  invalidRates?: number[];
+  errors?: string[];
+}
+
+/**
+ * Creates a sales invoice capturing each line's GST rate at creation time
+ * and validating every line rate against the statutory schedule for the invoice date.
+ * Old invoices keep their stored rates and are never recalculated.
+ */
+export function createInvoiceFromSalesOrder(input: CreateInvoiceInput): CreateInvoiceResult {
+  const {
+    id,
+    salesOrder,
+    customer,
+    inventory,
+    invoiceDate = salesOrder.date,
+    dueDate = Clock.offsetDaysString(14, invoiceDate),
+    homeState = 'Maharashtra',
+    lineGstRateOverrides
+  } = input;
+
+  const isIntraState =
+    !customer ||
+    !customer.state ||
+    customer.state.trim().toLowerCase() === homeState.trim().toLowerCase();
+
+  const inventoryMap = new Map(inventory.map(item => [item.id, item]));
+
+  const draftLines: InvoiceLine[] = salesOrder.items.map(item => {
+    const invItem = inventoryMap.get(item.itemId);
+    const gstRate =
+      lineGstRateOverrides && item.itemId in lineGstRateOverrides
+        ? lineGstRateOverrides[item.itemId]
+        : (invItem?.gstRate ?? 18);
+    const taxableAmount = item.quantity * item.rate;
+    const totalLineTax = (taxableAmount * gstRate) / 100;
+    const cgst = isIntraState ? totalLineTax / 2 : 0;
+    const sgst = isIntraState ? totalLineTax / 2 : 0;
+    const igst = isIntraState ? 0 : totalLineTax;
+
+    return {
+      itemId: item.itemId,
+      itemName: invItem?.name,
+      hsnCode: invItem?.hsnCode,
+      uqc: invItem?.uqc || invItem?.unit,
+      quantity: item.quantity,
+      unitPrice: item.rate,
+      taxableAmount,
+      gstRate,
+      cgst,
+      sgst,
+      igst,
+      lineTotal: taxableAmount + totalLineTax
+    };
+  });
+
+  const rateCheck = validateInvoiceLineRates(draftLines, invoiceDate);
+  if (!rateCheck.valid) {
+    return {
+      valid: false,
+      invalidRates: rateCheck.invalidRates,
+      errors: rateCheck.errors
+    };
+  }
+
+  const taxableAmount = draftLines.reduce((sum, l) => sum + l.taxableAmount, 0);
+  const cgst = draftLines.reduce((sum, l) => sum + l.cgst, 0);
+  const sgst = draftLines.reduce((sum, l) => sum + l.sgst, 0);
+  const igst = draftLines.reduce((sum, l) => sum + l.igst, 0);
+  const totalAmount = taxableAmount + cgst + sgst + igst;
+
+  return {
+    valid: true,
+    invoice: {
+      id,
+      orderId: salesOrder.id,
+      orderType: 'sales',
+      date: invoiceDate,
+      dueDate,
+      totalAmount,
+      paidAmount: 0,
+      status: 'unpaid',
+      taxableAmount,
+      cgst,
+      sgst,
+      igst,
+      irnGenerated: false,
+      lines: draftLines
+    }
+  };
+}
+

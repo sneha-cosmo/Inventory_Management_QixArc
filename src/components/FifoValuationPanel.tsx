@@ -1,22 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { Clock } from '../rules/clock';
 import { 
-  DollarSign, 
   TrendingUp, 
-  Layers, 
   Info, 
   ArrowRight, 
   Calendar, 
   BadgeCheck, 
-  Activity, 
-  Sliders, 
-  RefreshCw, 
-  FileSpreadsheet, 
   Download, 
-  AlertTriangle,
-  HelpCircle,
-  Percent,
-  TrendingDown,
   Gauge
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,7 +14,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { InventoryItem, Batch, PurchaseOrder } from '../types';
 
 interface FifoValuationPanelProps {
@@ -51,7 +40,6 @@ export default function FifoValuationPanel({
   // Allow interactive overrides for purchase unit cost rates
   const [costOverrides, setCostOverrides] = useState<Record<string, number>>({});
   const [selectedItemId, setSelectedItemId] = useState<string>('1');
-  const [revaluationRate, setRevaluationRate] = useState<string>('');
   const [simulationQty, setSimulationQty] = useState<string>('50');
 
   // FIFO revaluation adjustment ledger logs
@@ -248,7 +236,7 @@ export default function FifoValuationPanel({
       <div className="bg-[#EEF2FF] border border-[#C7D2FE] p-4.5 rounded-3xl flex items-start gap-3.5 shadow-xs">
         <Info className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
         <div className="text-xs text-indigo-950 leading-relaxed">
-          <span className="font-extrabold tracking-tight uppercase">FIFO Valuation Engine (GAAP & Ind AS 2 Compliant):</span> 
+          <span className="font-extrabold tracking-tight uppercase">FIFO Valuation Engine (FIFO Method Reference):</span> 
           {' '}First-In, First-Out pricing dynamically tracks the chronological cost of outstanding raw materials and accessories. It calculates ending inventory based on the exact unit rates of your newest active batches while older product lots are liquidated. Ideal for mitigating margins compression in inflationary raw material climates.
         </div>
       </div>
@@ -288,9 +276,9 @@ export default function FifoValuationPanel({
 
         <Card className="shadow-xs border-gray-200 bg-white">
           <CardContent className="pt-5 space-y-1">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Tax & Audit Compliant</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Valuation Method</p>
             <h3 className="text-2xl font-black text-slate-800 flex items-center gap-1.5 pt-0.5">
-              <BadgeCheck className="text-emerald-500 w-6 h-6" /> AS-2 / GAAP
+              <BadgeCheck className="text-emerald-500 w-6 h-6" /> FIFO Reference
             </h3>
             <p className="text-[10px] text-zinc-500 uppercase font-mono">Perpetual Batch matched</p>
           </CardContent>
@@ -411,10 +399,6 @@ export default function FifoValuationPanel({
                   ) : (
                     <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
                       {selectedItemData.sortedBatchesWithIndividualCosts.map((row, index) => {
-                        const pctOfTotal = selectedItemData.totalQuantity > 0 
-                          ? (row.batch.quantity / selectedItemData.totalQuantity) * 100 
-                          : 0;
-
                         return (
                           <div 
                             key={row.batch.id}

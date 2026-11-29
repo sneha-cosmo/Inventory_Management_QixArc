@@ -1,41 +1,65 @@
 # Inventory Reorder & Variance System (React SPA)
 
-A comprehensive React application built with TypeScript, Vite, Tailwind CSS, Base UI, and Recharts. The application provides warehouse inventory management, manufacturing order cost variance tracking, predictive stock reordering, batch and expiration tracking, multi-branch synchronization, FIFO valuation, GST (GSTR-1) compliance, and role-based access control.
+A client-side React single-page application built with TypeScript, Vite, Tailwind CSS, Base UI, and Recharts. The application models warehouse inventory management, manufacturing order cost variance tracking, predictive stock reordering, batch and expiration tracking, multi-branch transfer simulation, FIFO valuation, GSTR-1 structure preparation, and client-side role-based access control.
 
 ## Technology Stack
-- **Framework**: React 18 SPA (TypeScript)
+- **Framework**: React 18 SPA (TypeScript) with lazy-loaded page modules (`src/pages/*`)
 - **Bundler & Dev Server**: Vite (listening on `0.0.0.0:3000`)
 - **Styling**: Tailwind CSS v4 with Shadcn Nova design tokens
 - **Component Primitives**: Base UI (`@base-ui/react`), Lucide React icons
 - **Data Visualization**: Recharts (Responsive bar charts, variance trackers, slab distributions)
-- **Data Processing**: PapaParse (CSV streaming), XLSX (Excel parser), math-based EAN-13 barcode generation
+- **Data Processing**: PapaParse (CSV streaming), XLSX (Excel parser), math-based EAN-13 barcode validation/generation
 
 ## Core Features
-1. **Item Master & Logistics Parameters**: Real-time inventory tracking across multiple warehouses, minimum thresholds, safety stocks, daily consumption rates, and lead times.
-2. **Predictive Reorder Engine**: Automated reorder recommendations with calculated EOQ and lead time buffers.
-3. **Batch & Expiry Management**: Multi-batch tracking with expiration countdowns, status bands (Expired, Critical, Near Expiry, Healthy), and quarantine workflows.
+1. **Item Master & Logistics Parameters**: Inventory tracking across multiple warehouses, minimum thresholds, safety stocks, daily consumption rates, lead times, HSN/SAC codes, UQC mapping, and effective-dated GST slab validation (`src/rules/gstRates.ts`).
+2. **Predictive Reorder Engine**: Automated reorder recommendations based on `(dailyConsumption * leadTime) + safetyStock`.
+3. **Batch & Expiry Management**: Multi-batch tracking with expiration countdowns via an injectable central `Clock`, harmonized 4-band status classification (`Expired`, `Critical`, `Near Expiry`, `Healthy`), and simulated quarantine/recall workflows.
 4. **Production Planning & Variance Analysis**: Planned vs. actual material rate and consumption tracking with manufacturing efficiency KPIs.
-5. **Multi-Warehouse & Branch Sync**: Inter-warehouse stock transfers, tracking IDs, in-transit status monitoring, and sync latency metrics.
-6. **GST Portal & Easy Tax Filing**: Automated GSTR-1 preparation, Table 4A (B2B), Table 5 & 7 (B2C), Table 12 (HSN/SAC summary), ITC offset reconciliation, and GSTN-compliant JSON / CSV export.
-7. **Tally ERP Integration & Ledger Sync**: Automated voucher generation and XML export for Tally accounting software.
-8. **Bulk & Batch Spreadsheets Importer**: Drag-and-drop CSV/XLSX import wizard with column auto-matching, inline cell validation, formula-injection defense, and non-blocking chunked processing.
-9. **In-App Notification Center**: Deduplicated alerts for low stock, expiring lots, overdue invoices, and delayed transit.
-10. **Role-Based Access Control (RBAC)**: Fine-grained permissions for Admin, Inventory Manager, Production Supervisor, Billing Clerk, and Staff Viewer.
-11. **Bilingual Support**: Instant toggle between English and Tamil (தமிழ்).
+5. **Multi-Warehouse & Branch Sync (Simulation)**: Inter-warehouse stock transfers, tracking IDs, in-transit status monitoring, and simulated sync status panels.
+6. **GST Portal & Easy Tax Filing (Self-Calculation Tool)**: Draft GSTR-1 structure (`Table 4A` B2B, `Table 5 & 7` B2C, `Table 12` HSN/SAC summary), dynamic slab breakdowns, ITC offset preview, and JSON/CSV export. **Self-calculation tool — not certified for official filing.**
+7. **Tally ERP XML Export (Simulated)**: Draft voucher preview and XML export for Tally accounting software (no live ODBC gateway or Tally server connection).
+8. **Bulk & Batch Spreadsheets Importer**: Drag-and-drop CSV/XLSX import wizard with column auto-matching, inline cell validation, formula-injection defense, GST rate warnings against the current statutory schedule, and chunked processing.
+9. **In-App Notification Center**: Deduplicated in-app alerts for low stock, expiring lots, overdue invoices, and delayed transit.
+10. **Role-Based Access Control (Client-Side Demonstration)**: Role switching across Admin, Inventory Manager, Production Supervisor, Billing Clerk, and Staff Viewer backed by a single permission evaluator (`src/rules/permissions.ts`).
+11. **Bilingual Support**: Instant toggle between English and Tamil (தமிழ்) with automated EN/TA key parity checks.
 
+---
+
+## Known Limitations
+
+- **In-Memory Data Only (Browser Storage Scope)**: Nearly all application state (inventory, batches, production orders, purchase orders, sales orders, invoices, payments, customers, suppliers, warehouses, stock levels, transfers, adjustments, staff, audit logs, E-Way bills, notifications, and language) is stored in React memory and resets to seed data on page refresh. The browser persists **only three `localStorage` keys**:
+  - `inventory_production_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
+  - `inventory_reorder_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
+  - `inventory_billing_tables` (`src/components/SplitMergePanel.tsx`)
+- **No Sign-In or Server Authentication**: There is no login flow, user account backend, or server-side authorization. The role switcher and RBAC checks are a **client-side demonstration** only.
+- **Mock E-Way Bill Provider**: E-Way Bill generation, Part-B vehicle updates, and cancellations run against an in-browser mock (`MockEwayBillProvider`) marked `SANDBOX - NOT A REAL E-WAY BILL`. The `/api/ewb/*` server endpoints described in `docs/ewaybill.md` are **not implemented (design only)**.
+- **Uncertified GST & Tally Screens**: GST screens (`GSTR-1 STRUCTURE`), simulated IRNs, and Tally XML exports are **self-calculation tools and are not certified for official statutory filing** or connected to NIC/GSTN/Tally servers.
+- **Statutory GST Rates (Confirm With Your Accountant)**: Effective 22 September 2025, `src/rules/gstRates.ts` enforces the current statutory slabs (`0%, 0.25%, 1.5%, 3%, 5%, 18%, 40%`), while pre-22 September 2025 documents retain historical slabs (`12%, 28%`). Existing items with `12%` or `28%` are flagged with an **"Outdated rate - review"** badge rather than changed automatically because the correct rate depends on the goods. **Confirm rates with your accountant.**
+- **Simulated Hardware & External Channels**: Barcode camera scanning, multi-branch cloud sync, and batch recall workflows run in simulation mode. External notification channels (Email, SMS, WhatsApp, Web Push) are not implemented.
+
+---
+
+## Verification & Quality Checks
+
+| Check | Command | What It Proves |
+|---|---|---|
+| **Unit & Audit Tests** | `npm test` | Runs Vitest across 20 test files (188 tests) covering business rules, GST slab effective dates, wording audits, bundle secret hygiene, date audit samples, relative seed determinism, RBAC matrix, bulk/batch imports, and E-Way Bill rules. |
+| **Type Check** | `npm run typecheck` | Runs `tsc -b` with 0 TypeScript compiler errors. |
+| **Lint & Date Guard** | `npm run lint` | Runs `eslint src tests --max-warnings 0` (0 errors, 0 warnings; `@typescript-eslint/no-explicit-any` set to `warn`, `react-hooks/exhaustive-deps` set to `error`, and AST `no-restricted-syntax` date bans) followed by `node scripts/check-no-literal-dates.mjs` scanning `src/` for 7 date/year patterns with an exact 2-file allowlist (`src/rules/clock.ts`, `src/rules/gstRates.ts`) plus `*.test.ts`/`*.test.tsx`. |
+| **Build & Bundle Secret Check** | `npm run build && npm run check:bundle` | Produces lazy-split Vite chunks and verifies `dist/` contains no `GEMINI`, `AIza`, or `api_key`-style strings. |
+
+---
+
+## Bulk Item Import
 
 ### How to Use It
 1. Navigate to **Item Master** (Inventory page).
-2. Click the **Import** button located next to **Add New Item**. (Note: Billing Clerks and Staff Viewers have this button disabled with a clearance tooltip).
+2. Click the **Import** button located next to **Add New Item**. (Disabled for Billing Clerks and Staff Viewers with a clearance tooltip).
 3. Follow the 4-step wizard:
-   - **Step 1 - Upload**: Upload your file (`.csv`, `.xlsx`, or `.xls`) via drag-and-drop or file picker. You can also click **Download CSV Template** to download a ready-to-use template with example rows.
-   - **Step 2 - Map Columns**: Headers are automatically matched using aliases (e.g. `Item Code` to `SKU`, `Qty` to `Current Stock`). Adjust any mapping using dropdowns. All required fields (*SKU, Item Name, Category, Unit*) must be mapped.
-   - **Step 3 - Review & Validate**: View comprehensive validation stats (Valid / Warning / Error counts).
-     - Select a duplicate policy: **Skip duplicates** (default), **Update existing items**, or **Reject whole file**.
-     - Enable or disable auto-creation of missing categories and warehouses.
-     - Select import mode: **Import valid rows only** (default) or **All or nothing**.
-     - Fix cells inline or download an **Errors Only CSV**.
-   - **Step 4 - Import & Done**: Watch the responsive progress bar as items are processed in non-blocking asynchronous chunks. View final summary counts and see new items reflected immediately in your inventory master with calculated stock-health status.
+   - **Step 1 - Upload**: Upload your file (`.csv`, `.xlsx`, or `.xls`) via drag-and-drop or file picker, or download a blank template / randomized sample file.
+   - **Step 2 - Map Columns**: Headers are automatically matched using aliases (e.g. `Item Code` to `SKU`, `Qty` to `Current Stock`). Required fields (*SKU, Item Name, Category, Unit*) must be mapped.
+   - **Step 3 - Review & Validate**: Review Valid / Warning / Error counts, including warnings for GST rates not valid on the current `Clock` date. Select duplicate policy (`Skip duplicates`, `Update existing items`, or `Reject whole file`), edit cells inline, or download an **Errors Only CSV**.
+   - **Step 4 - Import & Done**: Items are processed in non-blocking chunks and logged in a single consolidated audit entry.
 
 ### Template Columns
 | Column Name | Required | Type | Description |
@@ -46,6 +70,9 @@ A comprehensive React application built with TypeScript, Vite, Tailwind CSS, Bas
 | `Description` | No | String | Extended item notes or description |
 | `Category` | Yes | String | Item category (e.g., Fabrics, Threads, Accessories) |
 | `Unit` | Yes | String | Unit of measure (e.g., kg, pcs, rolls, mtr, cones) |
+| `HSN/SAC` | No | String | 4- or 6-digit HSN/SAC code based on turnover setting |
+| `GST Rate (%)` | No | Number | Valid statutory GST slab for today's date (`0, 0.25, 1.5, 3, 5, 18, 40`) |
+| `UQC` | No | String | Statutory Unit Quantity Code (`MTR`, `PCS`, `KGS`, etc.) |
 | `Unit Cost` | No | Number | Purchase cost per unit (>= 0) |
 | `Selling Price` | No | Number | Selling price per unit (>= 0) |
 | `Current Stock` | No | Number | Initial quantity on hand (>= 0) |
@@ -59,79 +86,18 @@ A comprehensive React application built with TypeScript, Vite, Tailwind CSS, Bas
 - **File Types**: `.csv`, `.xlsx`, `.xls`
 - **Max File Size**: 5 MB
 - **Max Rows**: 5,000 rows per file
-- **Formula Injection Defense**: Cells starting with `=`, `+`, `-`, `@` in text fields are rejected to prevent spreadsheet formula injection. Whitespace is automatically trimmed and strings capped at 1,000 characters.
-- **Audit Logging**: Exactly one consolidated audit entry is recorded per import batch with file name, created/updated/skipped/failed counts, duplicate policy, and total opening stock loaded.
+- **Formula Injection Defense**: Cells starting with `=`, `+`, `-`, `@` in text fields are rejected. Whitespace is trimmed and strings capped at 1,000 characters.
+- **Audit Logging**: One consolidated in-memory audit entry per import batch.
 
 ---
 
 ## Batch & Expiry Import Feature
-The Batch & Expiry Import feature allows Admins and Inventory Managers to register manufacturing and expiry dates for batches linked to existing inventory items.
-
-### How to Use It
-1. Navigate to **Batch Tracking** (Batches page).
-2. Click the **Import Batches** button next to **Assign Batch Lot**. (Disabled for Billing Clerks with a security tooltip).
-3. Follow the 4-step wizard:
-   - **Step 1 - Upload**: Upload your file (`.csv`, `.xlsx`, or `.xls`). You can also click **Download CSV Template** (pre-filled with valid date formats).
-   - **Step 2 - Map Columns**: Headers are matched automatically using aliases (e.g. `Lot` $\to$ `Batch Number`, `Expiration` $\to$ `Expiry Date`). All required fields (*Batch Number, SKU, Warehouse, Quantity, Expiry Date*) must be mapped.
-   - **Step 3 - Review & Reconciliation**:
-     - View Expiry Health status cards (Expired, Critical, Near Expiry, Healthy).
-     - Select duplicate policy: **Skip duplicates** (default), **Add quantity to existing batch**, or **Reject whole file**.
-     - Open the **Stock Reconciliation Table** to verify that resulting batch quantities match the parent item's resulting stock to prevent variance.
-     - Inline edit cells or download an **Errors Only CSV**.
-   - **Step 4 - Import & Done**: Processes batches asynchronously in chunks with an animated progress bar. Updates parent item stock and logs a consolidated audit trail entry.
-
-### Batch Template Columns
-| Column Name | Required | Type | Description |
-| ----------- | -------- | ---- | ----------- |
-| `Batch Number` | Yes | String | Unique manufacturing lot/batch number |
-| `SKU` | Yes | String | Parent SKU (must exist in Item Master; items cannot be created here) |
-| `Warehouse` | Yes | String | Warehouse depot name or ID |
-| `Quantity` | Yes | Number | Number of batch units (> 0) |
-| `Manufacturing Date` | No | String / Date | Production date (YYYY-MM-DD or DD/MM/YYYY) |
-| `Expiry Date` | Yes | String / Date | Expiration date (must be after manufacturing date) |
-| `Batch ID` | No | String | Optional system batch identifier |
-
-### Stock Relationship & Rule
-In this application, **an item's stock is the sum of its batches**. When batches are imported:
-1. The parent item's `currentStock` is automatically raised by the imported batch quantity.
-2. The warehouse's allocation in `stockLevels` is raised by the batch quantity.
-3. If "Add quantity to existing batch" is selected, the existing batch quantity increases and the audit log records both the old and new quantities.
+Allows Admins and Inventory Managers to register manufacturing and expiry dates for batches linked to existing inventory items.
+- **Stock Relationship & Rule**: An item's stock is the sum of its batches. Importing batches raises the parent item's `currentStock` and warehouse allocation in `stockLevels`.
 
 ---
 
 ## In-App Notification Center
-
-The in-app Notification Center continuously monitors stock shortages, batch expirations, overdue invoices, and transit delays, warning the right staff at the right time without generating alert noise.
-
-### Notification Types
-1. **Low Stock**: Items at or below calculated reorder level (`(dailyConsumption * leadTime) + safetyStock`), or under 15 days of stock (Warning) / under 5 days of stock (Critical).
-2. **Out of Stock**: Items with 0 inventory on hand (Critical).
-3. **Expired Batch**: Batches past their expiry date (Critical).
-4. **Expiring Soon**: Batches expiring within 7 days (Critical) or within 30 days (Warning).
-5. **Overdue Invoices**: Sales invoices past their payment due date (Admin and Billing Clerk only).
-6. **Stuck in Transit**: Stock transfers remaining in 'transit' status beyond the configured threshold (default: 3 days).
-
-### Smart Alert Rules
-- **Deduplication**: Strictly one notification per entity and alert type.
-- **Auto-Removal**: Notifications automatically disappear when conditions resolve (e.g., stock replenished, batch sold or disposed, invoice paid).
-- **Open Purchase Order Suppression**: Low-stock items with open POs (ordered or pending) are suppressed from urgent warnings and rendered as lower-priority "Replenishment On Order" info notices.
-- **Escalation**: When an alert escalates from Warning to Critical (e.g. stock drops to zero or expiry enters the critical 7-day band), snooze is broken and the notification is re-marked as unread and moved to the top.
-- **Per-User State**: Read, dismissed, and snoozed states are persisted per staff member and not shared across accounts.
-
-### Navigation Actions
-Each notification row provides a one-click deep link to:
-- **Pre-filled Reorder PO**: Automatically navigates to Purchase Orders and opens the PO modal pre-filled with the affected item and calculated reorder quantity.
-- **Batch Inspection**: Navigates to Batch Tracking pre-filtered by batch lot.
-- **Item Details & Corrections**: Navigates to Inventory Management pre-filtered by SKU.
-- **Invoice Review**: Navigates to Billing pre-filtered by invoice ID.
-- **Transfer Tracking**: Navigates to Logistics/Branch Sync pre-filtered by tracking number.
-
-### Settings & Governance (Admin & Inventory Manager)
-- Configurable thresholds: Near-Expiry Days (default: 30), Critical-Expiry Days (default: 7), Stuck Transfer Days (default: 3).
-- Individual channel toggles for all notification categories.
-- Strict input validation: integer values, logical bounds, and critical days strictly less than near-expiry days.
-- **Audit Trail**: Every modification writes a single audit entry capturing who, role, previous settings, and updated settings.
-
-### Scope Notice
-> **Future Scope**: External notification delivery channels (Email, SMS, WhatsApp, and Web Push notifications) are deferred to future scope as there is currently no backend server infrastructure.
-
+Continuously evaluates stock shortages, batch expirations, overdue invoices, and transit delays in-memory:
+- **Deduplication, Auto-Removal, Open PO Suppression, Escalation, and Per-User State** (stored in React memory for the current session).
+- **Configurable thresholds** (Near-Expiry Days default 30, Critical-Expiry Days default 7, Stuck Transfer Days default 3) audited on save.

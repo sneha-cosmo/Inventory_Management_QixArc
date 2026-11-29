@@ -28,7 +28,7 @@ export interface NotificationAction {
   targetTab: string;
   searchQuery?: string;
   entityId: string;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface AppNotification {
@@ -153,7 +153,8 @@ export function hasOpenPurchaseOrder(
   purchaseOrders: PurchaseOrder[]
 ): boolean {
   return purchaseOrders.some(po => {
-    const isOrderOpen = po.status === 'pending' || (po as any).status === 'ordered' || (po as any).status === 'partially_received';
+    const status: string = po.status;
+    const isOrderOpen = status === 'pending' || status === 'ordered' || status === 'partially_received';
     if (!isOrderOpen) return false;
     return po.items.some(pi => pi.itemId === itemId && pi.quantity > 0);
   });
@@ -513,7 +514,6 @@ export function generateNotifications(params: {
   const dismissedSet = new Set(userState.dismissedIds);
 
   // Filter out dismissed and currently snoozed notifications
-  const nowIso = referenceDate.toISOString();
   const visibleNotifications = rawNotifications.filter(notif => {
     // If dismissed, skip
     if (dismissedSet.has(notif.id)) return false;

@@ -1,24 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import { Clock } from '../rules/clock';
 import { 
-  ArrowLeftRight,
   Plus,
   Trash2,
   CheckCircle2,
-  Sparkles,
   Users,
   Grid,
   FileText,
-  DollarSign,
-  UserPlus,
-  RefreshCw,
   Columns,
   Coins,
   Combine,
   Split,
-  ChevronRight,
-  Utensils,
-  Maximize2
+  Utensils
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -30,7 +23,6 @@ import { Separator } from '@/components/ui/separator';
 import { 
   Dialog, 
   DialogContent, 
-  DialogDescription, 
   DialogFooter, 
   DialogHeader, 
   DialogTitle 
@@ -132,12 +124,12 @@ const INITIAL_TABLES: TableOrder[] = [
 export default function SplitMergePanel({
   inventory,
   customers,
-  salesOrders,
-  invoices,
+  salesOrders: _salesOrders,
+  invoices: _invoices,
   setSalesOrders,
   setInvoices,
   addAuditLog,
-  language = 'en'
+  language: _language = 'en'
 }: SplitMergePanelProps) {
   // Local persistence of active seating layout database
   const [tables, setTables] = useState<TableOrder[]>(() => {

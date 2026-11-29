@@ -9,15 +9,17 @@
 ## 1. System Architecture Overview
 
 ### 1.1 Data Layer & Persistence Model
-- **Current State:** Client-only React single-page application (SPA). All application entities (`inventory`, `batches`, `orders`, `warehouses`, `suppliers`, `customers`, `invoices`, `payments`, `transfers`, `adjustments`, `staff`, `auditLogs`) reside entirely in React in-memory state initialized from static seed records in `src/constants.ts` and `src/App.tsx`.
-- **Backend:** None. There is currently no server API, database (no Postgres, MongoDB, or Firestore provisioned), or web socket daemon.
-- **Persistence:** Local browser state. Page refresh resets state to seed constants unless explicitly cached or synced.
-- **Integration Boundary:** Architectural abstraction is currently coupled directly to React component state. A repository adapter interface is needed to decouple domain rules from in-memory state.
+- **Current State:** Client-only React single-page application (SPA). Application state (`inventory`, `batches`, `orders`, `warehouses`, `suppliers`, `customers`, `invoices`, `payments`, `transfers`, `adjustments`, `ewayBills`, `staff`, `auditLogs`) is centralized in `src/hooks/useInventoryStore.ts` and initialized in React memory from relative seed records in `src/constants.ts`. UI views are split into 16 lazy-loaded page modules under `src/pages/` loaded by the 618-line `src/App.tsx` shell.
+- **Backend:** None. There is no server API, no database (no Postgres, MongoDB, or Firestore provisioned), and no WebSocket server.
+- **Persistence (Exact Browser Storage):** Operational state lives in React memory and resets on page refresh. The browser persists only three `localStorage` keys:
+  1. `inventory_production_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
+  2. `inventory_reorder_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
+  3. `inventory_billing_tables` (`src/components/SplitMergePanel.tsx`)
+- **Integration Boundary:** A repository interface (`src/repositories/types.ts`) and in-memory adapter exist as a starting abstraction, while live UI state currently runs directly in `useInventoryStore`.
 
 ### 1.2 Authentication & Role-Based Access Control (RBAC)
-- **Mechanism:** Mock profile switcher in the top navigation bar with simulated staff accounts (`STF-001` Sneha R. - Admin, `STF-002` Amit Sharma - Inventory Manager, `STF-003` Priya Patel - Billing Clerk).
-- **Enforcement:** `checkPermission(permissionKey)` evaluated in components. Admin has wildcard access.
-- **Gaps:** Permissions were checked via ad-hoc `alert()` popups inside event handlers rather than systematic domain-level guards.
+- **Mechanism:** There is **no sign-in or authentication**. A top-bar sandbox role switcher lets any user switch between simulated staff profiles (`STF-001` Sneha R. - Admin, `STF-002` Amit Sharma - Inventory Manager, `STF-003` Priya Patel - Billing Clerk, plus Production Supervisor and Viewer roles).
+- **Enforcement:** Unified `can(user, permission)` evaluator in `src/rules/permissions.ts` guards both UI controls and action handlers, writing 6-field `"Permission denied"` audit entries. Because there is no server or sign-in, RBAC is strictly a **client-side demonstration**.
 
 ### 1.3 Audit Logging
 - **Mechanism:** In-memory array of `AuditLog` records displayed in the Audit tab.
@@ -133,13 +135,24 @@
 
 ---
 
-## 5. Post-Review Hardening Summary (Fixes 1–5)
+## 5. Post-Review Hardening & Cleanup Summary
 
 | Audit Item | Resolution | Verification |
 |---|---|---|
-| **Role Enforcement** | Audited 35 actions across all pages/dialogs in `docs/permissions-audit.md`; disabled unauthorized UI controls with tooltips and added handler guards writing `"Permission denied"` 6-field audit events. | `tests/roleEnforcement.test.ts` (12 tests) |
+| **Role Enforcement (Client-Side Demo)** | Audited 35 actions across all pages/dialogs in `docs/permissions-audit.md`; disabled unauthorized UI controls with tooltips and added handler guards writing `"Permission denied"` 6-field audit events. | `tests/roleEnforcement.test.ts` (12 tests) |
 | **Single Permission Evaluator** | Replaced fragmented `.permissions[...]` reads with single authoritative `can(user, permission)` evaluator over 5 canonical roles and 9 matrix switches. | `tests/permissionsMatrix.test.ts` (13 tests) |
-| **Zero Fixed Dates** | Eliminated literal date strings across `src/` (`App.tsx`, `batchImport.ts`, `DeadStockDamagedPage.tsx`, `EasyTaxFilingPanel.tsx`, `SalesForecastingPanel.tsx`, etc.) in favor of `Clock` (`src/rules/clock.ts`) + automated `scripts/check-no-literal-dates.mjs`. | `scripts/check-no-literal-dates.mjs` |
-| **Migrated Script Tests** | Converted 5 hidden `src/utils/*.test.ts` scripts into Vitest suites in `tests/` (`acceptance`, `batchAcceptance`, `batchImportValidation`, `bulkImportValidation`, `notification`), fixed duplicate-SKU skip notice & error CSV column parity, and deleted `src/utils/runAllTests.ts`. | `npm test` (15 files, 161 tests) |
-| **Real ESLint & CI Pipeline** | Added ESLint 10 flat config (`eslint.config.js`) enforcing `@typescript-eslint` + `react-hooks` (`rules-of-hooks`, `exhaustive-deps`), wired `npm run lint` to run ESLint + date guard, and standardized CI (`npm ci`, `typecheck`, `lint`, `test`, `build`). | `.github/workflows/ci.yml` |
+| **Injectable Clock & Date Audit** | Eliminated unallowlisted literal dates and direct `new Date` / `Date.now` / `Date.UTC` calls across `src/` in favor of `Clock` (`src/rules/clock.ts`). Enforced via ESLint `no-restricted-syntax` + `scripts/check-no-literal-dates.mjs` (exact-file allowlist: `src/rules/clock.ts` and `src/rules/gstRates.ts`, plus test files). | `tests/dateAudit.test.ts` (15 tests), `tests/relativeSeedData.test.ts` (1 test) |
+| **Migrated Script Tests** | Converted 5 hidden `src/utils/*.test.ts` scripts into Vitest suites in `tests/` and deleted `src/utils/runAllTests.ts`. | `npm test` (20 files, 188 tests) |
+| **Statutory GST Rates (22 Sep 2025)** | Added `src/rules/gstRates.ts` with effective-dated slabs (`0, 0.25, 1.5, 3, 5, 18, 40%` from 22 Sep 2025; `0, 0.25, 1.5, 3, 5, 12, 18, 28%` before). Dynamic item-form dropdown, `"Outdated rate - review"` badge & filter (no auto-rewrites), bulk-import warning on invalid current rates, immutable invoice-line `gstRate` validated by invoice date, and dynamic slab aggregation in GSTR-1/HSN/Tally. **Confirm rates with your accountant.** | `tests/gstRates.test.ts` (7 tests) |
+| **Honest GST & Tally Wording** | Replaced `"GSTR-1 COMPLIANT"` with `"GSTR-1 STRUCTURE"` (EN + TA), kept `"Self-calculation tool - not certified for official filing"` with EN/TA parity, and removed compliance overclaims from Tally export labels. | `tests/wordingAudit.test.ts` (2 tests) |
+| **Secret Hygiene** | Removed unused `GEMINI_API_KEY` define from `vite.config.ts`; added `scripts/check-bundle-secrets.mjs` (`npm run check:bundle`) scanning `dist/` for `GEMINI`, `AIza`, and `api_key`-style strings, wired into CI after build. | `tests/bundleSecrets.test.ts` (2 tests), `npm run check:bundle` |
+| **Zero-Warning ESLint & CI** | Eliminated all 303 ESLint warnings (unused vars and explicit `any` types), keeping `@typescript-eslint/no-explicit-any` as `'warn'`, `--max-warnings 0`, and 0 `eslint-disable` comments. CI runs `typecheck`, `lint`, `test`, `build`, `check:bundle`. | `npm run lint`, `.github/workflows/ci.yml` |
+| **Monolith Split & Code Splitting** | Split `src/App.tsx` (5,758 → 618 lines) into 16 `React.lazy` pages (`src/pages/`), `src/hooks/useInventoryStore.ts`, and `src/components/shared/`, reducing the main entry chunk from 2,740.10 kB to 259.96 kB (gzip 67.03 kB). | `npm run build`, `npm test` |
+
+## 6. Known Limitations
+
+- **In-memory data:** All inventory, orders, invoices, batches, staff, and audit logs live in browser memory and reset on reload. Only three `localStorage` keys persist in the browser: `inventory_production_history`, `inventory_reorder_history`, and `inventory_billing_tables`.
+- **No sign-in:** There is no authentication or backend authorization; role permissions are a client-side demonstration via the header profile switcher.
+- **Mock E-Way Bill:** E-Way Bill generation, vehicle updates, and cancellation run through `MockEwayBillProvider` in memory; NIC/GSP `/api/ewb/*` endpoints are design-only and not implemented.
+- **Uncertified tax & accounting screens:** GST portal tables, JSON/CSV previews, and Tally XML exports are self-calculation tools not certified for official filing. **Confirm rates with your accountant.**
 

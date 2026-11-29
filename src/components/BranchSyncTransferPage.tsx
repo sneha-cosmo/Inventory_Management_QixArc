@@ -11,16 +11,12 @@ import {
   Plus, 
   Search, 
   Truck, 
-  Hourglass, 
   CheckCircle2, 
   XSquare,
-  FileSpreadsheet,
   Globe2,
-  GitCompare,
   HelpCircle,
   TrendingUp,
   Sliders,
-  Calendar,
   Layers,
   Sparkles,
   FileText
@@ -39,16 +35,14 @@ import {
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  ResponsiveContainer, 
-  Legend, 
-  LineChart, 
-  Line 
+  ResponsiveContainer
 } from 'recharts';
-import { InventoryItem, Warehouse, StockLevel, StockTransfer, BranchSyncStatus, EwayBill, Staff, DeliveryChallan } from '../types';
-import { Language, tText } from '../locales';
+import { InventoryItem, Warehouse, StockLevel, StockTransfer, BranchSyncStatus, EwayBill, Staff } from '../types';
+import { Language } from '../locales';
 import { Clock } from '../rules/clock';
 import { determineEwbApplicability, createDeliveryChallanForTransfer } from '../rules/ewayBill';
-import EwayBillPanel from './EwayBillPanel';
+import { getRoleDefaultSwitches } from '../rules/permissions';
+import EwayBillPanel, { EwayBillGeneratePayload, EwayBillVehicleUpdatePayload, EwayBillCancelPayload } from './EwayBillPanel';
 import DeliveryChallanModal from './DeliveryChallanModal';
 
 interface BranchSyncTransferPageProps {
@@ -66,9 +60,9 @@ interface BranchSyncTransferPageProps {
   ewayBills?: EwayBill[];
   currentUser?: Staff;
   language?: Language;
-  onGenerateEwb?: (transfer: StockTransfer, payload: any) => Promise<void>;
-  onUpdateEwbVehicle?: (ewbNo: string, payload: any) => Promise<void>;
-  onCancelEwb?: (ewbNo: string, payload: any) => Promise<void>;
+  onGenerateEwb?: (transfer: StockTransfer, payload: EwayBillGeneratePayload) => Promise<void>;
+  onUpdateEwbVehicle?: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
+  onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
 }
 
 export default function BranchSyncTransferPage({
@@ -590,7 +584,7 @@ export default function BranchSyncTransferPage({
                           <select 
                             className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
                             value={newTransfer.transportMode}
-                            onChange={e => setNewTransfer({ ...newTransfer, transportMode: e.target.value as any })}
+                            onChange={e => setNewTransfer({ ...newTransfer, transportMode: e.target.value as StockTransfer['transportMode'] })}
                           >
                             <option value="Road">Road (Standard Truck / Van)</option>
                             <option value="Rail">Rail Cargo</option>
@@ -1249,7 +1243,7 @@ export default function BranchSyncTransferPage({
                 vehicleNumber={trf.vehicleNumber}
                 approxDistanceKm={trf.approxDistanceKm || 150}
                 existingEwb={existingEwb}
-                currentUser={currentUser || { id: 'usr-1', name: 'User', role: 'admin', email: 'user@company.com', permissions: {} as any }}
+                currentUser={currentUser || { id: 'usr-1', name: 'User', role: 'admin', email: 'user@company.com', permissions: getRoleDefaultSwitches('admin') }}
                 language={language}
                 onGenerate={(payload) => onGenerateEwb ? onGenerateEwb(trf, payload) : Promise.resolve()}
                 onUpdateVehicle={(ewbNo, payload) => onUpdateEwbVehicle ? onUpdateEwbVehicle(ewbNo, payload) : Promise.resolve()}
@@ -1265,7 +1259,20 @@ export default function BranchSyncTransferPage({
         const trf = activeTransferForChallan;
         const sourceWh = warehouses.find(w => w.id === trf.sourceWarehouseId) || warehouses[0];
         const destWh = warehouses.find(w => w.id === trf.destWarehouseId) || warehouses[1];
-        const item = inventory.find(i => i.id === trf.itemId) || { id: '1', name: 'Goods', unit: 'units', hsnCode: '5208' } as any;
+        const item: InventoryItem = inventory.find(i => i.id === trf.itemId) || {
+          id: '1',
+          name: 'Goods',
+          sku: 'GEN-001',
+          categoryId: '1',
+          unit: 'units',
+          currentStock: 0,
+          minStock: 0,
+          dailyConsumption: 0,
+          leadTime: 0,
+          safetyStock: 0,
+          hsnCode: '5208',
+          gstRate: 0
+        };
         const challan = createDeliveryChallanForTransfer(trf, item, sourceWh, destWh);
         const ewb = ewayBills.find(b => b.documentRefId === trf.id);
 

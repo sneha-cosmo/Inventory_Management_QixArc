@@ -35,3 +35,6 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Check production bundle for leaked secrets
+        run: npm run check:bundle

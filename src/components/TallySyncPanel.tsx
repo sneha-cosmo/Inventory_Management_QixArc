@@ -5,19 +5,13 @@ import {
   RefreshCcw, 
   Settings, 
   Download, 
-  CheckCircle, 
-  AlertCircle, 
   Check, 
-  HelpCircle, 
-  ArrowRight, 
-  Layers, 
   Layers2, 
   ChevronRight, 
   FileCode, 
   Activity, 
   Network, 
-  SlidersHorizontal,
-  Plus
+  SlidersHorizontal
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -25,7 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Invoice, Payment, PurchaseOrder, Customer, Supplier, SalesOrder } from '../types';
+import { Invoice, Payment, PurchaseOrder, Customer, Supplier, SalesOrder, InventoryItem } from '../types';
+import { getActiveTallyGstRates } from '../rules/gstRates';
 
 interface TallySyncPanelProps {
   invoices: Invoice[];
@@ -34,6 +29,7 @@ interface TallySyncPanelProps {
   customers: Customer[];
   suppliers: Supplier[];
   salesOrders: SalesOrder[];
+  inventory?: InventoryItem[];
   onAddAuditLog: (action: string, model: string, id: string, notes: string) => void;
   checkPermission: (perm: string) => boolean;
 }
@@ -66,6 +62,7 @@ export default function TallySyncPanel({
   customers,
   suppliers,
   salesOrders,
+  inventory = [],
   onAddAuditLog,
   checkPermission
 }: TallySyncPanelProps) {
@@ -94,9 +91,33 @@ export default function TallySyncPanel({
     // Add default system accounts
     mappings.push({ id: 'sys-sales', sourceName: 'Core Product Sales', sourceType: 'SalesAccount', tallyLedgerName: 'Sales Account', isCustomized: false });
     mappings.push({ id: 'sys-purchase', sourceName: 'Materials Purchase', sourceType: 'PurchaseAccount', tallyLedgerName: 'Purchase Account', isCustomized: false });
-    mappings.push({ id: 'sys-cgst', sourceName: 'Central GST (CGST)', sourceType: 'TaxCGST', tallyLedgerName: 'CGST Ledger (9%)', isCustomized: false });
-    mappings.push({ id: 'sys-sgst', sourceName: 'State GST (SGST)', sourceType: 'TaxSGST', tallyLedgerName: 'SGST Ledger (9%)', isCustomized: false });
-    mappings.push({ id: 'sys-igst', sourceName: 'Integrated GST (IGST)', sourceType: 'TaxIGST', tallyLedgerName: 'IGST Ledger (18%)', isCustomized: false });
+
+    // Generate GST tax ledgers dynamically from active rates (schedule + document rates)
+    const activeGstRates = getActiveTallyGstRates(invoices, inventory);
+    activeGstRates.forEach(rate => {
+      const halfRate = rate / 2;
+      mappings.push({
+        id: `sys-cgst-${rate}`,
+        sourceName: `Central GST (CGST @ ${halfRate}%)`,
+        sourceType: 'TaxCGST',
+        tallyLedgerName: `Output CGST (${halfRate}%)`,
+        isCustomized: false
+      });
+      mappings.push({
+        id: `sys-sgst-${rate}`,
+        sourceName: `State GST (SGST @ ${halfRate}%)`,
+        sourceType: 'TaxSGST',
+        tallyLedgerName: `Output SGST (${halfRate}%)`,
+        isCustomized: false
+      });
+      mappings.push({
+        id: `sys-igst-${rate}`,
+        sourceName: `Integrated GST (IGST @ ${rate}%)`,
+        sourceType: 'TaxIGST',
+        tallyLedgerName: `Output IGST (${rate}%)`,
+        isCustomized: false
+      });
+    });
 
     // Map existing customers
     customers.forEach(c => {
@@ -122,15 +143,6 @@ export default function TallySyncPanel({
 
     return mappings;
   });
-
-  // Keep a local dictionary of mapped ledgers for speedy lookups
-  const mappedLedgersDict = useMemo(() => {
-    const dict: Record<string, string> = {};
-    ledgerMappings.forEach(mapping => {
-      dict[mapping.sourceName] = mapping.tallyLedgerName;
-    });
-    return dict;
-  }, [ledgerMappings]);
 
   // Construct vouchers list from real system invoices, purchase orders and payments
   const [localVoucherStatus, setLocalVoucherStatus] = useState<Record<string, { status: 'synced'|'failed'|'pending', tallyId?: string }>>({});
@@ -357,7 +369,7 @@ export default function TallySyncPanel({
       }));
 
       setSyncLogs(prev => [
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Response 200 OK from Tally XML Server: Created 1, Altered 0, Errors 0. Linked Tally Voucher ID: ${tallyVchId}`,
+        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Simulated local sync recorded (no live Tally server call). Demo Voucher ID: ${tallyVchId}`,
         ...prev
       ]);
       onAddAuditLog('Tally Live Reconcile', 'TallySync', v.id, `Simulated SOAP posting to TallyPrime at port ${tallyConfig.port}. Linked Voucher ID ${tallyVchId}`);
@@ -425,7 +437,7 @@ export default function TallySyncPanel({
         <div className="flex items-start gap-3">
           <Database className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
           <div className="text-xs text-indigo-950 leading-relaxed">
-            <span className="font-extrabold tracking-tight uppercase">Tally ERP 9 / TallyPrime Bridge:</span> Live accounting gateway synchronization. Convert and link invoices, purchases, and receipts into standardized XML ledger vouchers. Generate downloadable double-entry XML importing packets directly, or sync automatically with your local server port.
+            <span className="font-extrabold tracking-tight uppercase">Tally ERP 9 / TallyPrime Bridge (Offline XML Export):</span> Convert invoices, purchases, and receipts into Tally XML ledger vouchers for manual offline import. Direct HTTP sync is simulated in-browser.
           </div>
         </div>
         <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[11px] whitespace-nowrap font-semibold">
@@ -498,7 +510,7 @@ export default function TallySyncPanel({
           <CardContent className="pt-5 space-y-1">
             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Successfully Synced</p>
             <h3 className="text-3xl font-black text-emerald-600">{stats.synced} <span className="text-xs font-normal text-slate-500">Posted</span></h3>
-            <p className="text-[10px] text-emerald-500 font-semibold uppercase">Ledger records verified</p>
+            <p className="text-[10px] text-emerald-600 font-semibold uppercase">Marked exported locally</p>
           </CardContent>
         </Card>
 
@@ -512,11 +524,11 @@ export default function TallySyncPanel({
 
         <Card className="shadow-xs border-gray-200 bg-white">
           <CardContent className="pt-5 space-y-1">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Live Sync Parity</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Simulated Sync Parity</p>
             <h3 className="text-3xl font-black text-indigo-600">{stats.syncPercentage}%</h3>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <Network size={12} className="text-emerald-500" />
-              <span className="text-[10px] text-emerald-600 font-bold">TallyPrime Client Port Linked</span>
+              <Network size={12} className="text-amber-600" />
+              <span className="text-[10px] text-amber-700 font-bold">Simulated Gateway (Offline XML Ready)</span>
             </div>
           </CardContent>
         </Card>
@@ -798,13 +810,10 @@ export default function TallySyncPanel({
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-500">API Handshake:</span>
-                <span className="font-bold text-emerald-600 flex items-center gap-1.5">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </span>
-                  ACTIVE (PORT {tallyConfig.port})
+                <span className="text-slate-500">Gateway Mode:</span>
+                <span className="font-bold text-amber-700 flex items-center gap-1.5">
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                  SIMULATED (PORT {tallyConfig.port})
                 </span>
               </div>
 

@@ -10,7 +10,6 @@ import { LOCALES, Language } from '../locales';
 import { Clock as DomainClock } from '../rules/clock';
 import {
   Bell,
-  Check,
   CheckCheck,
   Clock,
   ExternalLink,
@@ -19,14 +18,9 @@ import {
   Package,
   Calendar,
   DollarSign,
-  Truck,
   Settings,
   X,
-  AlertTriangle,
-  Info,
-  Archive,
-  RefreshCw,
-  BellOff
+  Archive
 } from 'lucide-react';
 
 interface NotificationCenterPanelProps {
@@ -98,7 +92,7 @@ export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = (
 
   // Filter tabs allowed by user role
   const availableTabs = useMemo(() => {
-    const tabs: { id: 'all' | NotificationCategory; label: string; icon: any }[] = [];
+    const tabs: { id: 'all' | NotificationCategory; label: string; icon: React.ComponentType<{ className?: string; size?: string | number }> }[] = [];
 
     if (currentUser.role === 'billing_clerk') {
       tabs.push({ id: 'finance', label: t.tabFinance, icon: DollarSign });

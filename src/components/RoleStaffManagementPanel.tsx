@@ -1,26 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Users, 
-  ShieldAlert, 
   KeyRound, 
-  RefreshCw, 
-  Eye, 
-  Plus, 
   Search, 
-  Filter, 
-  HelpCircle, 
   Lock, 
-  Unlock, 
   Mail, 
   Shield, 
   ShieldCheck, 
-  Play, 
-  ArrowRight, 
   UserPlus, 
-  FileCheck, 
   Check, 
   Trash2, 
-  BookOpen, 
   Clock,
   Settings,
   Terminal,
@@ -32,7 +21,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { 
   BarChart, 
@@ -44,8 +32,7 @@ import {
   ResponsiveContainer,
   PieChart,
   Pie,
-  Cell,
-  Legend
+  Cell
 } from 'recharts';
 import { Staff } from '../types';
 import { 
@@ -53,9 +40,7 @@ import {
   getUserPermissionSwitch, 
   setUserPermissionSwitch, 
   getRoleDefaultSwitches,
-  normalizeRole,
-  CANONICAL_ROLES,
-  ROLE_DISPLAY_NAMES 
+  normalizeRole
 } from '../rules/permissions';
 
 interface RoleStaffManagementPanelProps {
@@ -104,14 +89,12 @@ const PERMISSION_GROUPS = [
   }
 ];
 
-const COLORS = ['#4F46E5', '#10B981', '#F59E0B', '#EF4444'];
-
 export default function RoleStaffManagementPanel({
   staff,
   onUpdateStaff,
   onAddStaff,
   addAuditLog,
-  language = 'en',
+  language: _language = 'en',
   onSimulateSwitchUser
 }: RoleStaffManagementPanelProps) {
   // Navigation & filter states
@@ -559,7 +542,7 @@ export default function RoleStaffManagementPanel({
                     
                     <select
                       value={roleFilter}
-                      onChange={(e) => setRoleFilter(e.target.value as any)}
+                      onChange={(e) => setRoleFilter(e.target.value as 'all' | 'admin' | 'inventory_manager' | 'billing_clerk' | 'production_supervisor' | 'viewer')}
                       className="h-8 pl-2 pr-6 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 focus:outline-hidden pointer-events-auto"
                     >
                       <option value="all">All Roles</option>
@@ -592,16 +575,6 @@ export default function RoleStaffManagementPanel({
                     </TableHeader>
                     <TableBody>
                       {filteredRoster.map(s => {
-                        const roleColor = s.role === 'admin' 
-                          ? 'bg-indigo-50 text-indigo-700 border-indigo-100'
-                          : s.role === 'inventory_manager'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-100'
-                          : s.role === 'billing_clerk'
-                          ? 'bg-amber-50 text-amber-800 border-amber-100'
-                          : s.role === 'production_supervisor'
-                          ? 'bg-purple-50 text-purple-800 border-purple-100'
-                          : 'bg-rose-50 text-rose-800 border-rose-100';
-
                         // Count active security keys
                         const activePermsCount = PERMISSION_GROUPS.flatMap(g => g.perms).filter(p => getUserPermissionSwitch(s, p.key)).length;
 
@@ -774,7 +747,7 @@ export default function RoleStaffManagementPanel({
                     </div>
                   ) : (
                     <div className="space-y-6 text-xs">
-                      {PERMISSION_GROUPS.map((grp, gIdx) => (
+                      {PERMISSION_GROUPS.map((grp) => (
                         <div key={grp.category} className="space-y-3 pb-5 border-b border-slate-50 last:border-b-0 last:pb-0">
                           <div>
                             <h4 className="text-xs font-black text-slate-800 leading-none">{grp.category}</h4>
@@ -787,7 +760,7 @@ export default function RoleStaffManagementPanel({
                               return (
                                 <div 
                                   key={p.key} 
-                                  onClick={() => handleToggleSpecificPermission(focusedStaff.id, p.key as any)}
+                                  onClick={() => handleToggleSpecificPermission(focusedStaff.id, p.key)}
                                   className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 select-none ${
                                     hasPerm
                                       ? 'bg-indigo-50/10 border-indigo-200 hover:bg-indigo-50/35'

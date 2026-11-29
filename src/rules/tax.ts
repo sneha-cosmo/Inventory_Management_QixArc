@@ -1,6 +1,7 @@
 /**
  * Pure Domain Rules: GST Tax Computation, GSTIN Validation, and HSN Requirements
  */
+import { POST_REFORM_GST_RATES } from './gstRates';
 
 export interface GstCalculation {
   taxableAmount: number;
@@ -136,9 +137,9 @@ export function validateHsnCode(
 }
 
 /**
- * Standard Indian GST tax rates list (0%, 0.1%, 0.25%, 1.5%, 3%, 5%, 12%, 18%, 28%).
+ * Current statutory Indian GST tax rates list (governed by src/rules/gstRates.ts).
  */
-export const STANDARD_GST_RATES = [0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28];
+export const STANDARD_GST_RATES: number[] = [...POST_REFORM_GST_RATES];
 
 /**
  * Common unit to statutory GST Unit Quantity Code (UQC) mapping table.

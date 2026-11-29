@@ -1,21 +1,15 @@
 import React, { useState } from 'react';
 import { 
   Truck, 
-  FileText, 
   AlertCircle, 
-  CheckCircle2, 
   XCircle, 
   Printer, 
   RefreshCw, 
   Info, 
   ShieldAlert, 
-  Edit3, 
-  X, 
-  Clock as ClockIcon,
-  HelpCircle,
-  ExternalLink
+  Edit3
 } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,12 +32,31 @@ import {
 import { 
   determineEwbApplicability, 
   checkEwbReadiness, 
-  validateVehiclePlate, 
   canCancelEwb, 
   DEFAULT_EWAY_BILL_SETTINGS 
 } from '../rules/ewayBill';
 import { Clock } from '../rules/clock';
 import { Language, tText } from '../locales';
+
+export interface EwayBillGeneratePayload {
+  transMode: EwayBillTransportMode;
+  transporterId?: string;
+  transporterName?: string;
+  vehicleNumber?: string;
+  approxDistanceKm: number;
+}
+
+export interface EwayBillVehicleUpdatePayload {
+  newVehicleNumber: string;
+  fromPlace: string;
+  fromState: string;
+  reason: string;
+}
+
+export interface EwayBillCancelPayload {
+  cancelReason: string;
+  cancelRemarks: string;
+}
 
 interface EwayBillPanelProps {
   documentRefId: string;
@@ -80,30 +93,16 @@ interface EwayBillPanelProps {
   currentUser: Staff;
   language?: Language;
   settings?: EwayBillSettings;
-  onGenerate: (payload: {
-    transMode: EwayBillTransportMode;
-    transporterId?: string;
-    transporterName?: string;
-    vehicleNumber?: string;
-    approxDistanceKm: number;
-  }) => Promise<void>;
-  onUpdateVehicle: (ewbNo: string, payload: {
-    newVehicleNumber: string;
-    fromPlace: string;
-    fromState: string;
-    reason: string;
-  }) => Promise<void>;
-  onCancel: (ewbNo: string, payload: {
-    cancelReason: string;
-    cancelRemarks: string;
-  }) => Promise<void>;
+  onGenerate: (payload: EwayBillGeneratePayload) => Promise<void>;
+  onUpdateVehicle: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
+  onCancel: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
 }
 
 export default function EwayBillPanel({
-  documentRefId,
+  documentRefId: _documentRefId,
   documentRefType,
-  documentNumber,
-  documentDate,
+  documentNumber: _documentNumber,
+  documentDate: _documentDate,
   consignmentValue,
   fromWarehouse,
   toParty,
@@ -131,8 +130,8 @@ export default function EwayBillPanel({
   const [currentMode, setCurrentMode] = useState<EwayBillTransportMode>(transMode);
   const [currentVehNo, setCurrentVehNo] = useState(vehicleNumber || '');
   const [currentDist, setCurrentDist] = useState(approxDistanceKm.toString());
-  const [currentTransName, setCurrentTransName] = useState(transporterName || '');
-  const [currentTransId, setCurrentTransId] = useState(transporterId || '');
+  const [currentTransName] = useState(transporterName || '');
+  const [currentTransId] = useState(transporterId || '');
 
   // Update vehicle modal state
   const [newVehicleNumber, setNewVehicleNumber] = useState('');
@@ -234,8 +233,8 @@ export default function EwayBillPanel({
         vehicleNumber: currentVehNo.trim() || undefined,
         approxDistanceKm: parsedDist
       });
-    } catch (err: any) {
-      alert(`Generation failed: ${err.message || 'Unknown error'}`);
+    } catch (err: unknown) {
+      alert(`Generation failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
       setLoading(false);
     }
@@ -254,8 +253,8 @@ export default function EwayBillPanel({
       });
       setOpenUpdateModal(false);
       setNewVehicleNumber('');
-    } catch (err: any) {
-      alert(`Vehicle update failed: ${err.message}`);
+    } catch (err: unknown) {
+      alert(`Vehicle update failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
@@ -272,8 +271,8 @@ export default function EwayBillPanel({
       });
       setOpenCancelModal(false);
       setCancelRemarks('');
-    } catch (err: any) {
-      alert(`Cancellation failed: ${err.message}`);
+    } catch (err: unknown) {
+      alert(`Cancellation failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
@@ -444,7 +443,7 @@ export default function EwayBillPanel({
                 <select 
                   className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
                   value={currentMode}
-                  onChange={e => setCurrentMode(e.target.value as any)}
+                  onChange={e => setCurrentMode(e.target.value as EwayBillTransportMode)}
                 >
                   <option value="Road">Road</option>
                   <option value="Rail">Rail</option>
@@ -670,7 +669,7 @@ export default function EwayBillPanel({
             <DialogHeader>
               <div className="flex justify-between items-center pr-6">
                 <DialogTitle className="text-base font-black">
-                  Official E-Way Bill Print View (Form GST EWB-01)
+                  E-Way Bill Print Preview (Form GST EWB-01 Layout)
                 </DialogTitle>
                 <Badge className="bg-amber-100 text-amber-900 border-amber-300 font-mono text-[9px] font-black">
                   SANDBOX - NOT A REAL E-WAY BILL

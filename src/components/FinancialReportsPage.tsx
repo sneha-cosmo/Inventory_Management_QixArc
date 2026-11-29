@@ -2,30 +2,23 @@ import React, { useMemo, useState } from 'react';
 import { Clock } from '../rules/clock';
 import { 
   TrendingUp, 
-  TrendingDown, 
   DollarSign, 
   Percent, 
   Briefcase, 
   Users, 
   Receipt,
-  Download,
   Calendar,
   AlertTriangle,
   Award,
   ArrowRightLeft,
-  ChevronDown,
-  ChevronUp,
   ChevronRight,
   Info,
   Layers,
   FileSpreadsheet,
   Factory,
-  Building,
-  Target,
   ArrowUpRight,
   Sparkles
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -38,13 +31,11 @@ import {
   Tooltip, 
   ResponsiveContainer, 
   Legend, 
-  LineChart, 
-  Line,
   AreaChart,
   Area
 } from 'recharts';
 import { InventoryItem, ProductionOrder, PurchaseOrder, SalesOrder, Customer, VarianceAnalysis, Batch, Category } from '../types';
-import { Language, tText } from '../locales';
+import { Language } from '../locales';
 import FifoValuationPanel from './FifoValuationPanel';
 import SalesForecastingPanel from './SalesForecastingPanel';
 import CategorySalesPanel from './CategorySalesPanel';
@@ -749,7 +740,7 @@ export default function FinancialReportsPage({
                 <select
                   className="text-xs h-8 border border-slate-200 rounded-xl bg-slate-50 font-bold px-2.5 py-0.5 cursor-pointer text-slate-700"
                   value={sortField}
-                  onChange={e => setSortField(e.target.value as any)}
+                  onChange={e => setSortField(e.target.value as 'revenue' | 'margin' | 'volume')}
                 >
                   <option value="revenue">Invoiced Profit (INR)</option>
                   <option value="margin">Margin Ratio (%)</option>

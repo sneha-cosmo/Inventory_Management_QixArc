@@ -307,7 +307,10 @@ export class GspProviderSkeleton implements EwayBillProvider {
  * Defaults to MockEwayBillProvider.
  */
 export function createEwayBillProvider(envProvider?: string): EwayBillProvider {
-  const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
+  const metaEnv =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+      : undefined;
   const providerType = (envProvider || metaEnv?.VITE_GST_PROVIDER || 'mock').toLowerCase();
 
   if (providerType === 'live') {

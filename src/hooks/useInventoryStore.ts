@@ -1,0 +1,1328 @@
+import { useState, useMemo, useEffect } from 'react';
+import {
+  Warehouse,
+  Supplier,
+  Category,
+  Batch,
+  PurchaseOrder,
+  SalesOrder,
+  InventoryAdjustment,
+  AuditLog,
+  InventoryItem,
+  ProductionOrder,
+  ReorderPrediction,
+  VarianceAnalysis,
+  Customer,
+  Invoice,
+  Payment,
+  Staff,
+  StockTransfer,
+  BranchSyncStatus,
+  StockLevel,
+  EwayBill,
+  EwayBillSettings
+} from '../types';
+import {
+  INITIAL_INVENTORY,
+  INITIAL_ORDERS,
+  INITIAL_WAREHOUSES,
+  INITIAL_CATEGORIES,
+  INITIAL_CUSTOMERS,
+  INITIAL_INVOICES,
+  INITIAL_PAYMENTS,
+  INITIAL_SALES_ORDERS,
+  INITIAL_SUPPLIERS,
+  INITIAL_PURCHASE_ORDERS,
+  INITIAL_ADJUSTMENTS,
+  INITIAL_EWAY_BILLS,
+  INITIAL_BATCHES,
+  INITIAL_STAFF,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_TRANSFERS,
+  INITIAL_SYNC_STATUSES
+} from '../constants';
+import { Language } from '../locales';
+import type { DuplicatePolicy } from '../utils/bulkImport';
+import type { BatchDuplicatePolicy } from '../utils/batchImport';
+import type {
+  EwayBillGeneratePayload,
+  EwayBillVehicleUpdatePayload,
+  EwayBillCancelPayload
+} from '../components/EwayBillPanel';
+import { createEwayBillProvider } from '../services/ewayBillProvider';
+import { DEFAULT_EWAY_BILL_SETTINGS } from '../rules/ewayBill';
+import {
+  NotificationSettings,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  UserNotificationState,
+  INITIAL_USER_NOTIFICATION_STATE,
+  generateNotifications,
+  AppNotification
+} from '../utils/notificationCenter';
+import { Clock as AppClock } from '../rules/clock';
+import { calculateReorderLevel, validateSaleQuantity } from '../rules/stock';
+import { calculateCostVariance } from '../rules/valuation';
+import { TaxSettings, DEFAULT_TAX_SETTINGS } from '../rules/tax';
+import { createInvoiceFromSalesOrder } from '../rules/invoice';
+import { can, PermissionKey } from '../rules/permissions';
+import { createAuditEvent } from '../rules/audit';
+
+export function useInventoryStore() {
+  const [inventory, setInventory] = useState<InventoryItem[]>(INITIAL_INVENTORY);
+  const [orders, setOrders] = useState<ProductionOrder[]>(INITIAL_ORDERS);
+  const [adaptiveSettings, setAdaptiveSettings] = useState<Record<string, number>>({});
+  const [warehouses, setWarehouses] = useState<Warehouse[]>(INITIAL_WAREHOUSES);
+  const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
+  const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
+  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [invoices, setInvoices] = useState<Invoice[]>(INITIAL_INVOICES);
+  const [payments, setPayments] = useState<Payment[]>(INITIAL_PAYMENTS);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(INITIAL_PURCHASE_ORDERS);
+  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>(INITIAL_SALES_ORDERS);
+  const [adjustments, setAdjustments] = useState<InventoryAdjustment[]>(INITIAL_ADJUSTMENTS);
+  const [batches, setBatches] = useState<Batch[]>(INITIAL_BATCHES);
+  const [staff, setStaff] = useState<Staff[]>(INITIAL_STAFF);
+  const [currentStaffId, setCurrentStaffId] = useState<string>('STF-001');
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+
+  const [ewayBills, setEwayBills] = useState<EwayBill[]>(INITIAL_EWAY_BILLS);
+  const [ewbSettings] = useState<EwayBillSettings>(DEFAULT_EWAY_BILL_SETTINGS);
+  const [taxSettings] = useState<TaxSettings>(DEFAULT_TAX_SETTINGS);
+  const ewayBillProvider = useMemo(() => createEwayBillProvider(), []);
+
+  const isInitialSelfTest =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/self-test' ||
+      window.location.pathname.endsWith('/self-test') ||
+      window.location.hash === '#/self-test');
+  const [activeTab, setActiveTab] = useState(isInitialSelfTest ? 'self_test' : 'overview');
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (
+        window.location.pathname === '/self-test' ||
+        window.location.pathname.endsWith('/self-test') ||
+        window.location.hash === '#/self-test'
+      ) {
+        setActiveTab('self_test');
+      } else if (activeTab === 'self_test') {
+        setActiveTab('overview');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeTab]);
+
+  const handleTabChange = (tab: string) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      if (tab === 'self_test') {
+        window.history.pushState(null, '', '/self-test');
+      } else if (window.location.pathname === '/self-test') {
+        window.history.pushState(null, '', '/');
+      }
+    }
+  };
+
+  const [language, setLanguage] = useState<Language>('en');
+
+  const [stockLevels, setStockLevels] = useState<StockLevel[]>(() => {
+    const initial: StockLevel[] = [];
+    INITIAL_INVENTORY.forEach(item => {
+      const q1 = Math.round(item.currentStock * 0.6);
+      const q2 = item.currentStock - q1;
+      initial.push({ itemId: item.id, warehouseId: 'wh-1', quantity: q1 });
+      initial.push({ itemId: item.id, warehouseId: 'wh-2', quantity: q2 });
+    });
+    return initial;
+  });
+
+  const [transfers, setTransfers] = useState<StockTransfer[]>(INITIAL_TRANSFERS);
+  const [syncStatuses, setSyncStatuses] = useState<BranchSyncStatus[]>(INITIAL_SYNC_STATUSES);
+
+  const currentUser = useMemo(() => {
+    return staff.find(s => s.id === currentStaffId) || staff[0];
+  }, [staff, currentStaffId]);
+
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
+  const [isNotificationSettingsOpen, setIsNotificationSettingsOpen] = useState(false);
+  const [userNotificationStates, setUserNotificationStates] = useState<Record<string, UserNotificationState>>({});
+  const [preloadedPOItem, setPreloadedPOItem] = useState<{ itemId: string; quantity: number } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const currentUserNotifState = userNotificationStates[currentUser.id] || INITIAL_USER_NOTIFICATION_STATE;
+
+  const { notifications } = useMemo(() => {
+    return generateNotifications({
+      inventory,
+      batches,
+      purchaseOrders,
+      invoices,
+      transfers,
+      warehouses,
+      role: currentUser.role,
+      settings: notificationSettings,
+      userState: currentUserNotifState
+    });
+  }, [inventory, batches, purchaseOrders, invoices, transfers, warehouses, currentUser.role, notificationSettings, currentUserNotifState]);
+
+  const addAuditLog = (action: string, entityType: string, entityId: string, details: string) => {
+    const newLog = createAuditEvent({
+      action,
+      entityType,
+      entityId,
+      details,
+      operatorName: currentUser?.name,
+      operatorRole: currentUser?.role,
+      operatorId: currentUser?.id
+    });
+    setAuditLogs(prev => [newLog, ...prev]);
+  };
+
+  const checkPermission = (perm: PermissionKey | keyof Staff['permissions']): boolean => {
+    return can(currentUser, perm as PermissionKey);
+  };
+
+  const checkActionPermission = (perm: PermissionKey, actionName: string): boolean => {
+    if (!can(currentUser, perm)) {
+      addAuditLog(
+        'Permission denied',
+        'Security',
+        actionName,
+        `Permission denied: User '${currentUser.name}' with role '${currentUser.role}' attempted unauthorized action '${actionName}' requiring '${perm}'.`
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const handleUpdateUserState = (nextState: UserNotificationState) => {
+    setUserNotificationStates(prev => ({
+      ...prev,
+      [currentUser.id]: nextState
+    }));
+  };
+
+  const handleSaveNotificationSettings = (newSettings: NotificationSettings) => {
+    const old = notificationSettings;
+    setNotificationSettings(newSettings);
+
+    const changes: string[] = [];
+    if (old.nearExpiryDays !== newSettings.nearExpiryDays) changes.push(`nearExpiryDays: ${old.nearExpiryDays} -> ${newSettings.nearExpiryDays}`);
+    if (old.criticalExpiryDays !== newSettings.criticalExpiryDays) changes.push(`criticalExpiryDays: ${old.criticalExpiryDays} -> ${newSettings.criticalExpiryDays}`);
+    if (old.stuckTransferDays !== newSettings.stuckTransferDays) changes.push(`stuckTransferDays: ${old.stuckTransferDays} -> ${newSettings.stuckTransferDays}`);
+    if (old.enableLowStock !== newSettings.enableLowStock) changes.push(`enableLowStock: ${old.enableLowStock} -> ${newSettings.enableLowStock}`);
+    if (old.enableOutOfStock !== newSettings.enableOutOfStock) changes.push(`enableOutOfStock: ${old.enableOutOfStock} -> ${newSettings.enableOutOfStock}`);
+    if (old.enableExpiredBatch !== newSettings.enableExpiredBatch) changes.push(`enableExpiredBatch: ${old.enableExpiredBatch} -> ${newSettings.enableExpiredBatch}`);
+    if (old.enableExpiringSoon !== newSettings.enableExpiringSoon) changes.push(`enableExpiringSoon: ${old.enableExpiringSoon} -> ${newSettings.enableExpiringSoon}`);
+    if (old.enableOverdueInvoice !== newSettings.enableOverdueInvoice) changes.push(`enableOverdueInvoice: ${old.enableOverdueInvoice} -> ${newSettings.enableOverdueInvoice}`);
+    if (old.enableStuckTransfer !== newSettings.enableStuckTransfer) changes.push(`enableStuckTransfer: ${old.enableStuckTransfer} -> ${newSettings.enableStuckTransfer}`);
+
+    const details = changes.length > 0
+      ? `Notification parameters modified by ${currentUser.name} (${currentUser.role}). Changes: ${changes.join(', ')}. Old: ${JSON.stringify(old)}, New: ${JSON.stringify(newSettings)}`
+      : `Notification parameters reaffirmed by ${currentUser.name} (${currentUser.role}). No value changes.`;
+
+    addAuditLog('Update Notification Settings', 'SystemSettings', 'notification_settings', details);
+  };
+
+  const handleNotificationActionNavigate = (action: AppNotification['action']) => {
+    if (action.actionType === 'reorder_po') {
+      setActiveTab('purchase');
+      if (action.metadata?.itemId) {
+        setPreloadedPOItem({
+          itemId: String(action.metadata.itemId),
+          quantity: Number(action.metadata.recommendedQty) || 100
+        });
+      }
+    } else if (action.actionType === 'item_details' || action.actionType === 'stock_adjustment') {
+      setActiveTab(action.targetTab || 'inventory_mgmt');
+      if (action.searchQuery) setSearchQuery(action.searchQuery);
+    } else if (action.actionType === 'batch_view') {
+      setActiveTab('batches');
+      if (action.searchQuery) setSearchQuery(action.searchQuery);
+    } else if (action.actionType === 'invoice_view') {
+      setActiveTab('billing');
+      if (action.searchQuery) setSearchQuery(action.searchQuery);
+    } else if (action.actionType === 'transfer_view') {
+      setActiveTab('branch_sync');
+      if (action.searchQuery) setSearchQuery(action.searchQuery);
+    } else {
+      setActiveTab(action.targetTab || 'overview');
+    }
+  };
+
+  const reorderPredictions = useMemo((): ReorderPrediction[] => {
+    return inventory.map(item => {
+      const multiplier = adaptiveSettings[item.id] || 1.0;
+      const reorderLevel = calculateReorderLevel(item.dailyConsumption, item.leadTime, item.safetyStock * multiplier);
+      const reorderQuantity = Math.max(0, reorderLevel - item.currentStock);
+      return {
+        itemId: item.id,
+        itemName: item.name,
+        currentStock: item.currentStock,
+        reorderLevel: parseFloat(reorderLevel.toFixed(1)),
+        reorderQuantity: parseFloat(reorderQuantity.toFixed(1)),
+        needsReorder: item.currentStock <= reorderLevel
+      };
+    });
+  }, [inventory, adaptiveSettings]);
+
+  const varianceAnalysis = useMemo((): VarianceAnalysis[] => {
+    const analysisMap = new Map<string, { planned: number; actual: number }>();
+
+    orders.filter(o => o.status === 'completed').forEach(order => {
+      order.items.forEach(item => {
+        const current = analysisMap.get(item.itemId) || { planned: 0, actual: 0 };
+        analysisMap.set(item.itemId, {
+          planned: current.planned + (item.plannedQty * item.plannedRate),
+          actual: current.actual + ((item.actualQty || 0) * (item.actualRate || 0))
+        });
+      });
+    });
+
+    return Array.from(analysisMap.entries()).map(([itemId, data]) => {
+      const itemName = inventory.find(i => i.id === itemId)?.name || 'Unknown';
+      const varianceResult = calculateCostVariance(1, data.planned, 1, data.actual);
+      return {
+        itemId,
+        itemName,
+        plannedAmount: data.planned,
+        actualAmount: data.actual,
+        variance: varianceResult.variance,
+        status: varianceResult.status === 'unfavourable' ? 'loss' : varianceResult.status === 'favourable' ? 'profit' : 'neutral'
+      };
+    });
+  }, [orders, inventory]);
+
+  const totalStats = useMemo(() => {
+    const totalPlanned = varianceAnalysis.reduce((sum, v) => sum + v.plannedAmount, 0);
+    const totalActual = varianceAnalysis.reduce((sum, v) => sum + v.actualAmount, 0);
+    const totalVariance = totalActual - totalPlanned;
+    const itemsToReorder = reorderPredictions.filter(p => p.needsReorder).length;
+
+    const totalSales = salesOrders.reduce((sum, so) => sum + so.totalAmount, 0);
+    const totalPurchases = purchaseOrders.reduce((sum, po) => sum + po.totalAmount, 0);
+    const netProfit = totalSales - (totalPurchases + totalActual);
+
+    return {
+      totalPlanned,
+      totalActual,
+      totalVariance,
+      itemsToReorder,
+      totalSales,
+      totalPurchases,
+      netProfit
+    };
+  }, [varianceAnalysis, reorderPredictions, salesOrders, purchaseOrders]);
+
+  const handleGenerateEwbForInvoice = async (
+    invoice: Invoice,
+    order: SalesOrder,
+    payload: EwayBillGeneratePayload
+  ) => {
+    if (!checkActionPermission('generateEwayBill', 'Generate E-Way Bill')) return;
+    try {
+      const customer = customers.find(c => c.id === order.customerId);
+      const defaultWh = warehouses[0];
+      const mappedItems =
+        invoice.lines && invoice.lines.length > 0
+          ? invoice.lines.map(line => {
+              const invItem = inventory.find(i => i.id === line.itemId);
+              return {
+                productId: line.itemId,
+                productName: line.itemName || invItem?.name || 'Goods',
+                hsnCode: line.hsnCode || invItem?.hsnCode || '5208',
+                quantity: line.quantity,
+                unit: line.uqc || invItem?.unit || 'units',
+                taxableAmount: line.taxableAmount,
+                gstRate: line.gstRate
+              };
+            })
+          : order.items.map(it => {
+              const invItem = inventory.find(i => i.id === it.itemId);
+              return {
+                productId: it.itemId,
+                productName: invItem?.name || 'Goods',
+                hsnCode: invItem?.hsnCode || '5208',
+                quantity: it.quantity,
+                unit: invItem?.unit || 'units',
+                taxableAmount: it.quantity * it.rate,
+                gstRate: invItem?.gstRate ?? 18
+              };
+            });
+
+      const req = {
+        documentRefId: invoice.id,
+        documentRefType: 'invoice' as const,
+        docType: 'INV' as const,
+        docNo: invoice.id,
+        docDate: invoice.date,
+        fromWarehouse: defaultWh,
+        toParty: {
+          gstin: customer?.gstin,
+          legalName: customer?.legalName || customer?.name,
+          tradeName: customer?.name,
+          addressLines: customer?.addressLines || [customer?.address || 'Mumbai'],
+          place: customer?.state || 'Mumbai',
+          stateCode: customer?.stateCode || '27',
+          pin: customer?.pin || '400050'
+        },
+        items: mappedItems,
+        transMode: payload.transMode,
+        transporterId: payload.transporterId,
+        transporterName: payload.transporterName,
+        vehicleNumber: payload.vehicleNumber,
+        approxDistanceKm: payload.approxDistanceKm
+      };
+
+      const newEwb = await ewayBillProvider.generate(req);
+      setEwayBills(prev => [newEwb, ...prev]);
+
+      addAuditLog(
+        'Generate E-Way Bill',
+        'EwayBill',
+        newEwb.ewbNo,
+        `E-Way Bill ${newEwb.ewbNo} generated for invoice ${invoice.id}. Consignment: ₹${newEwb.totalValue.toLocaleString()}. Provider: ${newEwb.isSandbox ? 'SANDBOX (Simulation)' : 'GSP API'}. Vehicle: ${newEwb.vehicleNumber || 'N/A'}. Distance: ${newEwb.approxDistanceKm} km.`
+      );
+    } catch (err: unknown) {
+      addAuditLog(
+        'E-Way Bill Generation Failed',
+        'Invoice',
+        invoice.id,
+        `E-Way Bill generation failed for invoice ${invoice.id}: ${err instanceof Error ? err.message : String(err)}`
+      );
+      throw err;
+    }
+  };
+
+  const handleGenerateEwbForTransfer = async (
+    transfer: StockTransfer,
+    payload: EwayBillGeneratePayload
+  ) => {
+    if (!checkActionPermission('generateEwayBill', 'Generate E-Way Bill')) return;
+    try {
+      const sourceWh = warehouses.find(w => w.id === transfer.sourceWarehouseId) || warehouses[0];
+      const destWh = warehouses.find(w => w.id === transfer.destWarehouseId) || warehouses[1];
+      const item = inventory.find(i => i.id === transfer.itemId);
+      const declaredCost = 100;
+      const isSameGstin = Boolean(
+        sourceWh.gstin &&
+        destWh.gstin &&
+        sourceWh.gstin.trim().toUpperCase() === destWh.gstin.trim().toUpperCase()
+      );
+
+      const req = {
+        documentRefId: transfer.id,
+        documentRefType: 'transfer' as const,
+        docType: (isSameGstin ? 'CHL' : 'INV') as 'CHL' | 'INV',
+        docNo: `TRF-${transfer.trackingNumber}`,
+        docDate: transfer.date,
+        fromWarehouse: sourceWh,
+        toParty: {
+          gstin: destWh.gstin,
+          legalName: destWh.legalName || destWh.name,
+          tradeName: destWh.name,
+          addressLines: destWh.addressLines || [destWh.location],
+          place: destWh.location,
+          stateCode: destWh.stateCode || '27',
+          pin: destWh.pin || '411014'
+        },
+        items: [
+          {
+            productId: item?.id,
+            productName: item?.name || 'Transferred Goods',
+            hsnCode: item?.hsnCode || '5208',
+            quantity: transfer.quantity,
+            unit: item?.unit || 'units',
+            taxableAmount: transfer.quantity * declaredCost,
+            gstRate: isSameGstin ? 0 : (item?.gstRate ?? 18)
+          }
+        ],
+        transMode: payload.transMode,
+        transporterId: payload.transporterId,
+        transporterName: payload.transporterName,
+        vehicleNumber: payload.vehicleNumber,
+        approxDistanceKm: payload.approxDistanceKm
+      };
+
+      const newEwb = await ewayBillProvider.generate(req);
+      setEwayBills(prev => [newEwb, ...prev]);
+
+      addAuditLog(
+        'Generate E-Way Bill',
+        'EwayBill',
+        newEwb.ewbNo,
+        `E-Way Bill ${newEwb.ewbNo} generated for stock transfer ${transfer.trackingNumber}. Type: ${newEwb.docType}. Provider: ${newEwb.isSandbox ? 'SANDBOX (Simulation)' : 'GSP API'}. Vehicle: ${newEwb.vehicleNumber || 'N/A'}. Distance: ${newEwb.approxDistanceKm} km.`
+      );
+    } catch (err: unknown) {
+      addAuditLog(
+        'E-Way Bill Generation Failed',
+        'StockTransfer',
+        transfer.id,
+        `E-Way Bill generation failed for transfer ${transfer.trackingNumber}: ${err instanceof Error ? err.message : String(err)}`
+      );
+      throw err;
+    }
+  };
+
+  const handleUpdateEwbVehicle = async (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => {
+    try {
+      const updated = await ewayBillProvider.updateVehicle(ewbNo, payload);
+      setEwayBills(prev => prev.map(b => b.ewbNo === ewbNo ? updated : b));
+      addAuditLog(
+        'Update E-Way Bill Vehicle',
+        'EwayBill',
+        ewbNo,
+        `Part-B vehicle updated for E-Way Bill ${ewbNo} to ${payload.newVehicleNumber} at ${payload.fromPlace}. Reason: ${payload.reason}.`
+      );
+    } catch (err: unknown) {
+      addAuditLog(
+        'Update E-Way Bill Vehicle Failed',
+        'EwayBill',
+        ewbNo,
+        `Failed to update vehicle for E-Way Bill ${ewbNo}: ${err instanceof Error ? err.message : String(err)}`
+      );
+      throw err;
+    }
+  };
+
+  const handleCancelEwb = async (ewbNo: string, payload: EwayBillCancelPayload) => {
+    if (!checkActionPermission('cancelEwayBill', 'Cancel E-Way Bill')) return;
+    try {
+      const updated = await ewayBillProvider.cancel(ewbNo, payload);
+      setEwayBills(prev => prev.map(b => b.ewbNo === ewbNo ? updated : b));
+      addAuditLog(
+        'Cancel E-Way Bill',
+        'EwayBill',
+        ewbNo,
+        `E-Way Bill ${ewbNo} cancelled by ${currentUser.name} (${currentUser.role}). Reason: ${payload.cancelReason}. Remarks: ${payload.cancelRemarks}.`
+      );
+    } catch (err: unknown) {
+      addAuditLog(
+        'Cancel E-Way Bill Failed',
+        'EwayBill',
+        ewbNo,
+        `Failed to cancel E-Way Bill ${ewbNo}: ${err instanceof Error ? err.message : String(err)}`
+      );
+      throw err;
+    }
+  };
+
+  const handleAddPlannedOrder = (newOrder: ProductionOrder) => {
+    if (!checkActionPermission('manageProduction', 'Create Production Plan')) return;
+    setOrders([newOrder, ...orders]);
+    addAuditLog('Create Production Plan', 'ProductionOrder', newOrder.id, `Planned production for ${newOrder.items[0].itemName}`);
+  };
+
+  const handleUpdateActuals = (orderId: string, actualItems: { itemId: string; actualQty: number; actualRate: number }[]) => {
+    if (!checkActionPermission('recordConsumption', 'Record Consumption Actuals')) return;
+    const updatedOrders = orders.map(order => {
+      if (order.id === orderId) {
+        const updatedItems = order.items.map(item => {
+          const actual = actualItems.find(ai => ai.itemId === item.itemId);
+          if (actual) {
+            return { ...item, actualQty: actual.actualQty, actualRate: actual.actualRate };
+          }
+          return item;
+        });
+        return { ...order, items: updatedItems, status: 'completed' as const };
+      }
+      return order;
+    });
+    setOrders(updatedOrders);
+
+    const updatedInventory = inventory.map(invItem => {
+      const consumed = actualItems.find(ai => ai.itemId === invItem.id)?.actualQty || 0;
+      if (consumed > 0) {
+        addAuditLog('Stock Deduction', 'InventoryItem', invItem.id, `Consumed ${consumed} ${invItem.unit} for Order ${orderId}`);
+      }
+      return {
+        ...invItem,
+        currentStock: Math.max(0, invItem.currentStock - consumed)
+      };
+    });
+    setInventory(updatedInventory);
+    addAuditLog('Complete Production Order', 'ProductionOrder', orderId, `Actual consumption recorded for order ${orderId}`);
+  };
+
+  const handleUpdateStock = (itemId: string, newStock: number) => {
+    if (!checkActionPermission('editInventory', 'Update Stock')) return;
+    const item = inventory.find(i => i.id === itemId);
+    if (!item) return;
+    const diff = newStock - item.currentStock;
+
+    setInventory(inventory.map(inv => (inv.id === itemId ? { ...inv, currentStock: newStock } : inv)));
+
+    setStockLevels(prevLevels => {
+      let found = false;
+      const next = prevLevels.map(sl => {
+        if (sl.itemId === itemId && sl.warehouseId === 'wh-1') {
+          found = true;
+          return { ...sl, quantity: Math.max(0, sl.quantity + diff) };
+        }
+        return sl;
+      });
+      if (!found) {
+        next.push({ itemId, warehouseId: 'wh-1', quantity: newStock });
+      }
+      return next;
+    });
+
+    addAuditLog('Manual Stock Adjustment', 'InventoryItem', itemId, `Stock updated from ${item.currentStock} to ${newStock}`);
+  };
+
+  const handleAddItem = (newItem: InventoryItem) => {
+    if (!checkActionPermission('editInventory', 'Create Item')) return;
+    setInventory([...inventory, newItem]);
+
+    const q1 = Math.round(newItem.currentStock * 0.6);
+    const q2 = newItem.currentStock - q1;
+    setStockLevels(prev => [
+      ...prev,
+      { itemId: newItem.id, warehouseId: 'wh-1', quantity: q1 },
+      { itemId: newItem.id, warehouseId: 'wh-2', quantity: q2 }
+    ]);
+
+    addAuditLog('Add New Item', 'InventoryItem', newItem.id, `Item ${newItem.name} added to master list`);
+  };
+
+  const handleBulkImport = (payload: {
+    itemsToCreate: InventoryItem[];
+    itemsToUpdate: InventoryItem[];
+    newCategories: string[];
+    newWarehouses: string[];
+    openingStockMap: Record<string, { warehouseId: string; quantity: number }>;
+    duplicatePolicy: DuplicatePolicy;
+    fileName: string;
+    counts: {
+      created: number;
+      updated: number;
+      skipped: number;
+      failed: number;
+    };
+  }) => {
+    if (!checkActionPermission('editInventory', 'Bulk Import Items')) return;
+
+    const { itemsToCreate, itemsToUpdate, newCategories, newWarehouses, openingStockMap, duplicatePolicy, fileName, counts } = payload;
+
+    if (newCategories.length > 0) {
+      const createdCats: Category[] = newCategories.map(catName => ({
+        id: `cat-${catName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        name: catName
+      }));
+      setCategories(prev => {
+        const existingIds = new Set(prev.map(c => c.id));
+        const toAdd = createdCats.filter(c => !existingIds.has(c.id));
+        return [...prev, ...toAdd];
+      });
+    }
+
+    if (newWarehouses.length > 0) {
+      const createdWhs: Warehouse[] = newWarehouses.map(whName => ({
+        id: `wh-${whName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        name: whName,
+        location: 'Auto-created Depot',
+        isIncomplete: true
+      }));
+      setWarehouses(prev => {
+        const existingIds = new Set(prev.map(w => w.id));
+        const toAdd = createdWhs.filter(w => !existingIds.has(w.id));
+        return [...prev, ...toAdd];
+      });
+    }
+
+    const updatedMap = new Map<string, InventoryItem>();
+    itemsToUpdate.forEach(item => updatedMap.set(item.id, item));
+
+    let nextInventory = inventory.map(item => updatedMap.get(item.id) || item);
+    nextInventory = [...nextInventory, ...itemsToCreate];
+    setInventory(nextInventory);
+
+    setStockLevels(prevLevels => {
+      const nextLevels = [...prevLevels];
+
+      for (const [itemId, info] of Object.entries(openingStockMap)) {
+        const existingIdx = nextLevels.findIndex(sl => sl.itemId === itemId && sl.warehouseId === info.warehouseId);
+        if (existingIdx !== -1) {
+          nextLevels[existingIdx] = { ...nextLevels[existingIdx], quantity: info.quantity };
+        } else {
+          nextLevels.push({ itemId, warehouseId: info.warehouseId, quantity: info.quantity });
+        }
+      }
+
+      for (const item of itemsToCreate) {
+        if (!openingStockMap[item.id]) {
+          const q1 = Math.round(item.currentStock * 0.6);
+          const q2 = item.currentStock - q1;
+          nextLevels.push({ itemId: item.id, warehouseId: 'wh-1', quantity: q1 });
+          nextLevels.push({ itemId: item.id, warehouseId: 'wh-2', quantity: q2 });
+        }
+      }
+
+      return nextLevels;
+    });
+
+    const actionType = counts.updated > 0 && counts.created === 0 ? 'Update' : 'Create';
+    const totalOpeningStock =
+      itemsToCreate.reduce((s, i) => s + i.currentStock, 0) +
+      itemsToUpdate.reduce((s, i) => s + i.currentStock, 0);
+
+    const description = `Bulk import executed from ${fileName}: ${counts.created} created, ${counts.updated} updated, ${counts.skipped} skipped, ${counts.failed} failed. Duplicate policy: ${duplicatePolicy}. Total opening/adjusted stock: ${totalOpeningStock} units logged.`;
+    const itemReference =
+      itemsToCreate.length > 0
+        ? `BULK-${itemsToCreate[0].sku}`
+        : itemsToUpdate.length > 0
+          ? `BULK-${itemsToUpdate[0].sku}`
+          : 'BULK-IMPORT';
+
+    addAuditLog(actionType, 'InventoryItem', itemReference, description);
+  };
+
+  const handleBulkImportBatches = (payload: {
+    batchesToCreate: Batch[];
+    batchesToUpdate: { batch: Batch; addedQuantity: number; oldQuantity: number; newQuantity: number }[];
+    newWarehouses: string[];
+    duplicatePolicy: BatchDuplicatePolicy;
+    fileName: string;
+    counts: {
+      created: number;
+      updated: number;
+      skipped: number;
+      failed: number;
+      totalQuantityAdded: number;
+      expiredCount: number;
+      criticalCount: number;
+      nearExpiryCount: number;
+      healthyCount: number;
+    };
+  }) => {
+    if (!checkActionPermission('manageBatches', 'Bulk Import Batches')) return;
+
+    const { batchesToCreate, batchesToUpdate, newWarehouses, duplicatePolicy, fileName, counts } = payload;
+
+    if (newWarehouses.length > 0) {
+      const createdWhs: Warehouse[] = newWarehouses.map(whName => ({
+        id: `wh-${whName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        name: whName,
+        location: 'Auto-created Depot'
+      }));
+      setWarehouses(prev => {
+        const existingIds = new Set(prev.map(w => w.id));
+        const toAdd = createdWhs.filter(w => !existingIds.has(w.id));
+        return [...prev, ...toAdd];
+      });
+    }
+
+    const updatedBatchMap = new Map<string, Batch>();
+    batchesToUpdate.forEach(u => updatedBatchMap.set(u.batch.id, u.batch));
+
+    let nextBatches = batches.map(b => updatedBatchMap.get(b.id) || b);
+    nextBatches = [...batchesToCreate, ...nextBatches];
+    setBatches(nextBatches);
+
+    const itemQuantityIncrements = new Map<string, number>();
+    const warehouseQuantityIncrements = new Map<string, number>();
+
+    for (const b of batchesToCreate) {
+      itemQuantityIncrements.set(b.itemId, (itemQuantityIncrements.get(b.itemId) || 0) + b.quantity);
+      const whKey = `${b.itemId}__${b.warehouseId}`;
+      warehouseQuantityIncrements.set(whKey, (warehouseQuantityIncrements.get(whKey) || 0) + b.quantity);
+    }
+
+    for (const u of batchesToUpdate) {
+      itemQuantityIncrements.set(u.batch.itemId, (itemQuantityIncrements.get(u.batch.itemId) || 0) + u.addedQuantity);
+      const whKey = `${u.batch.itemId}__${u.batch.warehouseId}`;
+      warehouseQuantityIncrements.set(whKey, (warehouseQuantityIncrements.get(whKey) || 0) + u.addedQuantity);
+    }
+
+    setInventory(prevInv =>
+      prevInv.map(item => {
+        const inc = itemQuantityIncrements.get(item.id);
+        return inc ? { ...item, currentStock: item.currentStock + inc } : item;
+      })
+    );
+
+    setStockLevels(prevLevels => {
+      const nextLevels = [...prevLevels];
+      for (const [whKey, inc] of warehouseQuantityIncrements.entries()) {
+        const [itemId, warehouseId] = whKey.split('__');
+        const idx = nextLevels.findIndex(sl => sl.itemId === itemId && sl.warehouseId === warehouseId);
+        if (idx !== -1) {
+          nextLevels[idx] = { ...nextLevels[idx], quantity: nextLevels[idx].quantity + inc };
+        } else {
+          nextLevels.push({ itemId, warehouseId, quantity: inc });
+        }
+      }
+      return nextLevels;
+    });
+
+    const actionType = counts.updated > 0 && counts.created === 0 ? 'Update' : 'Create';
+    const updatedDetails =
+      batchesToUpdate.length > 0
+        ? ` Updated batches: ${batchesToUpdate.map(u => `${u.batch.batchNumber} (${u.oldQuantity} -> ${u.newQuantity})`).join(', ')}.`
+        : '';
+
+    const description = `Bulk batch import executed from ${fileName}: ${counts.created} created, ${counts.updated} updated, ${counts.skipped} skipped, ${counts.failed} failed. Duplicate policy: ${duplicatePolicy}. Total batch quantity loaded: ${counts.totalQuantityAdded} units. Expiry health: ${counts.expiredCount} expired, ${counts.criticalCount} critical, ${counts.nearExpiryCount} near expiry, ${counts.healthyCount} healthy.${updatedDetails}`;
+
+    const itemRef =
+      batchesToCreate.length > 0
+        ? `BULK-BAT-${batchesToCreate[0].batchNumber}`
+        : batchesToUpdate.length > 0
+          ? `BULK-BAT-${batchesToUpdate[0].batch.batchNumber}`
+          : 'BULK-BATCH';
+
+    addAuditLog(actionType, 'Batch', itemRef, description);
+  };
+
+  const handleDeleteItem = (id: string) => {
+    if (!checkActionPermission('editInventory', 'Delete Item')) return;
+    const item = inventory.find(i => i.id === id);
+    setInventory(inventory.filter(i => i.id !== id));
+    addAuditLog('Delete Item', 'InventoryItem', id, `Item ${item?.name} removed from master list`);
+  };
+
+  const handleGenerateIRN = (invoiceId: string) => {
+    if (!checkActionPermission('generateInvoices', 'Generate E-Invoice & IRN')) return;
+    const ackNo = Math.floor(1000000000 + Math.random() * 9000000000).toString();
+    const ackDate = AppClock.formatDateTime().replace(/-/g, '/');
+    const irn = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+
+    setInvoices(prevInvoices =>
+      prevInvoices.map(inv => {
+        if (inv.id === invoiceId) {
+          return {
+            ...inv,
+            irnGenerated: true,
+            irn,
+            ackNumber: ackNo,
+            ackDate
+          };
+        }
+        return inv;
+      })
+    );
+    addAuditLog('Generate E-Invoice & IRN', 'Invoice', invoiceId, `E-Invoice registered successfully. IRN: ${irn.substring(0, 8)}... created.`);
+  };
+
+  const handleAddWarehouse = (w: Warehouse) => {
+    if (!checkActionPermission('manageWarehouses', 'Create Warehouse')) return;
+    setWarehouses([...warehouses, w]);
+    addAuditLog('Add Warehouse', 'Warehouse', w.id, `Warehouse ${w.name} created at ${w.location}`);
+  };
+
+  const handleUpdateWarehouse = (updated: Warehouse) => {
+    if (!checkActionPermission('manageWarehouses', 'Update Warehouse Details')) return;
+    setWarehouses(prev => prev.map(w => (w.id === updated.id ? updated : w)));
+    addAuditLog('Update Warehouse', 'Warehouse', updated.id, `Updated details for warehouse ${updated.name}`);
+  };
+
+  const handleAddAdjustment = (a: InventoryAdjustment) => {
+    if (!checkActionPermission('makeAdjustments', 'Record Stock Adjustment')) return;
+    if (!a.reason || !a.reason.trim()) {
+      alert('Mandatory reason required for inventory adjustment.');
+      return;
+    }
+    const item = inventory.find(i => i.id === a.itemId);
+    if (item && a.quantity < 0 && item.currentStock + a.quantity < 0) {
+      alert(`Adjustment rejected: Stock cannot go negative. Current stock is ${item.currentStock}, cannot reduce by ${Math.abs(a.quantity)}.`);
+      return;
+    }
+    setAdjustments([a, ...adjustments]);
+    setInventory(inventory.map(inv => (inv.id === a.itemId ? { ...inv, currentStock: inv.currentStock + a.quantity } : inv)));
+    setStockLevels(prevLevels => {
+      let found = false;
+      const next = prevLevels.map(sl => {
+        if (sl.itemId === a.itemId && sl.warehouseId === a.warehouseId) {
+          found = true;
+          return { ...sl, quantity: Math.max(0, sl.quantity + a.quantity) };
+        }
+        return sl;
+      });
+      if (!found) {
+        next.push({ itemId: a.itemId, warehouseId: a.warehouseId, quantity: Math.max(0, a.quantity) });
+      }
+      return next;
+    });
+    addAuditLog('Inventory Adjustment', 'InventoryAdjustment', a.id, `${a.type.toUpperCase()} of ${a.quantity} for item ${inventory.find(i => i.id === a.itemId)?.name}. Reason: ${a.reason}`);
+  };
+
+  const handleAddBatch = (b: Batch) => {
+    if (!checkActionPermission('manageBatches', 'Add Batch')) return;
+    setBatches([b, ...batches]);
+    setInventory(prevInv => prevInv.map(item => (item.id === b.itemId ? { ...item, currentStock: item.currentStock + b.quantity } : item)));
+    addAuditLog('Add Batch', 'Batch', b.id, `Batch ${b.batchNumber} created with ${b.quantity} ${inventory.find(i => i.id === b.itemId)?.unit} in warehouse.`);
+  };
+
+  const handleRecallBatch = (batchId: string) => {
+    if (!checkActionPermission('executeRecall', 'Initiate Batch Recall')) return;
+    const targetb = batches.find(b => b.id === batchId);
+    if (!targetb) return;
+    setBatches(prev => prev.map(b => (b.id === batchId ? { ...b, recalled: true } : b)));
+    setInventory(prevInv =>
+      prevInv.map(item => (item.id === targetb.itemId ? { ...item, currentStock: Math.max(0, item.currentStock - targetb.quantity) } : item))
+    );
+    addAuditLog('Batch Recall', 'Batch', batchId, `Emergency product recall initiated for Lot #${targetb.batchNumber}. Quarantined ${targetb.quantity} items from active supply lines.`);
+  };
+
+  const handleAddPO = (po: PurchaseOrder) => {
+    if (!checkActionPermission('createPO', 'Generate Purchase Order')) return;
+    setPurchaseOrders([po, ...purchaseOrders]);
+    addAuditLog('Create Purchase Order', 'PurchaseOrder', po.id, `PO created for supplier ${suppliers.find(s => s.id === po.supplierId)?.name}`);
+  };
+
+  const handleAddSupplier = (s: Supplier) => {
+    if (!checkActionPermission('manageSuppliers', 'Create Supplier')) return;
+    setSuppliers([...suppliers, s]);
+    addAuditLog('Add Supplier', 'Supplier', s.id, `Supplier ${s.name} added to database`);
+  };
+
+  const handleReceivePO = (poId: string, receivedQty: number, warehouseId: string, batchNumber?: string, expiryDate?: string) => {
+    if (!checkActionPermission('receivePO', 'Receive Goods on PO')) return;
+    const targetPO = purchaseOrders.find(p => p.id === poId);
+    if (!targetPO) return;
+    const item = targetPO.items[0];
+    if (!item) return;
+    const itemObj = inventory.find(i => i.id === item.itemId);
+    const orderedQty = item.quantity;
+    const prevReceived = item.receivedQuantity || 0;
+    const remaining = Math.max(0, orderedQty - prevReceived);
+    const effectiveReceived = Math.min(receivedQty, remaining);
+    const newTotalReceived = prevReceived + effectiveReceived;
+    const isFullyReceived = newTotalReceived >= orderedQty;
+    const newStatus = isFullyReceived ? 'received' : 'partially_received';
+
+    setPurchaseOrders(prevPOs =>
+      prevPOs.map(p => {
+        if (p.id !== poId) return p;
+        return {
+          ...p,
+          status: newStatus,
+          destinationWarehouseId: warehouseId,
+          items: p.items.map((pi, idx) => (idx === 0 ? { ...pi, receivedQuantity: newTotalReceived } : pi))
+        };
+      })
+    );
+
+    setStockLevels(prevLevels => {
+      let matched = false;
+      const next = prevLevels.map(sl => {
+        if (sl.itemId === item.itemId && sl.warehouseId === warehouseId) {
+          matched = true;
+          return { ...sl, quantity: sl.quantity + effectiveReceived };
+        }
+        return sl;
+      });
+      if (!matched) {
+        next.push({ itemId: item.itemId, warehouseId, quantity: effectiveReceived });
+      }
+      return next;
+    });
+
+    setInventory(prevInv =>
+      prevInv.map(invItem => (invItem.id === item.itemId ? { ...invItem, currentStock: invItem.currentStock + effectiveReceived } : invItem))
+    );
+
+    const lotNum = batchNumber || `LOT-${targetPO.id.replace('PO-', '')}-${String(AppClock.getCurrentDate().getTime()).slice(-4)}`;
+    const expDate = expiryDate || AppClock.getCurrentDateString();
+    setBatches(prevBatches => [
+      {
+        id: `BAT-${AppClock.getCurrentDate().getTime()}`,
+        itemId: item.itemId,
+        batchNumber: lotNum,
+        manufactureDate: AppClock.getCurrentDateString(),
+        expiryDate: expDate,
+        quantity: effectiveReceived,
+        warehouseId
+      },
+      ...prevBatches
+    ]);
+
+    const whName = warehouses.find(w => w.id === warehouseId)?.name || warehouseId;
+    addAuditLog(
+      'Goods Receipt',
+      'PurchaseOrder',
+      poId,
+      `Goods received for PO ${poId}: ${effectiveReceived} ${itemObj?.unit || 'units'} of ${itemObj?.name || 'item'} delivered to ${whName} under Batch Lot #${lotNum}. Status updated to ${newStatus}.`
+    );
+  };
+
+  const handleUpdateSOStatus = (soId: string, status: SalesOrder['status']) => {
+    if (!checkActionPermission('shipOrder', 'Ship / Dispatch Sales Order')) return;
+    setSalesOrders(prev => prev.map(so => (so.id === soId ? { ...so, status } : so)));
+    addAuditLog('Sales Order Dispatched', 'SalesOrder', soId, `Order ${soId} status updated to ${status}.`);
+  };
+
+  const handleAddSO = (so: SalesOrder) => {
+    if (!checkActionPermission('createSO', 'Create Sales Order')) return;
+    for (const item of so.items) {
+      const invItem = inventory.find(i => i.id === item.itemId);
+      const available = invItem?.currentStock || 0;
+      const validation = validateSaleQuantity(available, item.quantity);
+      if (!validation.valid) {
+        alert(`Cannot complete sale: ${validation.error} for ${invItem?.name || 'Item'}. Stock is never negative.`);
+        return;
+      }
+    }
+
+    const customer = customers.find(c => c.id === so.customerId);
+    const isIntraState = !customer || !customer.state || customer.state.toLowerCase() === 'maharashtra';
+    const invoiceId = `INV-${so.id.split('-')[1] || Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
+    const invoiceResult = createInvoiceFromSalesOrder({
+      id: invoiceId,
+      salesOrder: so,
+      customer,
+      inventory,
+      invoiceDate: so.date,
+      dueDate: AppClock.offsetDaysString(14, so.date)
+    });
+
+    if (!invoiceResult.valid || !invoiceResult.invoice) {
+      alert(
+        `Cannot create invoice: ${(invoiceResult.errors || []).join(' ')} Please review and update outdated item GST rates first.`
+      );
+      return;
+    }
+
+    const newInvoice = invoiceResult.invoice;
+    const totalTax = (newInvoice.cgst ?? 0) + (newInvoice.sgst ?? 0) + (newInvoice.igst ?? 0);
+    const finalInvoiceTotal = newInvoice.totalAmount;
+
+    const updatedSo: SalesOrder = {
+      ...so,
+      totalAmount: finalInvoiceTotal
+    };
+
+    setSalesOrders([updatedSo, ...salesOrders]);
+    const updatedBatches = [...batches];
+    let fifoDeductionLogDetails = '';
+    so.items.forEach(soldItem => {
+      let quantityToDeduct = soldItem.quantity;
+      const itemObj = inventory.find(i => i.id === soldItem.itemId);
+
+      const itemBatchesIndices = updatedBatches
+        .map((b, index) => ({ b, index }))
+        .filter(entry => entry.b.itemId === soldItem.itemId && !entry.b.recalled && entry.b.quantity > 0)
+        .sort((a, b) => AppClock.parse(a.b.manufactureDate) - AppClock.parse(b.b.manufactureDate));
+
+      const totalDeductionsForThisItem: { batchNumber: string; qty: number }[] = [];
+      for (const entry of itemBatchesIndices) {
+        if (quantityToDeduct <= 0) break;
+        const batch = updatedBatches[entry.index];
+        if (batch.quantity >= quantityToDeduct) {
+          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: quantityToDeduct });
+          updatedBatches[entry.index] = { ...batch, quantity: batch.quantity - quantityToDeduct };
+          quantityToDeduct = 0;
+        } else {
+          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: batch.quantity });
+          quantityToDeduct -= batch.quantity;
+          updatedBatches[entry.index] = { ...batch, quantity: 0 };
+        }
+      }
+
+      if (totalDeductionsForThisItem.length > 0) {
+        const itemslog = totalDeductionsForThisItem.map(td => `${td.batchNumber} (-${td.qty} ${itemObj?.unit || ''})`).join(', ');
+        fifoDeductionLogDetails += `[FIFO Auto-Sell from Batches: ${itemslog}] `;
+      }
+
+      if (quantityToDeduct > 0) {
+        fifoDeductionLogDetails += `[Warning: Oversold limit exceeded active batch stocks by ${quantityToDeduct} ${itemObj?.unit || ''}] `;
+      }
+    });
+    setBatches(updatedBatches);
+
+    setInventory(
+      inventory.map(item => {
+        const soldItem = so.items.find(si => si.itemId === item.id);
+        return soldItem ? { ...item, currentStock: Math.max(0, item.currentStock - soldItem.quantity) } : item;
+      })
+    );
+
+    setInvoices([newInvoice, ...invoices]);
+
+    addAuditLog(
+      'Create Sales Order',
+      'SalesOrder',
+      so.id,
+      `SO created for customer ${so.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${fifoDeductionLogDetails}`
+    );
+  };
+
+  const handleAddPayment = (p: Payment) => {
+    if (!checkActionPermission('recordPayment', 'Record Payment')) return;
+    setPayments([p, ...payments]);
+    setInvoices(
+      invoices.map(inv => {
+        if (inv.id === p.invoiceId) {
+          const newPaidAmount = inv.paidAmount + p.amount;
+          let newStatus: Invoice['status'] = inv.status;
+          if (newPaidAmount >= inv.totalAmount) newStatus = 'paid';
+          else if (newPaidAmount > 0) newStatus = 'partial';
+          return { ...inv, paidAmount: newPaidAmount, status: newStatus };
+        }
+        return inv;
+      })
+    );
+    addAuditLog('Record Payment', 'Payment', p.id, `Payment of ₹${p.amount} received for invoice ${p.invoiceId}`);
+  };
+
+  const handleAddCustomer = (c: Customer) => {
+    if (!checkActionPermission('manageCustomers', 'Create Customer')) return;
+    setCustomers([...customers, c]);
+    addAuditLog('Add Customer', 'Customer', c.id, `Customer ${c.name} added to database`);
+  };
+
+  const handleAddStaff = (newS: Staff) => {
+    setStaff([...staff, newS]);
+    addAuditLog('Onboard Staff', 'Staff', newS.id, `Onboarded new staff member ${newS.name} with role '${newS.role}'`);
+  };
+
+  const handleAddDeadStockAdjustment = (a: InventoryAdjustment) => {
+    if (!checkActionPermission('makeAdjustments', 'Record Stock Adjustment')) return;
+    setAdjustments([a, ...adjustments]);
+    setInventory(inventory.map(item => (item.id === a.itemId ? { ...item, currentStock: item.currentStock + a.quantity } : item)));
+    setStockLevels(prevLevels => {
+      let found = false;
+      const next = prevLevels.map(sl => {
+        if (sl.itemId === a.itemId && sl.warehouseId === a.warehouseId) {
+          found = true;
+          return { ...sl, quantity: Math.max(0, sl.quantity + a.quantity) };
+        }
+        return sl;
+      });
+      if (!found) {
+        next.push({ itemId: a.itemId, warehouseId: a.warehouseId, quantity: Math.max(0, a.quantity) });
+      }
+      return next;
+    });
+    addAuditLog('Inventory Adjustment', 'InventoryAdjustment', a.id, `${a.type.toUpperCase()} of ${a.quantity} for item ${inventory.find(i => i.id === a.itemId)?.name}`);
+  };
+
+  const handleUpdateAdjustmentDisposition = (adjId: string, disposition: InventoryAdjustment['disposition']) => {
+    if (!checkActionPermission('makeAdjustments', 'Update Damage Disposition')) return;
+    setAdjustments(prevAdjustments =>
+      prevAdjustments.map(adj => {
+        if (adj.id === adjId) {
+          if (disposition === 'Repaired' && adj.disposition !== 'Repaired') {
+            const restoreQty = Math.abs(adj.quantity);
+            setInventory(prevInventory =>
+              prevInventory.map(item => (item.id === adj.itemId ? { ...item, currentStock: item.currentStock + restoreQty } : item))
+            );
+            setStockLevels(prevLevels =>
+              prevLevels.map(sl => {
+                if (sl.itemId === adj.itemId && sl.warehouseId === adj.warehouseId) {
+                  return { ...sl, quantity: sl.quantity + restoreQty };
+                }
+                return sl;
+              })
+            );
+            addAuditLog('Restore Repaired Stock', 'InventoryAdjustment', adjId, `Repaired and restored ${restoreQty} units of ${inventory.find(i => i.id === adj.itemId)?.name} back to master stock.`);
+          } else {
+            addAuditLog('Update Damage Disposition', 'InventoryAdjustment', adjId, `Damage status changed as resolved under disposition: ${disposition}`);
+          }
+          return { ...adj, disposition };
+        }
+        return adj;
+      })
+    );
+  };
+
+  const handleAddBranchWarehouse = (w: Warehouse) => {
+    if (!checkActionPermission('manageWarehouses', 'Create Warehouse')) return;
+    setWarehouses([...warehouses, w]);
+    setStockLevels(prev => {
+      const next = [...prev];
+      inventory.forEach(item => {
+        next.push({ itemId: item.id, warehouseId: w.id, quantity: 0 });
+      });
+      return next;
+    });
+    setSyncStatuses(prev => [
+      ...prev,
+      {
+        warehouseId: w.id,
+        lastSyncedAt: 'Never Synced',
+        syncStatus: 'pending_sync',
+        unresolvedChangesCount: 0,
+        latencyMs: 50
+      }
+    ]);
+    addAuditLog('Add Warehouse', 'Warehouse', w.id, `Warehouse ${w.name} created at ${w.location}`);
+  };
+
+  const handleAddTransfer = (t: StockTransfer) => {
+    if (!checkActionPermission('transferStock', 'Create Stock Transfer')) return;
+    setTransfers([t, ...transfers]);
+    addAuditLog(
+      'Add Stock Transfer',
+      'StockTransfer',
+      t.id,
+      `Stock transfer ${t.trackingNumber} initiated for ${t.quantity} items from ${warehouses.find(w => w.id === t.sourceWarehouseId)?.name} to ${warehouses.find(w => w.id === t.destWarehouseId)?.name}`
+    );
+  };
+
+  const handleUpdateTransferStatus = (transferId: string, status: StockTransfer['status']) => {
+    if (!checkActionPermission('transferStock', 'Update Transfer Status')) return;
+    setTransfers(prevTransfers =>
+      prevTransfers.map(trf => {
+        if (trf.id === transferId) {
+          const prevStatus = trf.status;
+
+          if (status === 'transit' && prevStatus === 'pending') {
+            setStockLevels(prevLevels =>
+              prevLevels.map(sl => {
+                if (sl.itemId === trf.itemId && sl.warehouseId === trf.sourceWarehouseId) {
+                  return { ...sl, quantity: Math.max(0, sl.quantity - trf.quantity) };
+                }
+                return sl;
+              })
+            );
+            addAuditLog('Stock Transfer Dispatched', 'StockTransfer', trf.id, `Dispatched shipment ${trf.trackingNumber} containing ${trf.quantity} units from ${warehouses.find(w => w.id === trf.sourceWarehouseId)?.name}.`);
+          } else if (status === 'received' && prevStatus === 'transit') {
+            setStockLevels(prevLevels =>
+              prevLevels.map(sl => {
+                if (sl.itemId === trf.itemId && sl.warehouseId === trf.destWarehouseId) {
+                  return { ...sl, quantity: sl.quantity + trf.quantity };
+                }
+                return sl;
+              })
+            );
+            addAuditLog('Stock Transfer Received', 'StockTransfer', trf.id, `Verified check-in of ${trf.quantity} units for shipment ${trf.trackingNumber} at ${warehouses.find(w => w.id === trf.destWarehouseId)?.name}.`);
+          } else if (status === 'cancelled' && prevStatus === 'transit') {
+            setStockLevels(prevLevels =>
+              prevLevels.map(sl => {
+                if (sl.itemId === trf.itemId && sl.warehouseId === trf.sourceWarehouseId) {
+                  return { ...sl, quantity: sl.quantity + trf.quantity };
+                }
+                return sl;
+              })
+            );
+            addAuditLog('Stock Transfer Aborted', 'StockTransfer', trf.id, `Aborted shipment ${trf.trackingNumber}; restored ${trf.quantity} units back to ${warehouses.find(w => w.id === trf.sourceWarehouseId)?.name}.`);
+          } else if (status === 'cancelled' && prevStatus === 'pending') {
+            addAuditLog('Stock Transfer Cancelled', 'StockTransfer', trf.id, `Cancelled pending transfer order ${trf.trackingNumber}.`);
+          }
+          return { ...trf, status };
+        }
+        return trf;
+      })
+    );
+  };
+
+  const handleSyncBranch = (whId: string) => {
+    if (!checkActionPermission('syncBranches', 'Synchronize Branch Data')) return;
+    setSyncStatuses(prev =>
+      prev.map(s => {
+        if (s.warehouseId === whId) {
+          return {
+            ...s,
+            lastSyncedAt: AppClock.formatDateTime(),
+            syncStatus: 'synced',
+            unresolvedChangesCount: 0
+          };
+        }
+        return s;
+      })
+    );
+    addAuditLog('Branch Re-Sync', 'Warehouse', whId, `Manual parity synchronization triggered for branch ${warehouses.find(w => w.id === whId)?.name}`);
+  };
+
+  const handleSyncAllBranches = () => {
+    if (!checkActionPermission('syncBranches', 'Synchronize All Branches')) return;
+    setSyncStatuses(prev =>
+      prev.map(s => ({
+        ...s,
+        lastSyncedAt: AppClock.formatDateTime(),
+        syncStatus: 'synced',
+        unresolvedChangesCount: 0
+      }))
+    );
+    addAuditLog('Global Branch Sync', 'Warehouse', 'ALL', 'Dispatched multi-branch sync requests to regional cloud buffers; all hubs report 100% database parity.');
+  };
+
+  return {
+    // State
+    inventory,
+    orders,
+    adaptiveSettings,
+    setAdaptiveSettings,
+    warehouses,
+    categories,
+    suppliers,
+    customers,
+    invoices,
+    setInvoices,
+    payments,
+    purchaseOrders,
+    salesOrders,
+    setSalesOrders,
+    adjustments,
+    batches,
+    staff,
+    setStaff,
+    currentStaffId,
+    setCurrentStaffId,
+    auditLogs,
+    ewayBills,
+    ewbSettings,
+    taxSettings,
+    activeTab,
+    setActiveTab,
+    handleTabChange,
+    language,
+    setLanguage,
+    stockLevels,
+    transfers,
+    syncStatuses,
+    currentUser,
+    notificationSettings,
+    isNotificationSettingsOpen,
+    setIsNotificationSettingsOpen,
+    currentUserNotifState,
+    notifications,
+    preloadedPOItem,
+    setPreloadedPOItem,
+    searchQuery,
+    setSearchQuery,
+    // Derived
+    reorderPredictions,
+    varianceAnalysis,
+    totalStats,
+    // Handlers
+    addAuditLog,
+    checkPermission,
+    handleUpdateUserState,
+    handleSaveNotificationSettings,
+    handleNotificationActionNavigate,
+    handleGenerateEwbForInvoice,
+    handleGenerateEwbForTransfer,
+    handleUpdateEwbVehicle,
+    handleCancelEwb,
+    handleAddPlannedOrder,
+    handleUpdateActuals,
+    handleUpdateStock,
+    handleAddItem,
+    handleBulkImport,
+    handleBulkImportBatches,
+    handleDeleteItem,
+    handleGenerateIRN,
+    handleAddWarehouse,
+    handleUpdateWarehouse,
+    handleAddAdjustment,
+    handleAddBatch,
+    handleRecallBatch,
+    handleAddPO,
+    handleAddSupplier,
+    handleReceivePO,
+    handleUpdateSOStatus,
+    handleAddSO,
+    handleAddPayment,
+    handleAddCustomer,
+    handleAddStaff,
+    handleAddDeadStockAdjustment,
+    handleUpdateAdjustmentDisposition,
+    handleAddBranchWarehouse,
+    handleAddTransfer,
+    handleUpdateTransferStatus,
+    handleSyncBranch,
+    handleSyncAllBranches
+  };
+}

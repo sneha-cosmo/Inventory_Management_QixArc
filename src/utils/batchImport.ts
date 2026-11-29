@@ -99,7 +99,7 @@ export function calculateExpiryStatus(expiryDateStr: string, referenceDate: Date
  * Flexible date parser for YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY (Indian format) and Excel date serials.
  * Never guesses MM/DD.
  */
-export function parseFlexibleDate(val: any): {
+export function parseFlexibleDate(val: unknown): {
   dateString: string | null;
   formattedDisplay: string;
   error?: string;
@@ -224,7 +224,7 @@ export interface SkuReconciliationRow {
  * Validate parsed raw batch rows according to all business rules.
  */
 export function validateBulkImportBatches(
-  rawRows: Record<string, any>[],
+  rawRows: Record<string, unknown>[],
   columnMapping: Record<string, string>,
   context: BatchValidationContext
 ): {

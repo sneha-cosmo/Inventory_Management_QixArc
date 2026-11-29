@@ -3,13 +3,13 @@ import {
   TaxSettings, 
   DEFAULT_TAX_SETTINGS, 
   validateHsnCode, 
-  STANDARD_GST_RATES, 
   UNIT_TO_UQC_MAP, 
   mapUnitToUqc 
 } from '../rules/tax';
+import { getCurrentValidGstRates } from '../rules/gstRates';
 
 export interface RawRowData {
-  [header: string]: any;
+  [header: string]: unknown;
 }
 
 export type DuplicatePolicy = 'skip' | 'update' | 'reject';
@@ -169,7 +169,7 @@ export function autoMatchColumns(headers: string[]): Record<string, string> {
  * Formula Injection Defense:
  * Checks if a text value starts with formula characters (=, +, -, @) or excessive length.
  */
-export function sanitizeCellValue(val: any): { sanitized: string; hasFormulaInjection: boolean } {
+export function sanitizeCellValue(val: unknown): { sanitized: string; hasFormulaInjection: boolean } {
   if (val === null || val === undefined) {
     return { sanitized: '', hasFormulaInjection: false };
   }
@@ -229,7 +229,7 @@ export function validateBulkImportRows(
     createMissingCategoriesWarehouses = false,
     duplicatePolicy = 'skip',
     taxSettings = DEFAULT_TAX_SETTINGS,
-    allowedGstRates = STANDARD_GST_RATES
+    allowedGstRates = getCurrentValidGstRates()
   } = context;
 
   const existingSkuMap = new Map<string, InventoryItem>();
@@ -439,7 +439,7 @@ export function validateBulkImportRows(
       } else {
         finalGstRate = parsedGst;
         if (!allowedGstRates.includes(parsedGst)) {
-          warnings.push(`GST Rate ${parsedGst}% is not in standard GST rates (${allowedGstRates.join('%, ')}%)`);
+          warnings.push(`GST Rate ${parsedGst}% is not in standard GST rates valid today (${allowedGstRates.join('%, ')}%)`);
         }
       }
     }

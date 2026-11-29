@@ -4,28 +4,18 @@ import {
   TrendingUp, 
   Sparkles, 
   Sliders, 
-  HelpCircle, 
   Download, 
-  Calendar, 
   Activity, 
-  CheckCircle, 
   AlertTriangle,
-  Info,
   Layers,
-  ShoppingBag,
   TrendingDown,
-  Gauge,
-  Percent,
   Atom,
-  ChevronRight,
-  Database
+  ChevronRight
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { 
   ResponsiveContainer, 
   ComposedChart, 
@@ -114,7 +104,17 @@ export default function SalesForecastingPanel({
     const n = historical.length;
     if (n === 0) return [];
 
-    const predictedList: any[] = [];
+    interface ForecastPoint {
+      month: string;
+      revenue: number;
+      volume: number;
+      lowerBoundRev: number;
+      upperBoundRev: number;
+      lowerBoundVol: number;
+      upperBoundVol: number;
+      isForecast: boolean;
+    }
+    const predictedList: ForecastPoint[] = [];
     
     // Obtain the last date to continue calendar sequence
     const lastMonthStr = historical[historical.length - 1].month;
@@ -548,8 +548,8 @@ export default function SalesForecastingPanel({
                           tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`}
                         />
                         <Tooltip 
-                          formatter={(value: any, name: any, props: any) => {
-                            const isForecast = props.payload.isForecast;
+                          formatter={(value: number | string, name: string, props: { payload?: { isForecast?: boolean } }) => {
+                            const isForecast = Boolean(props?.payload?.isForecast);
                             const amount = `₹${Number(value).toLocaleString('en-IN')}`;
                             if (name === 'revenue') {
                               return [amount, isForecast ? 'Forecast Revenue' : 'Actual Revenue'];

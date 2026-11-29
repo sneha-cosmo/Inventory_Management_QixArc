@@ -147,7 +147,7 @@ describe('FIX 1 - Role Enforcement (RBAC Verification)', () => {
   describe('3. Handler-Level Refusal & "Permission denied" Audit Event Generation', () => {
     it('Generates strict 6-field audit log on denied action attempt', () => {
       // Simulate handler enforcement logic
-      const auditLogStore: any[] = [];
+      const auditLogStore: Array<ReturnType<typeof createAuditEvent>> = [];
       const checkAndExecute = (user: Staff, perm: PermissionKey, actionName: string, actionFn: () => void) => {
         if (!can(user, perm)) {
           const auditEvent = createAuditEvent({

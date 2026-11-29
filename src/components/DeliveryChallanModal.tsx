@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, FileText, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Printer, FileText, AlertTriangle } from 'lucide-react';
 import { 
   Dialog, 
   DialogContent, 

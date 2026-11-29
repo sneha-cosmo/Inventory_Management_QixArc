@@ -50,7 +50,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     unit: 'cones',
     uqc: 'CON',
     hsnCode: '5401',
-    gstRate: 12
+    gstRate: 5
   },
   {
     id: '3',
@@ -82,7 +82,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     unit: 'meters',
     uqc: 'MTR',
     hsnCode: '5808',
-    gstRate: 12
+    gstRate: 5
   },
   {
     id: '5',
@@ -269,7 +269,23 @@ export function createSeedData(): {
       irnGenerated: true,
       irn: '5f89c6742a1b90c375d8ebd14e8fbf3a47bce12745a90d81eefc54bdc82ef941',
       ackNumber: '1029384756',
-      ackDate: Clock.offsetDaysString(-20) + ' 10:45:00'
+      ackDate: Clock.offsetDaysString(-20) + ' 10:45:00',
+      lines: [
+        {
+          itemId: '1',
+          itemName: 'Fabric (Cotton)',
+          hsnCode: '5208',
+          uqc: 'KGS',
+          quantity: 100,
+          unitPrice: 250,
+          taxableAmount: 25000,
+          gstRate: 5,
+          cgst: 625,
+          sgst: 625,
+          igst: 0,
+          lineTotal: 26250
+        }
+      ]
     },
     {
       id: 'INV-002',
@@ -277,13 +293,29 @@ export function createSeedData(): {
       orderType: 'sales',
       date: Clock.offsetDaysString(-18),
       dueDate: Clock.offsetDaysString(-4),
-      totalAmount: 20720,
+      totalAmount: 19425,
       paidAmount: 5000,
       status: 'partial',
       taxableAmount: 18500,
-      cgst: 1110,
-      sgst: 1110,
-      igst: 0
+      cgst: 462.5,
+      sgst: 462.5,
+      igst: 0,
+      lines: [
+        {
+          itemId: '2',
+          itemName: 'Thread (Polyester)',
+          hsnCode: '5401',
+          uqc: 'CON',
+          quantity: 185,
+          unitPrice: 100,
+          taxableAmount: 18500,
+          gstRate: 5,
+          cgst: 462.5,
+          sgst: 462.5,
+          igst: 0,
+          lineTotal: 19425
+        }
+      ]
     }
   ];
 
@@ -322,7 +354,7 @@ export function createSeedData(): {
       date: Clock.offsetDaysString(-18),
       status: 'shipped',
       items: [{ itemId: '2', quantity: 185, rate: 100 }],
-      totalAmount: 20720
+      totalAmount: 19425
     }
   ];
 

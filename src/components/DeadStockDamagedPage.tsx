@@ -3,26 +3,16 @@ import {
   BadgeAlert, 
   AlertTriangle, 
   TrendingDown, 
-  DollarSign, 
-  Trash2, 
-  RefreshCw, 
   CheckCircle,
   BarChart3, 
   PieChart, 
-  Info, 
   PlusCircle, 
   ShieldAlert,
-  ArrowRight,
   Settings,
   Search,
-  Calendar,
   MapPin,
-  Sparkles,
   ClipboardList,
-  Wrench,
-  ChevronRight,
-  HelpCircle,
-  Truck
+  ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -38,15 +28,10 @@ import {
   YAxis, 
   CartesianGrid, 
   Tooltip, 
-  ResponsiveContainer, 
-  Legend, 
-  PieChart as RechartsPieChart, 
-  Pie,
-  Cell
+  ResponsiveContainer
 } from 'recharts';
 import { InventoryItem, InventoryAdjustment, Warehouse, Category, SalesOrder, ProductionOrder, PurchaseOrder, Staff } from '../types';
 import { Clock } from '../rules/clock';
-import { classifyStockAging, isDeadStock } from '../rules/aging';
 import { can, getPermissionDeniedTooltip } from '../rules/permissions';
 
 interface DeadStockDamagedPageProps {
@@ -82,7 +67,6 @@ export default function DeadStockDamagedPage({
   const canLogDamage = can(currentUser, 'makeAdjustments');
   const damageTooltip = getPermissionDeniedTooltip('makeAdjustments', 'en');
   const canManageDead = can(currentUser, 'makeAdjustments');
-  const deadTooltip = getPermissionDeniedTooltip('makeAdjustments', 'en');
   
   // Form State for logging damage
   const [damageForm, setDamageForm] = useState({
@@ -789,7 +773,7 @@ export default function DeadStockDamagedPage({
                         <select 
                           className="w-full h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs" 
                           value={damageForm.severity} 
-                          onChange={e => setDamageForm({...damageForm, severity: e.target.value as any})}
+                          onChange={e => setDamageForm({...damageForm, severity: e.target.value as InventoryAdjustment['severity']})}
                         >
                           <option value="Minor">Minor (Remedial Action)</option>
                           <option value="Moderate">Moderate (Inter-depot Hold)</option>
@@ -803,7 +787,7 @@ export default function DeadStockDamagedPage({
                         <select 
                           className="w-full h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs" 
                           value={damageForm.disposition} 
-                          onChange={e => setDamageForm({...damageForm, disposition: e.target.value as any})}
+                          onChange={e => setDamageForm({...damageForm, disposition: e.target.value as InventoryAdjustment['disposition']})}
                         >
                           <option value="Quarantined">Quarantined (Pending Assessment)</option>
                           <option value="Scrapped">Scrapped completely (Dumped)</option>
@@ -910,7 +894,7 @@ export default function DeadStockDamagedPage({
                                   defaultValue=""
                                   onChange={e => {
                                     if (e.target.value) {
-                                      handleUpdateDamageStatus(dmg.id, e.target.value as any);
+                                      handleUpdateDamageStatus(dmg.id, e.target.value as InventoryAdjustment['disposition']);
                                       e.target.value = '';
                                     }
                                   }}

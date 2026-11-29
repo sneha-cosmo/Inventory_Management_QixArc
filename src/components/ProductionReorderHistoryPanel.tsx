@@ -4,20 +4,16 @@ import {
   TrendingUp, 
   TrendingDown, 
   Percent, 
-  Info, 
   Plus, 
   History, 
-  Sparkles, 
   AlertTriangle, 
   RotateCcw, 
   CheckCircle2, 
   Activity, 
-  HelpCircle,
   Coins,
   ShieldCheck,
   Zap,
   Trash2,
-  ChevronRight,
   ClipboardList
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,15 +27,13 @@ import {
   ResponsiveContainer, 
   ComposedChart, 
   Line, 
-  Area, 
   Bar, 
   XAxis, 
   YAxis, 
   CartesianGrid, 
   Tooltip, 
   Legend,
-  BarChart,
-  AreaChart
+  BarChart
 } from 'recharts';
 import { InventoryItem } from '../types';
 import { Language } from '../locales';
@@ -145,7 +139,7 @@ export const DEFAULT_REORDER_HISTORY: ReorderHistoryRecord[] = generateDefaultRe
 
 export default function ProductionReorderHistoryPanel({
   inventory,
-  language = 'en',
+  language: _language = 'en',
   adaptiveSettings,
   onApplyAdaptiveSettings
 }: ProductionReorderHistoryPanelProps) {
@@ -396,7 +390,6 @@ export default function ProductionReorderHistoryPanel({
   const predictionAccuracyStats = useMemo(() => {
     let sumAbsoluteError = 0;
     let sumError = 0; // for bias (positive means under-predicted, negative means over-predicted)
-    let totalPredictionsValue = 0;
     let totalActualsValue = 0;
     let underPredictedCount = 0;
     let overPredictedCount = 0;
@@ -405,7 +398,6 @@ export default function ProductionReorderHistoryPanel({
       const absoluteError = Math.abs(r.actualConsumptionObserved - r.reorderQuantity);
       sumAbsoluteError += absoluteError;
       sumError += (r.actualConsumptionObserved - r.reorderQuantity);
-      totalPredictionsValue += r.reorderQuantity;
       totalActualsValue += r.actualConsumptionObserved;
 
       if (r.actualConsumptionObserved > r.reorderQuantity) {
@@ -520,8 +512,7 @@ export default function ProductionReorderHistoryPanel({
     } else {
       // Apply recommended settings
       const settingsToApply: Record<string, number> = {};
-      Object.entries(calculatedAdaptiveModifiers).forEach(([itemId, data]) => {
-        const itemData = data as any;
+      Object.entries(calculatedAdaptiveModifiers).forEach(([itemId, itemData]) => {
         if (itemData && itemData.recommendedMultiplier > 1.0) {
           settingsToApply[itemId] = itemData.recommendedMultiplier;
         }
@@ -686,7 +677,7 @@ export default function ProductionReorderHistoryPanel({
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                         <XAxis dataKey="month" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
                         <YAxis tickLine={false} style={{ fontSize: '9px' }} width={45} stroke="#94A3B8" tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
-                        <Tooltip formatter={(value: any) => [`₹${Number(value).toLocaleString()}`, '']} />
+                        <Tooltip formatter={(value: number | string) => [`₹${Number(value).toLocaleString()}`, '']} />
                         <Legend wrapperStyle={{ fontSize: '10px' }} />
                         <Bar dataKey="variance" name="Cash Variance (Diff)" fill="#EEF2F6" radius={[4, 4, 0, 0]} barSize={35}>
                           {monthlyProductionChartData.map((entry, index) => {

@@ -15,7 +15,8 @@ const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 
 export const ALLOWED_FILES = {
-  'src/rules/clock.ts': 'Defines the central injectable clock and date formatting functions.'
+  'src/rules/clock.ts': 'Defines the central injectable clock and date formatting functions.',
+  'src/rules/gstRates.ts': 'Statutory effective date for GST slab schedule (22 Sep 2025).'
 };
 
 const PATTERNS = [

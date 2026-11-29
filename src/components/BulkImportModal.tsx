@@ -1,11 +1,11 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { getCurrentValidGstRates } from '../rules/gstRates';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { 
   UploadCloud, 
   FileSpreadsheet, 
   CheckCircle2, 
-  AlertTriangle, 
   XCircle, 
   ArrowRight, 
   ArrowLeft, 
@@ -15,18 +15,12 @@ import {
   ShieldAlert, 
   Check, 
   Layers, 
-  Barcode as BarcodeIcon, 
-  HelpCircle,
-  FileText,
-  Trash2,
-  Lock,
-  Plus
+  Lock
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { 
@@ -54,8 +48,6 @@ import {
   ImportMode, 
   autoMatchColumns, 
   validateBulkImportRows, 
-  generateCsvTemplate, 
-  generateSampleErrorsCsv,
   generateErrorsCsv,
   processImportInChunks
 } from '../utils/bulkImport';
@@ -66,7 +58,7 @@ import {
 } from '../features/import/sampleFile';
 import { Clock } from '../rules/clock';
 import { InventoryItem, Category, Warehouse, Staff } from '../types';
-import { Language, LOCALES, tText } from '../locales';
+import { Language, LOCALES } from '../locales';
 import { TaxSettings } from '../rules/tax';
 import { can } from '../rules/permissions';
 
@@ -105,7 +97,7 @@ export default function BulkImportModal({
   warehouses,
   currentUser,
   language = 'en',
-  developerToolsEnabled = false,
+  developerToolsEnabled: _developerToolsEnabled = false,
   taxSettings,
   onImportComplete
 }: BulkImportModalProps) {
@@ -122,7 +114,7 @@ export default function BulkImportModal({
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<RawRowData[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isParsing, setIsParsing] = useState(false);
+  const [, setIsParsing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step 2: Mapping state
@@ -270,9 +262,9 @@ export default function BulkImportModal({
           const initialMapping = autoMatchColumns(headers);
           setColumnMapping(initialMapping);
           setCurrentStep(2);
-        } catch (err: any) {
+        } catch (err: unknown) {
           setIsParsing(false);
-          setUploadError(`Failed to parse Excel file: ${err.message}`);
+          setUploadError(`Failed to parse Excel file: ${err instanceof Error ? err.message : String(err)}`);
         }
       };
       reader.readAsArrayBuffer(selectedFile);
@@ -1149,7 +1141,7 @@ export default function BulkImportModal({
                 <Button 
                   type="button" 
                   variant="outline" 
-                  onClick={() => setCurrentStep((prev) => (prev - 1) as any)}
+                  onClick={() => setCurrentStep((prev) => (prev - 1) as 1 | 2 | 3 | 4)}
                   className="rounded-xl border-slate-200 text-slate-700 font-bold"
                 >
                   <ArrowLeft className="mr-1.5 h-4 w-4" />
@@ -1325,6 +1317,8 @@ export default function BulkImportModal({
                   <Label className="text-xs">GST Rate (%)</Label>
                   <Input 
                     type="number"
+                    step="0.25"
+                    list="bulk-import-valid-gst-rates"
                     value={editingRow.data.gstRate !== undefined ? editingRow.data.gstRate : ''} 
                     onChange={(e) => setEditingRow({
                       ...editingRow,
@@ -1332,6 +1326,11 @@ export default function BulkImportModal({
                     })}
                     className="h-8 text-xs"
                   />
+                  <datalist id="bulk-import-valid-gst-rates">
+                    {getCurrentValidGstRates().map(rate => (
+                      <option key={rate} value={rate} />
+                    ))}
+                  </datalist>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">UQC</Label>

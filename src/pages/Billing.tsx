@@ -1,0 +1,514 @@
+import React, { useState } from 'react';
+import { History, ArrowUpRight, AlertTriangle, Plus, Printer } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
+import { StatCard } from '../components/shared/StatCard';
+import { SubTab } from '../components/shared/SubTab';
+import { ViewInvoiceDialog } from '../components/shared/ViewInvoiceDialog';
+import CustomerHistoryDialog from '../components/CustomerHistoryDialog';
+import EasyTaxFilingPanel from '../components/EasyTaxFilingPanel';
+import TallySyncPanel from '../components/TallySyncPanel';
+import SplitMergePanel from '../components/SplitMergePanel';
+import {
+  Customer,
+  InventoryItem,
+  Invoice,
+  Payment,
+  PurchaseOrder,
+  SalesOrder,
+  Staff,
+  Supplier
+} from '../types';
+import { LOCALES, Language } from '../locales';
+import { Clock as AppClock } from '../rules/clock';
+import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+
+function AddPaymentDialog({
+  open,
+  onOpenChange,
+  invoices,
+  onAdd
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  invoices: Invoice[];
+  onAdd: (p: Payment) => void;
+}) {
+  const [formData, setFormData] = useState({ invoiceId: '', amount: '', method: 'bank_transfer' as Payment['method'], reference: '' });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onAdd({
+      id: `PAY-${AppClock.getCurrentDate().getTime()}`,
+      invoiceId: formData.invoiceId,
+      date: AppClock.getCurrentDateString(),
+      amount: Number(formData.amount),
+      method: formData.method,
+      reference: formData.reference
+    });
+    onOpenChange(false);
+    setFormData({ invoiceId: '', amount: '', method: 'bank_transfer', reference: '' });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={handleSubmit}>
+          <DialogHeader><DialogTitle>Receive Payment</DialogTitle></DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Select Invoice</Label>
+              <select
+                className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={formData.invoiceId}
+                onChange={e => {
+                  const inv = invoices.find(i => i.id === e.target.value);
+                  setFormData({ ...formData, invoiceId: e.target.value, amount: inv ? (inv.totalAmount - inv.paidAmount).toString() : '' });
+                }}
+                required
+              >
+                <option value="">-- Choose Invoice --</option>
+                {invoices.filter(i => i.status !== 'paid').map(i => (
+                  <option key={i.id} value={i.id}>{i.id} (Bal: ₹{(i.totalAmount - i.paidAmount).toLocaleString()})</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2"><Label>Amount Received (₹)</Label><Input type="number" value={formData.amount} onChange={e => setFormData({ ...formData, amount: e.target.value })} required /></div>
+              <div className="space-y-2">
+                <Label>Method</Label>
+                <select className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm" value={formData.method} onChange={e => setFormData({ ...formData, method: e.target.value as Payment['method'] })}>
+                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="cash">Cash</option>
+                  <option value="check">Check</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-2"><Label>Reference # / Notes</Label><Input value={formData.reference} onChange={e => setFormData({ ...formData, reference: e.target.value })} placeholder="e.g. UTR Number" /></div>
+          </div>
+          <DialogFooter><Button type="submit" className="w-full bg-indigo-600 text-white">Record & Sync Balance</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AddCustomerDialog({
+  open,
+  onOpenChange,
+  onAdd
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAdd: (c: Customer) => void;
+}) {
+  const [formData, setFormData] = useState({
+    name: '',
+    email: '',
+    contact: '',
+    address: '',
+    gstin: '',
+    state: 'Maharashtra'
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onAdd({
+      id: `cust-${AppClock.getCurrentDate().getTime()}`,
+      ...formData
+    });
+    onOpenChange(false);
+    setFormData({ name: '', email: '', contact: '', address: '', gstin: '', state: 'Maharashtra' });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={handleSubmit}>
+          <DialogHeader><DialogTitle>Register New Customer</DialogTitle></DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2"><Label>Business Name</Label><Input value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required /></div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2"><Label>Email</Label><Input type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} required /></div>
+              <div className="space-y-2"><Label>Primary Contact</Label><Input value={formData.contact} onChange={e => setFormData({ ...formData, contact: e.target.value })} required /></div>
+            </div>
+            <div className="space-y-2"><Label>Billing Address</Label><Input value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} /></div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>GSTIN Number</Label>
+                <Input
+                  placeholder="e.g. 27AAAAA1111A1Z1"
+                  value={formData.gstin}
+                  onChange={e => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
+                  maxLength={15}
+                  className="uppercase"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Billing State</Label>
+                <select
+                  className="w-full flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={formData.state}
+                  onChange={e => setFormData({ ...formData, state: e.target.value })}
+                  required
+                >
+                  <option value="Maharashtra">Maharashtra (27 - MH)</option>
+                  <option value="Karnataka">Karnataka (29 - KA)</option>
+                  <option value="Delhi">Delhi (07 - DL)</option>
+                  <option value="Tamil Nadu">Tamil Nadu (33 - TN)</option>
+                  <option value="Gujarat">Gujarat (24 - GJ)</option>
+                  <option value="Uttar Pradesh">Uttar Pradesh (09 - UP)</option>
+                  <option value="West Bengal">West Bengal (19 - WB)</option>
+                  <option value="Telangana">Telangana (36 - TS)</option>
+                  <option value="Rajasthan">Rajasthan (08 - RJ)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <DialogFooter><Button type="submit" className="w-full bg-indigo-600 text-white">Add Customer Profile</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function BillingPage({
+  invoices,
+  setInvoices,
+  payments,
+  customers,
+  salesOrders,
+  setSalesOrders,
+  inventory,
+  purchaseOrders,
+  suppliers,
+  onGenerateIRN,
+  onAddPayment,
+  onAddCustomer,
+  addAuditLog,
+  checkPermission,
+  currentUser,
+  language = 'en'
+}: {
+  invoices: Invoice[];
+  setInvoices: React.Dispatch<React.SetStateAction<Invoice[]>>;
+  payments: Payment[];
+  customers: Customer[];
+  salesOrders: SalesOrder[];
+  setSalesOrders: React.Dispatch<React.SetStateAction<SalesOrder[]>>;
+  inventory: InventoryItem[];
+  purchaseOrders: PurchaseOrder[];
+  suppliers: Supplier[];
+  onGenerateIRN: (invoiceId: string) => void;
+  onAddPayment: (p: Payment) => void;
+  onAddCustomer: (c: Customer) => void;
+  addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
+  checkPermission: (perm: string) => boolean;
+  currentUser?: Staff;
+  language?: Language;
+}) {
+  const [billingTab, setBillingTab] = useState('invoices');
+  const [openPayment, setOpenPayment] = useState(false);
+  const [openCustomer, setOpenCustomer] = useState(false);
+  const canManageCustomers = can(currentUser, 'manageCustomers');
+  const custTooltip = getPermissionDeniedTooltip('manageCustomers', language);
+  const canRecordPayment = can(currentUser, 'recordPayment');
+  const payTooltip = getPermissionDeniedTooltip('recordPayment', language);
+
+  const stats = {
+    totalOutstanding: invoices.filter(i => i.status !== 'paid').reduce((sum, i) => sum + (i.totalAmount - i.paidAmount), 0),
+    totalReceived: payments.reduce((sum, p) => sum + p.amount, 0),
+    overdueInvoices: invoices.filter(i => i.status === 'unpaid' && AppClock.parse(i.dueDate) < AppClock.getCurrentDate().getTime()).length
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <StatCard
+          title="Total Outstanding"
+          value={`₹${stats.totalOutstanding.toLocaleString()}`}
+          subtitle="Amount yet to be collected"
+          trend="down"
+          icon={<History className="text-red-600" />}
+        />
+        <StatCard
+          title="Total Cash Received"
+          value={`₹${stats.totalReceived.toLocaleString()}`}
+          subtitle="Direct collection amount"
+          trend="up"
+          icon={<ArrowUpRight className="text-green-600" />}
+        />
+        <StatCard
+          title="Overdue Accounts"
+          value={stats.overdueInvoices.toString()}
+          subtitle="Active alerts for overdue bills"
+          trend={stats.overdueInvoices > 0 ? 'down' : 'up'}
+          icon={<AlertTriangle className={stats.overdueInvoices > 0 ? 'text-red-600' : 'text-gray-400'} />}
+        />
+      </div>
+
+      <div className="flex justify-between items-center bg-white p-2 border border-gray-200 rounded-2xl shadow-sm">
+        <div className="flex gap-1 overflow-x-auto">
+          <SubTab active={billingTab === 'invoices'} onClick={() => setBillingTab('invoices')} label="Invoices" />
+          <SubTab active={billingTab === 'payments'} onClick={() => setBillingTab('payments')} label="Payment History" />
+          <SubTab active={billingTab === 'customers'} onClick={() => setBillingTab('customers')} label="Customers" />
+          <SubTab active={billingTab === 'gst'} onClick={() => setBillingTab('gst')} label="GST Portal & Reports" />
+          <SubTab active={billingTab === 'tally_sync'} onClick={() => setBillingTab('tally_sync')} label="Tally ERP Sync" />
+          <SubTab active={billingTab === 'split_merge'} onClick={() => setBillingTab('split_merge')} label="Split / Merge" />
+        </div>
+        <div className="flex gap-2">
+          {billingTab === 'customers' ? (
+            canManageCustomers ? (
+              <Button onClick={() => setOpenCustomer(true)} className="bg-indigo-600 text-white rounded-xl"><Plus className="mr-2 h-4 w-4" /> Add Customer</Button>
+            ) : (
+              <div className="relative group inline-block" title={custTooltip}>
+                <Button disabled className="bg-indigo-600 opacity-60 cursor-not-allowed text-white rounded-xl"><Plus className="mr-2 h-4 w-4" /> Add Customer</Button>
+                <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                  {custTooltip}
+                </div>
+              </div>
+            )
+          ) : billingTab === 'gst' ? (
+            <div className="text-xs bg-emerald-50 text-emerald-700 font-bold px-3 py-1.5 rounded-xl border border-emerald-200 flex items-center">
+              {LOCALES[language].gstr1Structure}
+            </div>
+          ) : billingTab === 'tally_sync' ? (
+            <div className="text-xs bg-amber-50 text-amber-800 font-mono font-bold px-3 py-1.5 rounded-xl border border-amber-200 flex items-center">
+              {LOCALES[language].tallyXmlExportSimulated}
+            </div>
+          ) : billingTab === 'split_merge' ? (
+            <div className="text-xs bg-indigo-50 text-indigo-700 font-bold px-3 py-1.5 rounded-xl border border-indigo-200 flex items-center">
+              POS BILL CONSOLE
+            </div>
+          ) : canRecordPayment ? (
+            <Button onClick={() => setOpenPayment(true)} className="bg-indigo-600 text-white rounded-xl"><Plus className="mr-2 h-4 w-4" /> Record Payment</Button>
+          ) : (
+            <div className="relative group inline-block" title={payTooltip}>
+              <Button disabled className="bg-indigo-600 opacity-60 cursor-not-allowed text-white rounded-xl"><Plus className="mr-2 h-4 w-4" /> Record Payment</Button>
+              <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                {payTooltip}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={billingTab}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.2 }}
+        >
+          {billingTab === 'invoices' && (
+            <Card className="shadow-sm border-gray-200">
+              <CardHeader><CardTitle>Sales Invoices</CardTitle></CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Invoice #</TableHead>
+                      <TableHead>Order #</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Due Date</TableHead>
+                      <TableHead>Total</TableHead>
+                      <TableHead>Paid</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {invoices.map(inv => {
+                      const order = salesOrders.find(so => so.id === inv.orderId);
+                      const customer = customers.find(c => c.id === order?.customerId);
+                      return (
+                        <TableRow key={inv.id}>
+                          <TableCell className="font-bold">{inv.id}</TableCell>
+                          <TableCell className="text-xs">{inv.orderId}</TableCell>
+                          <TableCell>{customer?.name || 'Multiple'}</TableCell>
+                          <TableCell className="text-sm">{inv.dueDate}</TableCell>
+                          <TableCell>₹{inv.totalAmount.toLocaleString()}</TableCell>
+                          <TableCell className="text-green-600">₹{inv.paidAmount.toLocaleString()}</TableCell>
+                          <TableCell>
+                            <Badge className={`capitalize ${
+                              inv.status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' :
+                              inv.status === 'unpaid' ? 'bg-red-50 text-red-700 border-red-200' :
+                              'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}>
+                              {inv.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <ViewInvoiceDialog
+                              trigger={<Button variant="ghost" size="sm" className="text-indigo-600"><Printer className="w-4 h-4 mr-1" /> Print</Button>}
+                              invoice={inv}
+                              order={order}
+                              customer={customer}
+                              inventory={inventory}
+                              onGenerateIRN={onGenerateIRN}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
+          {billingTab === 'payments' && (
+            <Card className="shadow-sm border-gray-200">
+              <CardHeader><CardTitle>Cash Book / Payment Register</CardTitle></CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Receipt #</TableHead>
+                      <TableHead>Invoice #</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Method</TableHead>
+                      <TableHead>Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {payments.map(p => {
+                      const invoice = invoices.find(inv => inv.id === p.invoiceId);
+                      const order = salesOrders.find(so => so.id === invoice?.orderId);
+                      const customer = customers.find(c => c.id === order?.customerId);
+                      return (
+                        <TableRow key={p.id}>
+                          <TableCell>{p.date}</TableCell>
+                          <TableCell className="font-mono text-xs">{p.id}</TableCell>
+                          <TableCell className="font-bold">{p.invoiceId}</TableCell>
+                          <TableCell>{customer?.name || 'Walk-in'}</TableCell>
+                          <TableCell className="capitalize">{p.method.replace('_', ' ')}</TableCell>
+                          <TableCell className="font-bold text-green-600">₹{p.amount.toLocaleString()}</TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
+          {billingTab === 'customers' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {customers.map(c => (
+                <Card key={c.id} className="shadow-sm border-gray-200">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-lg font-bold">{c.name}</CardTitle>
+                    <div className="p-2 bg-indigo-50 rounded-lg"><History className="w-4 h-4 text-indigo-600" /></div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-4">
+                      <div>
+                        <p className="text-xs text-gray-400 uppercase font-bold tracking-wider">Contact Details</p>
+                        <p className="text-sm font-medium">{c.email}</p>
+                        <p className="text-sm text-gray-500">{c.contact}</p>
+                      </div>
+                      <Separator />
+                      <div className="flex justify-between items-center">
+                        <div>
+                          <p className="text-[10px] text-gray-400 uppercase font-bold">Total Invoiced</p>
+                          <p className="font-bold">₹{invoices.filter(inv => {
+                            const so = salesOrders.find(o => o.id === inv.orderId);
+                            return so?.customerId === c.id;
+                          }).reduce((sum, inv) => sum + inv.totalAmount, 0).toLocaleString()}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-[10px] text-gray-400 uppercase font-bold">Balance</p>
+                          <p className="font-bold text-red-600">₹{invoices.filter(inv => {
+                            const so = salesOrders.find(o => o.id === inv.orderId);
+                            return so?.customerId === c.id;
+                          }).reduce((sum, inv) => sum + (inv.totalAmount - inv.paidAmount), 0).toLocaleString()}</p>
+                        </div>
+                      </div>
+                      <CustomerHistoryDialog
+                        customer={c}
+                        invoices={invoices}
+                        payments={payments}
+                        salesOrders={salesOrders}
+                        inventory={inventory}
+                        trigger={
+                          <Button variant="outline" className="w-full text-xs h-8">View Purchase History & Ledger</Button>
+                        }
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+
+          {billingTab === 'gst' && (
+            <EasyTaxFilingPanel
+              inventory={inventory}
+              customers={customers}
+              salesOrders={salesOrders}
+              invoices={invoices}
+              purchaseOrders={purchaseOrders}
+              suppliers={suppliers}
+              language={language}
+              addAuditLog={addAuditLog}
+            />
+          )}
+
+          {billingTab === 'tally_sync' && (
+            <TallySyncPanel
+              invoices={invoices}
+              payments={payments}
+              purchaseOrders={purchaseOrders}
+              customers={customers}
+              suppliers={suppliers}
+              salesOrders={salesOrders}
+              inventory={inventory}
+              onAddAuditLog={addAuditLog}
+              checkPermission={checkPermission}
+            />
+          )}
+
+          {billingTab === 'split_merge' && (
+            <SplitMergePanel
+              inventory={inventory}
+              customers={customers}
+              salesOrders={salesOrders}
+              invoices={invoices}
+              setSalesOrders={setSalesOrders}
+              setInvoices={setInvoices}
+              addAuditLog={addAuditLog}
+              language={language}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+
+      <AddPaymentDialog open={openPayment} onOpenChange={setOpenPayment} invoices={invoices} onAdd={onAddPayment} />
+      <AddCustomerDialog open={openCustomer} onOpenChange={setOpenCustomer} onAdd={onAddCustomer} />
+    </div>
+  );
+}

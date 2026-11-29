@@ -5,7 +5,6 @@ import {
   UploadCloud, 
   FileSpreadsheet, 
   CheckCircle2, 
-  AlertTriangle, 
   XCircle, 
   ArrowRight, 
   ArrowLeft, 
@@ -16,9 +15,7 @@ import {
   Check, 
   Layers, 
   Lock,
-  Calendar,
-  Scale,
-  Clock as ClockIcon
+  Scale
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -108,9 +105,9 @@ export default function BatchImportModal({
   // Step 1: Upload state
   const [file, setFile] = useState<File | null>(null);
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
-  const [rawRows, setRawRows] = useState<Record<string, any>[]>([]);
+  const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isParsing, setIsParsing] = useState(false);
+  const [, setIsParsing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Step 2: Mapping state
@@ -201,7 +198,7 @@ export default function BatchImportModal({
         complete: (results) => {
           setIsParsing(false);
           const fields = results.meta.fields || [];
-          const data = (results.data as Record<string, any>[]).filter(r => 
+          const data = (results.data as Record<string, unknown>[]).filter(r => 
             Object.values(r).some(v => v !== null && v !== '')
           );
 
@@ -234,7 +231,7 @@ export default function BatchImportModal({
           const workbook = XLSX.read(buffer, { type: 'array' });
           const firstSheetName = workbook.SheetNames[0];
           const worksheet = workbook.Sheets[firstSheetName];
-          const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, { defval: '' });
+          const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: '' });
 
           setIsParsing(false);
           if (jsonData.length > 5000) {
@@ -253,9 +250,9 @@ export default function BatchImportModal({
           const initialMapping = autoMatchColumns(headers);
           setColumnMapping(initialMapping);
           setCurrentStep(2);
-        } catch (err: any) {
+        } catch (err: unknown) {
           setIsParsing(false);
-          setUploadError(`Failed to parse Excel file: ${err.message}`);
+          setUploadError(`Failed to parse Excel file: ${err instanceof Error ? err.message : String(err)}`);
         }
       };
       reader.readAsArrayBuffer(selectedFile);
@@ -1095,7 +1092,7 @@ export default function BatchImportModal({
                 <Button 
                   type="button" 
                   variant="outline" 
-                  onClick={() => setCurrentStep((prev) => (prev - 1) as any)}
+                  onClick={() => setCurrentStep((prev) => (prev - 1) as 1 | 2 | 3 | 4)}
                   className="rounded-xl border-slate-200 text-slate-700 font-bold"
                 >
                   <ArrowLeft className="mr-1.5 h-4 w-4" />

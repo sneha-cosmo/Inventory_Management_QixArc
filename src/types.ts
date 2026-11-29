@@ -57,11 +57,11 @@ export interface InventoryItem {
   description?: string;
   image?: string;
   hsnCode?: string;
-  gstRate?: number; // E.g. 0, 5, 12, 18, 28
+  gstRate?: number; // Statutory GST rate (%) governed by src/rules/gstRates.ts
   variants?: {
     size?: string;
     color?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 }
 
@@ -103,6 +103,21 @@ export interface Customer {
   pin?: string;
 }
 
+export interface InvoiceLine {
+  itemId: string;
+  itemName?: string;
+  hsnCode?: string;
+  uqc?: string;
+  quantity: number;
+  unitPrice: number;
+  taxableAmount: number;
+  gstRate: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  lineTotal: number;
+}
+
 export interface Invoice {
   id: string;
   orderId: string; // Refers to SalesOrder or PurchaseOrder id
@@ -120,6 +135,7 @@ export interface Invoice {
   sgst?: number;
   igst?: number;
   taxableAmount?: number;
+  lines?: InvoiceLine[];
 }
 
 export interface Payment {

@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   NotificationSettings,
-  validateNotificationSettings,
-  DEFAULT_NOTIFICATION_SETTINGS
+  validateNotificationSettings
 } from '../utils/notificationCenter';
 import { Staff } from '../types';
 import { LOCALES, Language } from '../locales';

@@ -4,20 +4,11 @@ import {
   Receipt, 
   Download, 
   CheckCircle2, 
-  AlertCircle, 
   FileSpreadsheet, 
   FileJson, 
   ShieldCheck, 
-  Filter, 
-  Search, 
   ArrowUpRight, 
   ArrowDownRight,
-  TrendingUp, 
-  PieChart as PieChartIcon, 
-  RefreshCw, 
-  Printer, 
-  Sparkles,
-  HelpCircle,
   FileCheck2
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -26,7 +17,14 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { InventoryItem, Customer, SalesOrder, Invoice, PurchaseOrder, Supplier } from '../types';
-import { Language, tText } from '../locales';
+import { Language, LOCALES } from '../locales';
+import {
+  buildGstr1SlabBreakdown,
+  buildGstr1HsnSummary,
+  getCurrentValidGstRates,
+  getInvoiceEffectiveLines,
+  GST_ACCOUNTANT_CONFIRMATION_NOTE
+} from '../rules/gstRates';
 
 interface EasyTaxFilingPanelProps {
   inventory: InventoryItem[];
@@ -114,8 +112,20 @@ export default function EasyTaxFilingPanel({
       .filter(po => po.status === 'received' || po.status === 'pending')
       .map(po => {
         const supplier = suppliers.find(s => s.id === po.supplierId);
-        const taxable = po.totalAmount / 1.18; // standard 18% estimation
-        const taxAmount = po.totalAmount - taxable;
+        let taxable = 0;
+        let taxAmount = 0;
+        if (po.items && po.items.length > 0) {
+          for (const poItem of po.items) {
+            const invItem = inventoryMap.get(poItem.itemId);
+            const rate = invItem?.gstRate ?? 18;
+            const lineVal = poItem.quantity * poItem.rate;
+            taxable += lineVal;
+            taxAmount += (lineVal * rate) / 100;
+          }
+        } else {
+          taxable = po.totalAmount;
+          taxAmount = 0;
+        }
         const cgst = taxAmount / 2;
         const sgst = taxAmount / 2;
 
@@ -131,7 +141,7 @@ export default function EasyTaxFilingPanel({
           totalAmount: po.totalAmount
         };
       });
-  }, [purchaseOrders, suppliers]);
+  }, [purchaseOrders, suppliers, inventoryMap]);
 
   // Aggregate Totals
   const totals = useMemo(() => {
@@ -168,88 +178,22 @@ export default function EasyTaxFilingPanel({
     };
   }, [salesInvoiceCalculations, itcCalculations]);
 
-  // HSN Wise Aggregation
-  const hsnSummary = useMemo(() => {
-    const map = new Map<string, {
-      hsnCode: string;
-      description: string;
-      uqc: string;
-      totalQty: number;
-      totalValue: number;
-      taxableValue: number;
-      rate: number;
-      igst: number;
-      cgst: number;
-      sgst: number;
-    }>();
+  // HSN Wise Aggregation (computed from stored invoice lines)
+  const hsnSummary = useMemo(
+    () => buildGstr1HsnSummary(invoices, salesOrders, inventory, customers),
+    [invoices, salesOrders, inventory, customers]
+  );
 
-    for (const { order, isIntraState } of salesInvoiceCalculations) {
-      if (!order) continue;
-      for (const item of order.items) {
-        const invItem = inventoryMap.get(item.itemId);
-        const hsn = invItem?.hsnCode || '6205.20.00';
-        const rate = invItem?.gstRate ?? 18;
-        const lineTotal = item.quantity * item.rate;
-        const lineTax = (lineTotal * rate) / 100;
+  // Tax Slab Breakdown (dynamically derived from rates actually present on documents)
+  const slabBreakdown = useMemo(
+    () => buildGstr1SlabBreakdown(invoices, salesOrders, inventory, customers),
+    [invoices, salesOrders, inventory, customers]
+  );
 
-        const current = map.get(hsn) || {
-          hsnCode: hsn,
-          description: invItem?.name || 'Garment Component',
-          uqc: invItem?.unit || 'PCS',
-          totalQty: 0,
-          totalValue: 0,
-          taxableValue: 0,
-          rate,
-          igst: 0,
-          cgst: 0,
-          sgst: 0
-        };
-
-        current.totalQty += item.quantity;
-        current.taxableValue += lineTotal;
-        current.totalValue += lineTotal + lineTax;
-
-        if (isIntraState) {
-          current.cgst += lineTax / 2;
-          current.sgst += lineTax / 2;
-        } else {
-          current.igst += lineTax;
-        }
-
-        map.set(hsn, current);
-      }
-    }
-
-    return Array.from(map.values());
-  }, [salesInvoiceCalculations, inventoryMap]);
-
-  // Tax Slab Breakdown
-  const slabBreakdown = useMemo(() => {
-    const slabs: Record<number, { rate: number; taxable: number; tax: number; count: number }> = {
-      0: { rate: 0, taxable: 0, tax: 0, count: 0 },
-      5: { rate: 5, taxable: 0, tax: 0, count: 0 },
-      12: { rate: 12, taxable: 0, tax: 0, count: 0 },
-      18: { rate: 18, taxable: 0, tax: 0, count: 0 },
-      28: { rate: 28, taxable: 0, tax: 0, count: 0 }
-    };
-
-    for (const { order } of salesInvoiceCalculations) {
-      if (!order) continue;
-      for (const item of order.items) {
-        const invItem = inventoryMap.get(item.itemId);
-        const rate = invItem?.gstRate ?? 18;
-        const validRate = rate in slabs ? rate : 18;
-        const lineTotal = item.quantity * item.rate;
-        const lineTax = (lineTotal * validRate) / 100;
-
-        slabs[validRate].taxable += lineTotal;
-        slabs[validRate].tax += lineTax;
-        slabs[validRate].count += 1;
-      }
-    }
-
-    return Object.values(slabs).filter(s => s.taxable > 0 || s.rate === 18 || s.rate === 12);
-  }, [salesInvoiceCalculations, inventoryMap]);
+  const currentValidSlabsText = useMemo(
+    () => getCurrentValidGstRates().map(r => `${r}%`).join(', '),
+    []
+  );
 
   // Download GSTR-1 JSON Payload
   const handleDownloadJson = () => {
@@ -258,39 +202,63 @@ export default function EasyTaxFilingPanel({
       fp: selectedPeriod.replace('-', ''),
       version: "GSTR1_3.0",
       hash: "SHA256_VERIFIED",
-      b2b: salesInvoiceCalculations.filter(i => i.isB2B).map(row => ({
-        ctin: row.gstin,
-        inv: [{
-          inum: row.invoice.id,
-          idt: row.invoice.date,
-          val: Number(row.totalAmount.toFixed(2)),
-          pos: row.isIntraState ? "27" : "29",
-          rchrg: "N",
-          inv_typ: "R",
-          itms: [{
-            num: 1,
-            itm_det: {
-              rt: 18,
-              txval: Number(row.taxableAmount.toFixed(2)),
-              iamt: Number(row.igst.toFixed(2)),
-              camt: Number(row.cgst.toFixed(2)),
-              samt: Number(row.sgst.toFixed(2)),
-              csamt: 0
-            }
+      b2b: salesInvoiceCalculations.filter(i => i.isB2B).map(row => {
+        const lines = getInvoiceEffectiveLines(row.invoice, row.order, inventoryMap, row.isIntraState);
+        const byRate = new Map<number, { txval: number; iamt: number; camt: number; samt: number }>();
+        for (const line of lines) {
+          const cur = byRate.get(line.gstRate) || { txval: 0, iamt: 0, camt: 0, samt: 0 };
+          cur.txval += line.taxableAmount;
+          cur.iamt += line.igst;
+          cur.camt += line.cgst;
+          cur.samt += line.sgst;
+          byRate.set(line.gstRate, cur);
+        }
+        return {
+          ctin: row.gstin,
+          inv: [{
+            inum: row.invoice.id,
+            idt: row.invoice.date,
+            val: Number(row.totalAmount.toFixed(2)),
+            pos: row.isIntraState ? "27" : "29",
+            rchrg: "N",
+            inv_typ: "R",
+            itms: Array.from(byRate.entries()).map(([rt, vals], idx) => ({
+              num: idx + 1,
+              itm_det: {
+                rt,
+                txval: Number(vals.txval.toFixed(2)),
+                iamt: Number(vals.iamt.toFixed(2)),
+                camt: Number(vals.camt.toFixed(2)),
+                samt: Number(vals.samt.toFixed(2)),
+                csamt: 0
+              }
+            }))
           }]
-        }]
-      })),
-      b2cs: salesInvoiceCalculations.filter(i => !i.isB2B).map(row => ({
-        sply_ty: row.isIntraState ? "INTRA" : "INTER",
-        pos: row.isIntraState ? "27" : "29",
-        typ: "OE",
-        rt: 18,
-        txval: Number(row.taxableAmount.toFixed(2)),
-        iamt: Number(row.igst.toFixed(2)),
-        camt: Number(row.cgst.toFixed(2)),
-        samt: Number(row.sgst.toFixed(2)),
-        csamt: 0
-      })),
+        };
+      }),
+      b2cs: salesInvoiceCalculations.filter(i => !i.isB2B).flatMap(row => {
+        const lines = getInvoiceEffectiveLines(row.invoice, row.order, inventoryMap, row.isIntraState);
+        const byRate = new Map<number, { txval: number; iamt: number; camt: number; samt: number }>();
+        for (const line of lines) {
+          const cur = byRate.get(line.gstRate) || { txval: 0, iamt: 0, camt: 0, samt: 0 };
+          cur.txval += line.taxableAmount;
+          cur.iamt += line.igst;
+          cur.camt += line.cgst;
+          cur.samt += line.sgst;
+          byRate.set(line.gstRate, cur);
+        }
+        return Array.from(byRate.entries()).map(([rt, vals]) => ({
+          sply_ty: row.isIntraState ? "INTRA" : "INTER",
+          pos: row.isIntraState ? "27" : "29",
+          typ: "OE",
+          rt,
+          txval: Number(vals.txval.toFixed(2)),
+          iamt: Number(vals.iamt.toFixed(2)),
+          camt: Number(vals.camt.toFixed(2)),
+          samt: Number(vals.samt.toFixed(2)),
+          csamt: 0
+        }));
+      }),
       hsn: {
         data: hsnSummary.map((h, idx) => ({
           num: idx + 1,
@@ -316,8 +284,8 @@ export default function EasyTaxFilingPanel({
     a.click();
     URL.revokeObjectURL(url);
 
-    addAuditLog('Export GSTR-1 JSON', 'TaxReturn', selectedPeriod, `Generated GSTR-1 official JSON payload with ${salesInvoiceCalculations.length} supplies.`);
-    setShowSuccessNotification("GSTR-1 JSON export downloaded successfully! Validated for GSTN portal.");
+    addAuditLog('Export GSTR-1 JSON', 'TaxReturn', selectedPeriod, `Generated GSTR-1 structured JSON draft with ${salesInvoiceCalculations.length} supplies.`);
+    setShowSuccessNotification("GSTR-1 JSON draft downloaded. Self-calculation tool - verify with your accountant before filing.");
     setTimeout(() => setShowSuccessNotification(null), 4000);
   };
 
@@ -389,10 +357,10 @@ export default function EasyTaxFilingPanel({
               {language === 'ta' ? "ஜிஎஸ்டி போர்டல் & எளிதான வரி தாக்கல்" : "GST Portal & Easy Tax Filing"}
             </h2>
             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">
-              <CheckCircle2 className="w-3 h-3 mr-1" /> GSTR-1 Structure
+              <CheckCircle2 className="w-3 h-3 mr-1" /> {LOCALES[language].gstr1Structure}
             </Badge>
             <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
-              Self-Calculation Tool — Not certified for official GST portal filing
+              {LOCALES[language].notCertifiedNotice}
             </Badge>
           </div>
           <p className="text-xs text-slate-500">
@@ -443,7 +411,7 @@ export default function EasyTaxFilingPanel({
             className="text-xs font-bold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            {filingStatus === 'filed' ? "Return Filed (ARN Active)" : "Verify & File GSTR-1"}
+            {filingStatus === 'filed' ? "Simulated Filing Logged" : "Simulate Filing Log"}
           </Button>
         </div>
       </div>
@@ -541,7 +509,7 @@ export default function EasyTaxFilingPanel({
             </p>
             <div className="flex items-center gap-1.5 mt-1">
               <Badge className={filingStatus === 'filed' ? "bg-emerald-100 text-emerald-800 text-[10px]" : "bg-amber-100 text-amber-800 text-[10px]"}>
-                {filingStatus === 'filed' ? "GSTR-1 Filed" : "Ready for Payment"}
+                {filingStatus === 'filed' ? "Simulated Filing" : "Draft Calculation"}
               </Badge>
               <span className="text-[10px] text-slate-400">Due 20th</span>
             </div>
@@ -614,7 +582,7 @@ export default function EasyTaxFilingPanel({
                 GST Rate Slab Classification (GSTR-1 Section)
               </CardTitle>
               <CardDescription className="text-xs">
-                Taxable turnover and computed liability categorized by GST tariff tiers (0%, 5%, 12%, 18%, 28%).
+                Taxable turnover and computed liability by rates present on documents (current schedule: {currentValidSlabsText}). {GST_ACCOUNTANT_CONFIRMATION_NOTE}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -624,8 +592,9 @@ export default function EasyTaxFilingPanel({
                     <TableHead className="text-xs">GST Slab Rate</TableHead>
                     <TableHead className="text-xs text-right">Items Sold</TableHead>
                     <TableHead className="text-xs text-right">Taxable Turnover</TableHead>
-                    <TableHead className="text-xs text-right">CGST (50%)</TableHead>
-                    <TableHead className="text-xs text-right">SGST (50%)</TableHead>
+                    <TableHead className="text-xs text-right">CGST</TableHead>
+                    <TableHead className="text-xs text-right">SGST</TableHead>
+                    <TableHead className="text-xs text-right">IGST</TableHead>
                     <TableHead className="text-xs text-right">Total Tax</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -642,10 +611,13 @@ export default function EasyTaxFilingPanel({
                         ₹{slab.taxable.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                       </TableCell>
                       <TableCell className="text-right text-xs text-slate-600">
-                        ₹{(slab.tax / 2).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        ₹{slab.cgst.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                       </TableCell>
                       <TableCell className="text-right text-xs text-slate-600">
-                        ₹{(slab.tax / 2).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        ₹{slab.sgst.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                      </TableCell>
+                      <TableCell className="text-right text-xs text-slate-600">
+                        ₹{slab.igst.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                       </TableCell>
                       <TableCell className="text-right text-xs font-bold text-indigo-700">
                         ₹{slab.tax.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
@@ -663,6 +635,9 @@ export default function EasyTaxFilingPanel({
                     </TableCell>
                     <TableCell className="text-right text-xs text-slate-700">
                       ₹{totals.totalSGST.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                    </TableCell>
+                    <TableCell className="text-right text-xs text-slate-700">
+                      ₹{totals.totalIGST.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                     </TableCell>
                     <TableCell className="text-right text-xs text-indigo-800">
                       ₹{totals.outputTax.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
@@ -711,8 +686,8 @@ export default function EasyTaxFilingPanel({
 
               <div className="pt-2 border-t border-slate-100">
                 <div className="flex justify-between items-center text-xs text-slate-500 mb-1">
-                  <span>Portal Validation Score:</span>
-                  <span className="font-bold text-emerald-600">100% Passed</span>
+                  <span>Local Structure Checks:</span>
+                  <span className="font-bold text-emerald-600">Checks Passed</span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                   <div className="bg-emerald-500 h-full w-full rounded-full" />
@@ -723,7 +698,7 @@ export default function EasyTaxFilingPanel({
                 onClick={handleDownloadJson} 
                 className="w-full text-xs font-bold gap-2 bg-indigo-600 hover:bg-indigo-700 text-white"
               >
-                <Download className="w-4 h-4" /> Download Official GSTN JSON
+                <Download className="w-4 h-4" /> Download GSTR-1 JSON Draft
               </Button>
             </CardContent>
           </Card>
@@ -915,9 +890,9 @@ export default function EasyTaxFilingPanel({
               </TableHeader>
               <TableBody>
                 {hsnSummary.map(row => (
-                  <TableRow key={row.hsnCode}>
+                  <TableRow key={`${row.hsnCode}-${row.rate}`}>
                     <TableCell className="font-mono font-bold text-xs text-indigo-700">
-                      {row.hsnCode}
+                      {row.hsnCode} <span className="text-[10px] text-slate-400">({row.rate}%)</span>
                     </TableCell>
                     <TableCell className="text-xs text-slate-800">{row.description}</TableCell>
                     <TableCell className="text-xs text-slate-600 font-mono">{row.uqc}</TableCell>

@@ -151,7 +151,12 @@ export const LOCALES = {
     saveSettings: "Save Preferences",
     settingsUpdatedAudit: "Notification parameters updated",
     permissionDeniedSettings: "Only Admin and Inventory Manager can modify notification parameters.",
-    cancel: "Cancel"
+    cancel: "Cancel",
+
+    // GST & Accounting Disclaimers
+    gstr1Structure: "GSTR-1 STRUCTURE",
+    notCertifiedNotice: "Self-calculation tool - not certified for official filing",
+    tallyXmlExportSimulated: "TALLY XML EXPORT (SIMULATED)"
   },
   ta: {
     // Navigation
@@ -303,7 +308,12 @@ export const LOCALES = {
     saveSettings: "அமைப்புகளைச் சேமிக்கவும்",
     settingsUpdatedAudit: "அறிவிப்பு அமைப்புகள் புதுப்பிக்கப்பட்டன",
     permissionDeniedSettings: "நிர்வாகி மற்றும் சரக்கு மேலாளர் மட்டுமே அறிவிப்பு அமைப்புகளை மாற்ற முடியும்.",
-    cancel: "ரத்து செய்"
+    cancel: "ரத்து செய்",
+
+    // GST & Accounting Disclaimers
+    gstr1Structure: "GSTR-1 அமைப்பு",
+    notCertifiedNotice: "சுய கணக்கீட்டு கருவி - அதிகாரப்பூர்வ தாக்கலுக்கு சான்றளிக்கப்படவில்லை",
+    tallyXmlExportSimulated: "TALLY XML ஏற்றுமதி (மாதிரி)"
   }
 };
 
@@ -552,7 +562,10 @@ const TAMIL_PHRASES: Record<string, string> = {
   "print e-way bill": "வழிச்சீட்டை அச்சிடுக",
   "confirm current rules with your accountant.": "தற்போதைய விதிகளை உங்கள் கணக்காளரிடம் உறுதிப்படுத்தவும்.",
   "expires in": "காலாவதியாகிறது",
-  "active in transit": "பயணத்தில் உள்ளது"
+  "active in transit": "பயணத்தில் உள்ளது",
+  "gstr-1 structure": "GSTR-1 அமைப்பு",
+  "self-calculation tool - not certified for official filing": "சுய கணக்கீட்டு கருவி - அதிகாரப்பூர்வ தாக்கலுக்கு சான்றளிக்கப்படவில்லை",
+  "tally xml export (simulated)": "TALLY XML ஏற்றுமதி (மாதிரி)"
 };
 
 export function tText(text: string, lang: Language): string {

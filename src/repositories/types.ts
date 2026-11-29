@@ -8,13 +8,9 @@ import {
   PurchaseOrder, 
   SalesOrder, 
   Invoice, 
-  Payment, 
   StockTransfer, 
   InventoryAdjustment, 
-  AuditLog, 
-  Warehouse, 
-  Supplier, 
-  Customer 
+  AuditLog
 } from '../types';
 
 export interface IInventoryRepository {

@@ -4,11 +4,8 @@ import {
   XCircle, 
   ShieldAlert, 
   FlaskConical, 
-  Calendar, 
   Clock as ClockIcon, 
-  ArrowRight,
-  ShieldCheck,
-  Check
+  ShieldCheck
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -18,8 +15,6 @@ import { Staff } from '../types';
 import { Clock } from '../rules/clock';
 import { 
   calculateReorderLevel, 
-  calculateStockDays, 
-  getStockHealth, 
   validateSaleQuantity, 
   processTransferDispatch 
 } from '../rules/stock';
@@ -57,6 +52,9 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
   const testResults: TestResult[] = useMemo(() => {
     const results: TestResult[] = [];
 
+    const getErrorMessage = (err: unknown): string =>
+      err instanceof Error ? err.message : String(err);
+
     // Test 1: Reorder formula: 10 * 5 + 20 = 70
     try {
       const reorderActual = calculateReorderLevel(10, 5, 20);
@@ -69,13 +67,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed: reorderActual === 70,
         notes: '(dailyConsumption * leadTime) + safetyStock'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-1',
         name: 'Reorder Level Calculation',
         ruleFunction: 'calculateReorderLevel',
         expected: '70',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -96,13 +94,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: '100 @ 50 (=5,000) + 20 @ 60 (=1,200) -> 80 units @ 60 remaining'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-2',
         name: 'FIFO Valuation & Stock Value',
         ruleFunction: 'calculateFifoConsumption',
         expected: 'COGS: 6,200 | Closing Stock: 4,800',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -120,13 +118,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: 'Actual (4,400) - Planned (4,000) = +400 cost overrun'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-3',
         name: 'Production Cost Variance',
         ruleFunction: 'calculateCostVariance',
         expected: 'Variance: 400 | Status: unfavourable',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -145,13 +143,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: 'Intra-state splits 9% + 9%; Inter-state applies 18% IGST'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-4',
         name: 'GST Tax Calculation (Intra / Inter-State)',
         ruleFunction: 'calculateGst',
         expected: 'Intra: 900+900 | Inter: 1,800',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -169,13 +167,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: 'Total physical goods conserved across network: 300 + 200 = 500'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-5',
         name: 'Stock Transfer Dispatch & Conservation',
         ruleFunction: 'processTransferDispatch',
         expected: 'Source: 300 | Transit: 200',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -196,20 +194,20 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: `Computed dynamically against today's Clock anchor: ${todayDateString}`
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-6',
         name: '7-Day Expiry Classification (Real Clock Date)',
         ruleFunction: 'classifyExpiry',
         expected: 'Status: Critical | Days Left: 7',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
 
     // Test 7: An adjustment with an empty reason -> rejected
     try {
-      const emptyReasons = ['', '   ', null as any, undefined as any];
+      const emptyReasons: Array<string | null | undefined> = ['', '   ', null, undefined];
       const allRejected = emptyReasons.every(reason => {
         const isBlank = !reason || !String(reason).trim();
         return isBlank; // Rule enforces: !reason.trim() -> rejected
@@ -223,13 +221,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed: allRejected,
         notes: 'Form submission and onAddAdjustment handler both mandate trimmed non-empty reason'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-7',
         name: 'Inventory Adjustment Mandatory Reason Rule',
         ruleFunction: 'adjustmentValidator',
         expected: 'Rejected',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }
@@ -247,13 +245,13 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
         passed,
         notes: 'Attempting to sell 60 units from 50 on-hand is blocked before creation'
       });
-    } catch (e: any) {
+    } catch (e: unknown) {
       results.push({
         id: 'TEST-8',
         name: 'Oversell Prevention & Non-Negative Stock',
         ruleFunction: 'validateSaleQuantity',
         expected: 'Rejected (valid: false)',
-        actual: `Error: ${e.message}`,
+        actual: `Error: ${getErrorMessage(e)}`,
         passed: false
       });
     }

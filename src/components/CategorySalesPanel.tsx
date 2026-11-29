@@ -1,33 +1,18 @@
 import React, { useState, useMemo } from 'react';
 import { Clock } from '../rules/clock';
 import { 
-  FolderLock, 
   Sparkles, 
-  Layers, 
-  HelpCircle, 
   Download, 
-  Calendar, 
   TrendingUp, 
-  Layers3, 
   AlertTriangle,
   Receipt,
   ShoppingBag,
-  Info,
-  DollarSign,
-  ArrowRight,
-  TrendingDown,
-  CircleDot,
-  Maximize2,
-  PieChart as PieIcon,
-  Search,
-  Activity
+  Search
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
 import { 
   ResponsiveContainer, 
   PieChart, 
@@ -267,7 +252,7 @@ export default function CategorySalesPanel({
             <span className="text-[9px] uppercase font-bold text-slate-400">Timeline Scope</span>
             <select
               value={periodFilter}
-              onChange={e => setPeriodFilter(e.target.value as any)}
+              onChange={e => setPeriodFilter(e.target.value as 'all' | 'last30' | 'q1' | 'ytd')}
               className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-700 font-bold outline-hidden focus:border-indigo-500"
             >
               <option value="all">All Available Records</option>
@@ -349,7 +334,7 @@ export default function CategorySalesPanel({
                     ))}
                   </Pie>
                   <Tooltip 
-                    formatter={(value: any) => `₹${Number(value).toLocaleString()}`}
+                    formatter={(value: number | string) => `₹${Number(value).toLocaleString()}`}
                     contentStyle={{ backgroundColor: '#1E293B', color: '#F1F5F9', borderRadius: '12px' }}
                   />
                   <Legend wrapperStyle={{ fontSize: '10px' }} />
@@ -393,7 +378,7 @@ export default function CategorySalesPanel({
                   <YAxis yAxisId="right" orientation="right" stroke="#14B8A6" fontSize={9} tickLine={false} />
                   <Tooltip 
                     contentStyle={{ backgroundColor: '#1E293B', color: '#F1F5F9', borderRadius: '12px' }}
-                    formatter={(val: any, name: string) => {
+                    formatter={(val: number | string, name: string) => {
                       if (name === 'revenue') return [`₹${Number(val).toLocaleString()}`, 'Total Revenue'];
                       return [`${val} units`, 'Dispatched Volume'];
                     }}

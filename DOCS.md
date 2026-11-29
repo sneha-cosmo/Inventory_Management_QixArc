@@ -140,4 +140,4 @@ Authorized users (Admin & Inventory Manager) can configure alert parameters via 
 - **Engine**: React 18 + Vite
 - **Styling**: Tailwind CSS
 - **Animations**: Motion (framer-motion)
-- **Data**: Real-time relational syncing with local state (Firestore-ready).
+- **Data**: Client-side in-memory React state (resets on refresh), plus 3 browser `localStorage` keys (`inventory_production_history`, `inventory_reorder_history`, `inventory_billing_tables`). No backend database or authentication is connected; see `README.md` Known Limitations.

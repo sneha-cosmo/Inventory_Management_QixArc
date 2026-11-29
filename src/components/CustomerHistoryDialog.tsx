@@ -1,14 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import { Clock as DomainClock } from '../rules/clock';
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogDescription, 
-  DialogHeader, 
-  DialogTitle, 
-  DialogTrigger 
-} from '@/components/ui/dialog';
-import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -21,40 +12,24 @@ import {
   TableRow 
 } from '@/components/ui/table';
 import { 
-  User, 
   Mail, 
   Phone, 
   MapPin, 
   FileText, 
   History, 
-  TrendingUp, 
   ShoppingBag, 
   CreditCard,
-  Building,
-  DollarSign,
-  Briefcase,
-  Layers,
-  Calendar,
   Search,
-  CheckCircle2,
   AlertCircle,
-  Clock,
-  Download,
-  Percent,
-  Activity,
-  ArrowRight
+  Download
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
   AreaChart, 
   Area, 
-  BarChart,
-  Bar,
   XAxis, 
   YAxis, 
-  CartesianGrid, 
-  Tooltip,
-  Legend 
+  Tooltip
 } from 'recharts';
 import { Customer, Invoice, Payment, SalesOrder, InventoryItem } from '../types';
 
@@ -169,7 +144,17 @@ export default function CustomerHistoryDialog({
 
   // Chronological chronological ledger stream mixing SalesOrders, Invoices and Receipts!
   const mixedTimelineEvents = useMemo(() => {
-    const events: any[] = [];
+    const events: Array<{
+      id: string;
+      date: string;
+      type: 'order' | 'invoice' | 'payment';
+      title: string;
+      description: string;
+      badgeColor: string;
+      amount: number;
+      refObject: SalesOrder | Invoice | Payment;
+      status?: Invoice['status'];
+    }> = [];
 
     // Add Sales Orders
     customerOrders.forEach(order => {
