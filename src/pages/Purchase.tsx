@@ -25,7 +25,8 @@ import {
 import { InventoryItem, PurchaseOrder, Staff, Supplier, Warehouse } from '../types';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { purchaseOrderLateness } from '../rules/derived';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export default function PurchasePage({
   purchaseOrders,
@@ -38,7 +39,8 @@ export default function PurchasePage({
   language = 'en',
   preloadedPOItem,
   onClearPreloadedPO,
-  currentUser
+  currentUser,
+  now
 }: {
   purchaseOrders: PurchaseOrder[];
   suppliers: Supplier[];
@@ -51,15 +53,20 @@ export default function PurchasePage({
   preloadedPOItem?: { itemId: string; quantity: number } | null;
   onClearPreloadedPO?: () => void;
   currentUser?: Staff;
+  now?: Date;
 }) {
+  const effectiveNow = now ?? AppClock.getCurrentDate();
   const [openPO, setOpenPO] = useState(false);
   const [openSup, setOpenSup] = useState(false);
-  const canCreatePO = can(currentUser, 'createPO');
-  const canManageSuppliers = can(currentUser, 'manageSuppliers');
-  const canReceive = can(currentUser, 'receivePO');
-  const poTooltip = getPermissionDeniedTooltip('createPO', language);
-  const supTooltip = getPermissionDeniedTooltip('manageSuppliers', language);
-  const rcvTooltip = getPermissionDeniedTooltip('receivePO', language);
+  const createPOGate = useActionGate(currentUser, 'createPurchaseOrder', language);
+  const supplierGate = useActionGate(currentUser, 'createSupplier', language);
+  const receivePOGate = useActionGate(currentUser, 'receivePurchaseOrder', language);
+  const canCreatePO = createPOGate.allowed;
+  const canManageSuppliers = supplierGate.allowed;
+  const canReceive = receivePOGate.allowed;
+  const poTooltip = createPOGate.reason;
+  const supTooltip = supplierGate.reason;
+  const rcvTooltip = receivePOGate.reason;
 
   const [receivingPO, setReceivingPO] = useState<PurchaseOrder | null>(null);
   const [receiveData, setReceiveData] = useState({
@@ -68,40 +75,44 @@ export default function PurchasePage({
     batchNumber: '',
     expiryDate: ''
   });
-  const [poData, setPoData] = useState({ supplierId: '', itemId: '', quantity: '', rate: '' });
+  const [poData, setPoData] = useState({ supplierId: '', itemId: '', quantity: '', rate: '', expectedDate: '' });
   const [supData, setSupData] = useState({ name: '', contact: '', email: '', category: '' });
 
   useEffect(() => {
     if (preloadedPOItem?.itemId) {
-      const targetItem = inventory.find(i => i.id === preloadedPOItem.itemId);
-      const supplier = suppliers.find(s => s.category === targetItem?.categoryId) || suppliers[0];
-      setPoData({
-        supplierId: supplier ? supplier.id : '',
-        itemId: preloadedPOItem.itemId,
-        quantity: String(preloadedPOItem.quantity || 100),
-        rate: '50'
-      });
-      setOpenPO(true);
+      if (canCreatePO) {
+        const targetItem = inventory.find(i => i.id === preloadedPOItem.itemId);
+        const supplier = suppliers.find(s => s.category === targetItem?.categoryId) || suppliers[0];
+        setPoData({
+          supplierId: supplier ? supplier.id : '',
+          itemId: preloadedPOItem.itemId,
+          quantity: String(preloadedPOItem.quantity || 100),
+          rate: '50',
+          expectedDate: AppClock.offsetDaysString(targetItem?.leadTime || 7)
+        });
+        setOpenPO(true);
+      }
       if (onClearPreloadedPO) {
         onClearPreloadedPO();
       }
     }
-  }, [preloadedPOItem, inventory, suppliers, onClearPreloadedPO]);
+  }, [preloadedPOItem, inventory, suppliers, onClearPreloadedPO, canCreatePO]);
 
   const handlePOSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!can(currentUser, 'createPO')) return;
+    if (!canCreatePO) return;
     const total = Number(poData.quantity) * Number(poData.rate);
     onAddPO({
       id: `PO-${AppClock.getCurrentDate().getTime()}`,
       supplierId: poData.supplierId,
       date: AppClock.getCurrentDateString(),
+      expectedDate: poData.expectedDate || undefined,
       status: 'pending',
       items: [{ itemId: poData.itemId, quantity: Number(poData.quantity), rate: Number(poData.rate), receivedQuantity: 0 }],
       totalAmount: total
     });
     setOpenPO(false);
-    setPoData({ supplierId: '', itemId: '', quantity: '', rate: '' });
+    setPoData({ supplierId: '', itemId: '', quantity: '', rate: '', expectedDate: '' });
   };
 
   const openReceiveModal = (po: PurchaseOrder) => {
@@ -124,7 +135,7 @@ export default function PurchasePage({
 
   const handleReceiveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!can(currentUser, 'receivePO')) return;
+    if (!canReceive) return;
     if (!receivingPO || !onReceivePO) return;
     const qty = Number(receiveData.quantity);
     if (qty <= 0) {
@@ -187,20 +198,33 @@ export default function PurchasePage({
               {purchaseOrders.map(po => {
                 const isComplete = po.status === 'received';
                 const isPartial = po.status === 'partially_received';
+                const lateness = purchaseOrderLateness(po, effectiveNow);
                 return (
                   <TableRow key={po.id}>
                     <TableCell className="font-bold">{po.id}</TableCell>
                     <TableCell>{suppliers.find(s => s.id === po.supplierId)?.name || 'Unknown'}</TableCell>
-                    <TableCell>{po.date}</TableCell>
+                    <TableCell>
+                      <div>{po.date}</div>
+                      {po.expectedDate && (
+                        <div className="text-[10px] text-slate-400">Exp: {po.expectedDate}</div>
+                      )}
+                    </TableCell>
                     <TableCell>₹{po.totalAmount.toLocaleString()}</TableCell>
                     <TableCell>
-                      <Badge className={
-                        isComplete ? 'bg-emerald-100 text-emerald-800' :
-                        isPartial ? 'bg-blue-100 text-blue-800' :
-                        'bg-amber-100 text-amber-700 capitalize'
-                      }>
-                        {po.status === 'partially_received' ? 'Partially Received' : po.status}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge className={
+                          isComplete ? 'bg-emerald-100 text-emerald-800' :
+                          isPartial ? 'bg-blue-100 text-blue-800' :
+                          'bg-amber-100 text-amber-700 capitalize'
+                        }>
+                          {po.status === 'partially_received' ? 'Partially Received' : po.status}
+                        </Badge>
+                        {lateness.isLate && (
+                          <Badge className="bg-rose-50 text-rose-700 border border-rose-200 text-[10px]">
+                            Late by {lateness.daysLate}d
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       {isComplete ? (
@@ -343,6 +367,10 @@ export default function PurchasePage({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2"><Label>Quantity</Label><Input type="number" value={poData.quantity} onChange={e => setPoData({ ...poData, quantity: e.target.value })} required /></div>
                 <div className="space-y-2"><Label>Rate (₹)</Label><Input type="number" value={poData.rate} onChange={e => setPoData({ ...poData, rate: e.target.value })} required /></div>
+              </div>
+              <div className="space-y-2">
+                <Label>Expected Delivery Date (Optional)</Label>
+                <Input type="date" value={poData.expectedDate} onChange={e => setPoData({ ...poData, expectedDate: e.target.value })} />
               </div>
             </div>
             <DialogFooter><Button type="submit" className="w-full bg-indigo-600 text-white">Generate PO</Button></DialogFooter>

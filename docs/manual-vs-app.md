@@ -117,7 +117,7 @@ To maintain strict architectural purity, sample file generation logic is isolate
    - Tested across 200 consecutive randomized generated files: all import into an empty store with 0 errors and 0 warnings.
    - Barcodes adhere to EAN-13 check digit rules.
    - HSN codes dynamically format to the active aggregate-turnover threshold (4 digits for $\le \text{₹}5\text{ Cr}$, 6 digits for $> \text{₹}5\text{ Cr}$).
-   - Units map directly to valid statutory UQC codes (`MTR`, `PCS`, `ROL`, `BOX`, `CON`, `PAC`).
+   - Units map directly to official NIC GST UQC codes (`MTR`, `PCS`, `NOS`, `ROL`, `BOX`, `PAC`; `'CON'` is excluded).
    - Warehouses match existing warehouses from the store.
 5. **Duplicate SKU Notice Display:**
    - Under the default `skip` duplicate policy, importing an item whose SKU already exists in inventory is treated as a notice rather than an error (`isValid: true`), displaying `Skipped - SKU already exists` in the review table's Issues column and rendering an explicit `Skipped` badge.
@@ -157,6 +157,36 @@ To maintain strict architectural purity, sample file generation logic is isolate
    - **In-memory data:** Operational data resets on page refresh; the browser stores only three `localStorage` keys (`inventory_production_history`, `inventory_reorder_history`, `inventory_billing_tables`).
    - **No sign-in:** Role switching is a client-side demonstration without authentication or backend enforcement.
    - **Mock E-Way Bill:** `MockEwayBillProvider` only; `/api/ewb/*` server endpoints described in `docs/ewaybill.md` are marked design-only (not implemented).
-   - **Uncertified GST/Tally screens:** Self-calculation and XML/JSON export helpers only, not certified for official statutory filing. **Confirm rates with your accountant.**
+   - **Uncertified GST, E-Invoice & Tally screens:** Self-calculation, local SHA-256 IRN simulation, and XML/JSON draft export helpers only — not certified for official statutory filing or submitted to NIC/GSTN/Tally servers. **Confirm rates with your accountant.**
+
+---
+
+## 7. Independent Review Defect Corrections (Jobs 1–4)
+
+1. **Lockfile Sync & CI Gate (`scripts/check-lockfile.mjs`, `tests/lockfileCheck.test.ts`):**
+   - Regenerated `package-lock.json` to match `package.json`, verified clean `npm ci`, and added `npm run check:lock` as the first CI gate.
+2. **Unified RBAC Action Gate (`src/rules/permissions.ts`, `docs/permissions-audit.md`, `tests/actionGate.test.ts`):**
+   - Unified all 45 mutating store handlers, pages, and self-contained panels behind `useActionGate` / `guardAction`, adding granular permissions (`resetData`, `syncTally`, `fileGst`, `configureSettings`) and enforcing UI-to-handler parity with 6-field `"Permission denied"` audit events.
+3. **Deterministic Simulated E-Invoice / IRN Engine (`src/rules/einvoice.ts`, `ViewInvoiceDialog.tsx`, `tests/einvoice.test.ts`):**
+   - Replaced random IRN generation and hardcoded 4×4 `"IRP SIGNED"` visuals with a pure FIPS 180-4 SHA-256 simulated IRN derived from Seller GSTIN + Financial Year + Document Type + Invoice Number, statutory pre-flight readiness checks (B2B vs B2C, GSTIN format, supplier profile, 16-char invoice limit, turnover-band HSN digits, effective-date GST slabs), and NIC Schema v1.1 draft JSON export clearly labeled `SIMULATED — NOT NIC SIGNED`.
+4. **Compliance Wording & Live Check Honesty (`tests/wordingAudit.test.ts`):**
+   - Replaced static hardcoded GSTR-1 audit checkmarks and `"SHA256_VERIFIED"` draft tag in `EasyTaxFilingPanel.tsx` with live format checks (`validateGstin`, `validateHsnCode`), removed misleading live-gateway / regional-API / government-header copy across `TallySyncPanel.tsx`, `BranchSyncTransferPage.tsx`, and `EwayBillPanel.tsx`, and aligned `calculateEwbValidity` comments with code behavior.
+
+---
+
+## 8. Live-Date, Printing, NIC v1.1 & GSTIN Checksum Hardening (Jobs 1–4)
+
+1. **Live Date Everywhere — Derive, Do Not Store (`src/rules/derived.ts`, `src/hooks/useNow.ts`, `docs/time-dependent-audit.md`, `tests/derived.test.ts`):**
+   - Replaced all direct `invoice.status` reads outside `src/rules/derived.ts` and tests with `invoiceView(invoice, payments, now)` using `computeInvoiceStatus` (`overdue` takes precedence over `partial`, showing `OVERDUE (Nd)` plus a secondary `Partial: ₹X paid` chip when partially paid; `draft` and `void` remain as stored).
+   - Added customer aging buckets (`Current`, `1-30d`, `31-60d`, `61-90d`, `90+d`) in `CustomerHistoryDialog`, delivery follow-up chips & notifications (`deliveryFollowUp`, default 7 days) plus an opt-in `"Auto-mark delivered after N days"` rule (OFF by default, writes `"System"` audit log when ON), live transit/EWB countdowns, dead-stock aging, and PO lateness (`expectedDate` optional field).
+   - Added configurable business timezone in `src/rules/clock.ts` (default `Asia/Kolkata`) and `useNow(60_000)` refreshing every 60s and on window focus / tab visibility.
+2. **Dedicated Document Printing (`src/utils/printElement.ts`, `docs/print-checklist.md`, `tests/printElement.test.ts`):**
+   - Eliminated all raw `window.print()` calls across `src/`. Invoices, Delivery Challans, E-Way Bills, and Customer Ledgers now print inside a hidden `<iframe>` with `@page { size: A4; margin: 12mm; }`, repeated `thead`, stripped `[data-no-print]` interactive controls, preserved simulation/sandbox notices, and an **Open printable page** standalone HTML fallback.
+3. **NIC v1.1 JSON, Official UQC, City (`Loc`), & GSTIN Mod-36 Checksum (`src/rules/tax.ts`, `src/rules/einvoice.ts`, `tests/gstinAndNic.test.ts`):**
+   - **Prior discrepancy corrected:** `validateGstin` previously verified only the 15-character regex pattern and did **not** verify the 15th check character; demo GSTINs such as `27AAAAA0000A1Z5` and `27BBBBB2222B2Z2` had invalid check digits. `validateGstin` now enforces the official Indian GSTIN weighted base-36 (mod-36) checksum via `computeGstinCheckChar()`, rejecting invalid check digits with an explicit reason (`expected '2'`, `expected 'G'`, etc.). All seed data in `src/constants.ts` and valid-case test fixtures (`scenarios.test.ts`, `einvoice.test.ts`, `ewayBill.test.ts`, `ewayBillRules.test.ts`, `sampleFile.test.ts`, `gstRates.test.ts`) were updated to valid mod-36 demo GSTINs (never weakening any test).
+   - **Pure NIC v1.1 Draft JSON vs Simulation Sidecar Split:** `buildNicEinvoiceJsonPayload()` now emits **only** official NIC Schema v1.1 top-level keys (`Version`, `TranDtls`, `DocDtls`, `SellerDtls`, `BuyerDtls`, `ItemList`, `ValDtls`). `_simulationNotice` and `SimulatedReference` (with `AckDt` in business timezone `YYYY-MM-DD HH:mm:ss`) are exported in the companion `*_simulation.json` sidecar via `buildNicSimulationSidecarPayload()`.
+   - **City (`Loc`) Enforcement:** Added `city` to `Warehouse`, `Customer`, and `Supplier` profiles and creation/edit forms; `evaluateEinvoiceReadiness` blocks simulation if seller or buyer city is missing, and `SellerDtls.Loc` / `BuyerDtls.Loc` output the city rather than the state name.
+   - **Official GST UQC Map (`CON` Removed):** Removed non-standard `'CON'` everywhere (`tax.ts`, `constants.ts`, `sampleFile.ts`, `bulkImport.ts`, `einvoice.ts`, `EasyTaxFilingPanel.tsx`). `cones`/`cone`/`CON` map to official `'NOS'` with an accountant-confirmation warning; unmapped units default to `'OTH'` with warning.
+
 
 

@@ -62,7 +62,6 @@ export default function App() {
     inventory,
     orders,
     adaptiveSettings,
-    setAdaptiveSettings,
     warehouses,
     categories,
     suppliers,
@@ -76,7 +75,6 @@ export default function App() {
     adjustments,
     batches,
     staff,
-    setStaff,
     currentStaffId,
     setCurrentStaffId,
     auditLogs,
@@ -105,7 +103,8 @@ export default function App() {
     varianceAnalysis,
     totalStats,
     addAuditLog,
-    checkPermission
+    checkPermission,
+    now
   } = store;
 
   const t = LOCALES[language];
@@ -463,6 +462,7 @@ export default function App() {
                   onBulkImportBatches={store.handleBulkImportBatches}
                   onRecallBatch={store.handleRecallBatch}
                   language={language}
+                  now={now}
                 />
               )}
 
@@ -479,6 +479,7 @@ export default function App() {
                   language={language}
                   preloadedPOItem={preloadedPOItem}
                   onClearPreloadedPO={() => setPreloadedPOItem(null)}
+                  now={now}
                 />
               )}
 
@@ -488,6 +489,7 @@ export default function App() {
                   inventory={inventory}
                   customers={customers}
                   invoices={invoices}
+                  payments={payments}
                   warehouses={warehouses}
                   ewayBills={ewayBills}
                   currentUser={currentUser}
@@ -495,10 +497,14 @@ export default function App() {
                   onUpdateEwbVehicle={store.handleUpdateEwbVehicle}
                   onCancelEwb={store.handleCancelEwb}
                   ewbSettings={ewbSettings}
+                  taxSettings={taxSettings}
                   onUpdateSOStatus={store.handleUpdateSOStatus}
                   onGenerateIRN={store.handleGenerateIRN}
+                  addAuditLog={addAuditLog}
                   language={language}
                   onAddSO={store.handleAddSO}
+                  now={now}
+                  deliveryFollowUpDays={notificationSettings.deliveryFollowUpDays}
                 />
               )}
 
@@ -513,6 +519,13 @@ export default function App() {
                   inventory={inventory}
                   purchaseOrders={purchaseOrders}
                   suppliers={suppliers}
+                  warehouses={warehouses}
+                  ewayBills={ewayBills}
+                  ewbSettings={ewbSettings}
+                  taxSettings={taxSettings}
+                  onGenerateEwb={store.handleGenerateEwbForInvoice}
+                  onUpdateEwbVehicle={store.handleUpdateEwbVehicle}
+                  onCancelEwb={store.handleCancelEwb}
                   onGenerateIRN={store.handleGenerateIRN}
                   language={language}
                   currentUser={currentUser}
@@ -520,6 +533,8 @@ export default function App() {
                   onAddCustomer={store.handleAddCustomer}
                   addAuditLog={addAuditLog}
                   checkPermission={(perm) => checkPermission(perm as PermissionKey)}
+                  now={now}
+                  deliveryFollowUpDays={notificationSettings.deliveryFollowUpDays}
                 />
               )}
 
@@ -530,8 +545,9 @@ export default function App() {
               {activeTab === 'staff' && (
                 <StaffPage
                   canManageStaff={checkPermission('manageStaff')}
+                  currentUser={currentUser}
                   staff={staff}
-                  onUpdateStaff={setStaff}
+                  onUpdateStaff={store.handleUpdateStaff}
                   onAddStaff={store.handleAddStaff}
                   addAuditLog={addAuditLog}
                   language={language}
@@ -550,8 +566,10 @@ export default function App() {
                   batches={batches}
                   categories={categories}
                   language={language}
+                  currentUser={currentUser}
+                  addAuditLog={addAuditLog}
                   adaptiveSettings={adaptiveSettings}
-                  onApplyAdaptiveSettings={setAdaptiveSettings}
+                  onApplyAdaptiveSettings={store.handleApplyAdaptiveSettings}
                 />
               )}
 
@@ -567,6 +585,7 @@ export default function App() {
                   currentUser={currentUser}
                   onAddAdjustment={store.handleAddDeadStockAdjustment}
                   onUpdateAdjustmentDisposition={store.handleUpdateAdjustmentDisposition}
+                  now={now}
                 />
               )}
 
@@ -583,12 +602,15 @@ export default function App() {
                   onSyncBranch={store.handleSyncBranch}
                   onSyncAllBranches={store.handleSyncAllBranches}
                   checkPermission={(perm) => checkPermission(perm as PermissionKey)}
+                  addAuditLog={addAuditLog}
                   ewayBills={ewayBills}
                   currentUser={currentUser}
                   language={language}
                   onGenerateEwb={store.handleGenerateEwbForTransfer}
                   onUpdateEwbVehicle={store.handleUpdateEwbVehicle}
                   onCancelEwb={store.handleCancelEwb}
+                  now={now}
+                  stuckTransferDays={notificationSettings.stuckTransferDays}
                 />
               )}
 

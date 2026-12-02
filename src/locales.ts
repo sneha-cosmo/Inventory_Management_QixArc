@@ -156,7 +156,12 @@ export const LOCALES = {
     // GST & Accounting Disclaimers
     gstr1Structure: "GSTR-1 STRUCTURE",
     notCertifiedNotice: "Self-calculation tool - not certified for official filing",
-    tallyXmlExportSimulated: "TALLY XML EXPORT (SIMULATED)"
+    tallyXmlExportSimulated: "TALLY XML EXPORT (SIMULATED)",
+    einvoiceSimulatedBadge: "SIMULATED IRN (LOCAL SHA-256)",
+    einvoiceNotSignedLabel: "SIMULATED — NOT NIC SIGNED",
+    einvoiceReadinessTitle: "E-Invoice (IRN) Readiness — Simulation",
+    simulateEinvoiceIrn: "Simulate E-Invoice IRN",
+    downloadNicJsonDraft: "Download NIC v1.1 JSON (Draft)"
   },
   ta: {
     // Navigation
@@ -313,7 +318,12 @@ export const LOCALES = {
     // GST & Accounting Disclaimers
     gstr1Structure: "GSTR-1 அமைப்பு",
     notCertifiedNotice: "சுய கணக்கீட்டு கருவி - அதிகாரப்பூர்வ தாக்கலுக்கு சான்றளிக்கப்படவில்லை",
-    tallyXmlExportSimulated: "TALLY XML ஏற்றுமதி (மாதிரி)"
+    tallyXmlExportSimulated: "TALLY XML ஏற்றுமதி (மாதிரி)",
+    einvoiceSimulatedBadge: "மாதிரி IRN (உள்ளூர் SHA-256)",
+    einvoiceNotSignedLabel: "மாதிரி — NIC கையொப்பம் இல்லை",
+    einvoiceReadinessTitle: "மின்னணு விலைப்பட்டியல் (IRN) தயார்நிலை — மாதிரி",
+    simulateEinvoiceIrn: "மாதிரி E-Invoice IRN உருவாக்கு",
+    downloadNicJsonDraft: "NIC v1.1 JSON பதிவிறக்கு (வரைவு)"
   }
 };
 

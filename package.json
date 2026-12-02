@@ -10,6 +10,7 @@
     "typecheck": "tsc -b",
     "lint": "eslint src tests --max-warnings 0 && node scripts/check-no-literal-dates.mjs",
     "test": "vitest run",
+    "check:lock": "node scripts/check-lockfile.mjs",
     "check:bundle": "node scripts/check-bundle-secrets.mjs"
   },
   "dependencies": {

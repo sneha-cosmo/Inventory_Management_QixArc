@@ -46,7 +46,8 @@ export default function BatchesPage({
   onBulkImportBatches,
   onRecallBatch,
   checkPermission,
-  language = 'en'
+  language = 'en',
+  now
 }: {
   batches: Batch[];
   inventory: InventoryItem[];
@@ -57,7 +58,9 @@ export default function BatchesPage({
   onRecallBatch: (id: string) => void;
   checkPermission: (perm: keyof Staff['permissions']) => boolean;
   language?: Language;
+  now?: Date;
 }) {
+  const effectiveNow = now ?? AppClock.getCurrentDate();
   const [open, setOpen] = useState(false);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
   const canManageBatches = can(currentUser, 'manageBatches');
@@ -83,7 +86,7 @@ export default function BatchesPage({
   const handleAutoGenerateBatchNumber = () => {
     const selectedItem = inventory.find(i => i.id === formData.itemId);
     const prefix = selectedItem ? selectedItem.sku.split('-')[0].substring(0, 3).toUpperCase() : 'LOT';
-    const cleanDate = AppClock.getCurrentDate().toISOString().split('T')[0].replace(/-/g, '').substring(2, 8);
+    const cleanDate = AppClock.getCurrentDateString().replace(/-/g, '').substring(2, 8);
     const randomSuffix = Math.floor(100 + Math.random() * 900);
     setFormData(prev => ({
       ...prev,
@@ -123,7 +126,7 @@ export default function BatchesPage({
 
   const enrichedBatches = useMemo(() => {
     return batches.map(batch => {
-      const classification = classifyExpiry(batch.expiryDate, AppClock.getCurrentDate());
+      const classification = classifyExpiry(batch.expiryDate, effectiveNow);
       return {
         ...batch,
         diffDays: classification.diffDays,
@@ -132,7 +135,7 @@ export default function BatchesPage({
         label: classification.label
       };
     });
-  }, [batches]);
+  }, [batches, effectiveNow]);
 
   const stats = useMemo(() => {
     const totalLots = enrichedBatches.length;

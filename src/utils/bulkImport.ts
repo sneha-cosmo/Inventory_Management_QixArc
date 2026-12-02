@@ -3,7 +3,7 @@ import {
   TaxSettings, 
   DEFAULT_TAX_SETTINGS, 
   validateHsnCode, 
-  UNIT_TO_UQC_MAP, 
+  OFFICIAL_GST_UQC_CODES,
   mapUnitToUqc 
 } from '../rules/tax';
 import { getCurrentValidGstRates } from '../rules/gstRates';
@@ -444,12 +444,15 @@ export function validateBulkImportRows(
       }
     }
 
-    // 7. UQC code & unit mapping
+    // 7. UQC code & unit mapping (official NIC GST UQC list — 'CON' is not valid)
     let finalUqc: string | undefined = rawUqc ? rawUqc.trim().toUpperCase() : undefined;
     if (finalUqc) {
-      const knownUqcs = new Set(Object.values(UNIT_TO_UQC_MAP));
-      if (!knownUqcs.has(finalUqc)) {
-        warnings.push(`UQC code '${rawUqc}' is not a recognized GST Unit Quantity Code`);
+      if (finalUqc === 'CON') {
+        warnings.push(`UQC code 'CON' is not an official GST Unit Quantity Code; mapped to 'NOS'. Confirm with your accountant.`);
+        finalUqc = 'NOS';
+      } else if (!OFFICIAL_GST_UQC_CODES.has(finalUqc)) {
+        warnings.push(`UQC code '${rawUqc}' is not a recognized GST Unit Quantity Code; defaulted to 'OTH'. Confirm with your accountant.`);
+        finalUqc = 'OTH';
       }
     } else if (rawUnit) {
       const mapped = mapUnitToUqc(rawUnit);

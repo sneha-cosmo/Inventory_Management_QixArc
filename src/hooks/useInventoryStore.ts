@@ -64,8 +64,39 @@ import { calculateReorderLevel, validateSaleQuantity } from '../rules/stock';
 import { calculateCostVariance } from '../rules/valuation';
 import { TaxSettings, DEFAULT_TAX_SETTINGS } from '../rules/tax';
 import { createInvoiceFromSalesOrder } from '../rules/invoice';
-import { can, PermissionKey } from '../rules/permissions';
+import {
+  computeSimulatedAckNumber,
+  computeSimulatedIrn,
+  evaluateEinvoiceReadiness
+} from '../rules/einvoice';
+import {
+  can,
+  PermissionKey,
+  ActionName,
+  ActionGateResult,
+  UserLike,
+  evaluateActionGate,
+  guardAction
+} from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { applyAutoDeliveryRule } from '../rules/derived';
+import { useNow } from './useNow';
+
+/**
+ * Unified React hook for UI control gating.
+ * Built directly on evaluateActionGate() / can() from src/rules/permissions.ts,
+ * the exact same function enforced by handlers via guardAction().
+ */
+export function useActionGate(
+  user: UserLike | null | undefined,
+  action: ActionName,
+  language: string = 'en'
+): ActionGateResult {
+  return useMemo(
+    () => evaluateActionGate(user, action, language),
+    [user, action, language]
+  );
+}
 
 export function useInventoryStore() {
   const [inventory, setInventory] = useState<InventoryItem[]>(INITIAL_INVENTORY);
@@ -144,11 +175,35 @@ export function useInventoryStore() {
     return staff.find(s => s.id === currentStaffId) || staff[0];
   }, [staff, currentStaffId]);
 
+  const now = useNow();
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [isNotificationSettingsOpen, setIsNotificationSettingsOpen] = useState(false);
   const [userNotificationStates, setUserNotificationStates] = useState<Record<string, UserNotificationState>>({});
   const [preloadedPOItem, setPreloadedPOItem] = useState<{ itemId: string; quantity: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    if (notificationSettings.businessTimezone) {
+      AppClock.setBusinessTimezone(notificationSettings.businessTimezone);
+    }
+  }, [notificationSettings.businessTimezone]);
+
+  useEffect(() => {
+    if (!notificationSettings.autoDeliverEnabled) return;
+    setSalesOrders(prevOrders => {
+      const result = applyAutoDeliveryRule(
+        prevOrders,
+        now,
+        notificationSettings.autoDeliverEnabled,
+        notificationSettings.autoDeliverAfterDays
+      );
+      if (result.deliveredOrderIds.length > 0) {
+        setAuditLogs(prevLogs => [...result.auditEvents, ...prevLogs]);
+        return result.updatedOrders;
+      }
+      return prevOrders;
+    });
+  }, [now, notificationSettings.autoDeliverEnabled, notificationSettings.autoDeliverAfterDays]);
 
   const currentUserNotifState = userNotificationStates[currentUser.id] || INITIAL_USER_NOTIFICATION_STATE;
 
@@ -158,13 +213,29 @@ export function useInventoryStore() {
       batches,
       purchaseOrders,
       invoices,
+      payments,
+      salesOrders,
       transfers,
       warehouses,
       role: currentUser.role,
       settings: notificationSettings,
+      referenceDate: now,
       userState: currentUserNotifState
     });
-  }, [inventory, batches, purchaseOrders, invoices, transfers, warehouses, currentUser.role, notificationSettings, currentUserNotifState]);
+  }, [
+    inventory,
+    batches,
+    purchaseOrders,
+    invoices,
+    payments,
+    salesOrders,
+    transfers,
+    warehouses,
+    currentUser.role,
+    notificationSettings,
+    now,
+    currentUserNotifState
+  ]);
 
   const addAuditLog = (action: string, entityType: string, entityId: string, details: string) => {
     const newLog = createAuditEvent({
@@ -183,17 +254,13 @@ export function useInventoryStore() {
     return can(currentUser, perm as PermissionKey);
   };
 
-  const checkActionPermission = (perm: PermissionKey, actionName: string): boolean => {
-    if (!can(currentUser, perm)) {
-      addAuditLog(
-        'Permission denied',
-        'Security',
-        actionName,
-        `Permission denied: User '${currentUser.name}' with role '${currentUser.role}' attempted unauthorized action '${actionName}' requiring '${perm}'.`
-      );
-      return false;
-    }
-    return true;
+  const checkActionGate = (action: ActionName): boolean => {
+    return guardAction({
+      user: currentUser,
+      action,
+      addAuditLog,
+      language
+    });
   };
 
   const handleUpdateUserState = (nextState: UserNotificationState) => {
@@ -204,6 +271,7 @@ export function useInventoryStore() {
   };
 
   const handleSaveNotificationSettings = (newSettings: NotificationSettings) => {
+    if (!checkActionGate('saveNotificationSettings')) return;
     const old = notificationSettings;
     setNotificationSettings(newSettings);
 
@@ -217,6 +285,10 @@ export function useInventoryStore() {
     if (old.enableExpiringSoon !== newSettings.enableExpiringSoon) changes.push(`enableExpiringSoon: ${old.enableExpiringSoon} -> ${newSettings.enableExpiringSoon}`);
     if (old.enableOverdueInvoice !== newSettings.enableOverdueInvoice) changes.push(`enableOverdueInvoice: ${old.enableOverdueInvoice} -> ${newSettings.enableOverdueInvoice}`);
     if (old.enableStuckTransfer !== newSettings.enableStuckTransfer) changes.push(`enableStuckTransfer: ${old.enableStuckTransfer} -> ${newSettings.enableStuckTransfer}`);
+    if (old.deliveryFollowUpDays !== newSettings.deliveryFollowUpDays) changes.push(`deliveryFollowUpDays: ${old.deliveryFollowUpDays} -> ${newSettings.deliveryFollowUpDays}`);
+    if (old.autoDeliverEnabled !== newSettings.autoDeliverEnabled) changes.push(`autoDeliverEnabled: ${old.autoDeliverEnabled} -> ${newSettings.autoDeliverEnabled}`);
+    if (old.autoDeliverAfterDays !== newSettings.autoDeliverAfterDays) changes.push(`autoDeliverAfterDays: ${old.autoDeliverAfterDays} -> ${newSettings.autoDeliverAfterDays}`);
+    if (old.businessTimezone !== newSettings.businessTimezone) changes.push(`businessTimezone: ${old.businessTimezone} -> ${newSettings.businessTimezone}`);
 
     const details = changes.length > 0
       ? `Notification parameters modified by ${currentUser.name} (${currentUser.role}). Changes: ${changes.join(', ')}. Old: ${JSON.stringify(old)}, New: ${JSON.stringify(newSettings)}`
@@ -245,6 +317,9 @@ export function useInventoryStore() {
       if (action.searchQuery) setSearchQuery(action.searchQuery);
     } else if (action.actionType === 'transfer_view') {
       setActiveTab('branch_sync');
+      if (action.searchQuery) setSearchQuery(action.searchQuery);
+    } else if (action.actionType === 'sales_order_view') {
+      setActiveTab('sales');
       if (action.searchQuery) setSearchQuery(action.searchQuery);
     } else {
       setActiveTab(action.targetTab || 'overview');
@@ -320,7 +395,7 @@ export function useInventoryStore() {
     order: SalesOrder,
     payload: EwayBillGeneratePayload
   ) => {
-    if (!checkActionPermission('generateEwayBill', 'Generate E-Way Bill')) return;
+    if (!checkActionGate('generateEwayBill')) return;
     try {
       const customer = customers.find(c => c.id === order.customerId);
       const defaultWh = warehouses[0];
@@ -399,7 +474,7 @@ export function useInventoryStore() {
     transfer: StockTransfer,
     payload: EwayBillGeneratePayload
   ) => {
-    if (!checkActionPermission('generateEwayBill', 'Generate E-Way Bill')) return;
+    if (!checkActionGate('generateEwayBill')) return;
     try {
       const sourceWh = warehouses.find(w => w.id === transfer.sourceWarehouseId) || warehouses[0];
       const destWh = warehouses.find(w => w.id === transfer.destWarehouseId) || warehouses[1];
@@ -466,6 +541,7 @@ export function useInventoryStore() {
   };
 
   const handleUpdateEwbVehicle = async (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => {
+    if (!checkActionGate('updateEwayBillVehicle')) return;
     try {
       const updated = await ewayBillProvider.updateVehicle(ewbNo, payload);
       setEwayBills(prev => prev.map(b => b.ewbNo === ewbNo ? updated : b));
@@ -487,7 +563,7 @@ export function useInventoryStore() {
   };
 
   const handleCancelEwb = async (ewbNo: string, payload: EwayBillCancelPayload) => {
-    if (!checkActionPermission('cancelEwayBill', 'Cancel E-Way Bill')) return;
+    if (!checkActionGate('cancelEwayBill')) return;
     try {
       const updated = await ewayBillProvider.cancel(ewbNo, payload);
       setEwayBills(prev => prev.map(b => b.ewbNo === ewbNo ? updated : b));
@@ -509,13 +585,18 @@ export function useInventoryStore() {
   };
 
   const handleAddPlannedOrder = (newOrder: ProductionOrder) => {
-    if (!checkActionPermission('manageProduction', 'Create Production Plan')) return;
+    if (!checkActionGate('createProductionPlan')) return;
     setOrders([newOrder, ...orders]);
     addAuditLog('Create Production Plan', 'ProductionOrder', newOrder.id, `Planned production for ${newOrder.items[0].itemName}`);
   };
 
+  const handleApplyAdaptiveSettings = (nextSettings: Record<string, number>) => {
+    if (!checkActionGate('toggleAdaptiveMultipliers')) return;
+    setAdaptiveSettings(nextSettings);
+  };
+
   const handleUpdateActuals = (orderId: string, actualItems: { itemId: string; actualQty: number; actualRate: number }[]) => {
-    if (!checkActionPermission('recordConsumption', 'Record Consumption Actuals')) return;
+    if (!checkActionGate('recordConsumption')) return;
     const updatedOrders = orders.map(order => {
       if (order.id === orderId) {
         const updatedItems = order.items.map(item => {
@@ -546,7 +627,7 @@ export function useInventoryStore() {
   };
 
   const handleUpdateStock = (itemId: string, newStock: number) => {
-    if (!checkActionPermission('editInventory', 'Update Stock')) return;
+    if (!checkActionGate('updateStock')) return;
     const item = inventory.find(i => i.id === itemId);
     if (!item) return;
     const diff = newStock - item.currentStock;
@@ -572,7 +653,7 @@ export function useInventoryStore() {
   };
 
   const handleAddItem = (newItem: InventoryItem) => {
-    if (!checkActionPermission('editInventory', 'Create Item')) return;
+    if (!checkActionGate('createItem')) return;
     setInventory([...inventory, newItem]);
 
     const q1 = Math.round(newItem.currentStock * 0.6);
@@ -601,7 +682,7 @@ export function useInventoryStore() {
       failed: number;
     };
   }) => {
-    if (!checkActionPermission('editInventory', 'Bulk Import Items')) return;
+    if (!checkActionGate('bulkImportItems')) return;
 
     const { itemsToCreate, itemsToUpdate, newCategories, newWarehouses, openingStockMap, duplicatePolicy, fileName, counts } = payload;
 
@@ -696,7 +777,7 @@ export function useInventoryStore() {
       healthyCount: number;
     };
   }) => {
-    if (!checkActionPermission('manageBatches', 'Bulk Import Batches')) return;
+    if (!checkActionGate('bulkImportBatches')) return;
 
     const { batchesToCreate, batchesToUpdate, newWarehouses, duplicatePolicy, fileName, counts } = payload;
 
@@ -775,17 +856,50 @@ export function useInventoryStore() {
   };
 
   const handleDeleteItem = (id: string) => {
-    if (!checkActionPermission('editInventory', 'Delete Item')) return;
+    if (!checkActionGate('deleteItem')) return;
     const item = inventory.find(i => i.id === id);
     setInventory(inventory.filter(i => i.id !== id));
     addAuditLog('Delete Item', 'InventoryItem', id, `Item ${item?.name} removed from master list`);
   };
 
   const handleGenerateIRN = (invoiceId: string) => {
-    if (!checkActionPermission('generateInvoices', 'Generate E-Invoice & IRN')) return;
-    const ackNo = Math.floor(1000000000 + Math.random() * 9000000000).toString();
-    const ackDate = AppClock.formatDateTime().replace(/-/g, '/');
-    const irn = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    if (!checkActionGate('generateIrn')) return;
+    const targetInvoice = invoices.find(inv => inv.id === invoiceId);
+    if (!targetInvoice) return;
+
+    const linkedOrder = salesOrders.find(so => so.id === targetInvoice.orderId);
+    const linkedCustomer = linkedOrder
+      ? customers.find(c => c.id === linkedOrder.customerId)
+      : undefined;
+    const sellerWarehouse = warehouses[0];
+
+    const readiness = evaluateEinvoiceReadiness({
+      invoice: targetInvoice,
+      order: linkedOrder,
+      customer: linkedCustomer,
+      sellerWarehouse,
+      inventory,
+      taxSettings
+    });
+
+    if (!readiness.canSimulate) {
+      addAuditLog(
+        'Simulate E-Invoice IRN Blocked',
+        'Invoice',
+        invoiceId,
+        `E-Invoice simulation blocked (${readiness.status}): ${readiness.blockingReasons.join(' | ')}`
+      );
+      return;
+    }
+
+    const irn = computeSimulatedIrn({
+      sellerGstin: sellerWarehouse?.gstin || '',
+      financialYear: readiness.financialYear,
+      docType: 'INV',
+      docNo: targetInvoice.id
+    });
+    const ackNo = computeSimulatedAckNumber(irn);
+    const ackDate = AppClock.formatDateTime();
 
     setInvoices(prevInvoices =>
       prevInvoices.map(inv => {
@@ -801,23 +915,28 @@ export function useInventoryStore() {
         return inv;
       })
     );
-    addAuditLog('Generate E-Invoice & IRN', 'Invoice', invoiceId, `E-Invoice registered successfully. IRN: ${irn.substring(0, 8)}... created.`);
+    addAuditLog(
+      'Simulate E-Invoice IRN',
+      'Invoice',
+      invoiceId,
+      `Simulated local SHA-256 IRN generated (${irn.substring(0, 12)}..., FY ${readiness.financialYear}). Demo only — not submitted to or signed by NIC IRP.`
+    );
   };
 
   const handleAddWarehouse = (w: Warehouse) => {
-    if (!checkActionPermission('manageWarehouses', 'Create Warehouse')) return;
+    if (!checkActionGate('createWarehouse')) return;
     setWarehouses([...warehouses, w]);
     addAuditLog('Add Warehouse', 'Warehouse', w.id, `Warehouse ${w.name} created at ${w.location}`);
   };
 
   const handleUpdateWarehouse = (updated: Warehouse) => {
-    if (!checkActionPermission('manageWarehouses', 'Update Warehouse Details')) return;
+    if (!checkActionGate('updateWarehouse')) return;
     setWarehouses(prev => prev.map(w => (w.id === updated.id ? updated : w)));
     addAuditLog('Update Warehouse', 'Warehouse', updated.id, `Updated details for warehouse ${updated.name}`);
   };
 
   const handleAddAdjustment = (a: InventoryAdjustment) => {
-    if (!checkActionPermission('makeAdjustments', 'Record Stock Adjustment')) return;
+    if (!checkActionGate('recordStockAdjustment')) return;
     if (!a.reason || !a.reason.trim()) {
       alert('Mandatory reason required for inventory adjustment.');
       return;
@@ -847,14 +966,14 @@ export function useInventoryStore() {
   };
 
   const handleAddBatch = (b: Batch) => {
-    if (!checkActionPermission('manageBatches', 'Add Batch')) return;
+    if (!checkActionGate('createBatch')) return;
     setBatches([b, ...batches]);
     setInventory(prevInv => prevInv.map(item => (item.id === b.itemId ? { ...item, currentStock: item.currentStock + b.quantity } : item)));
     addAuditLog('Add Batch', 'Batch', b.id, `Batch ${b.batchNumber} created with ${b.quantity} ${inventory.find(i => i.id === b.itemId)?.unit} in warehouse.`);
   };
 
   const handleRecallBatch = (batchId: string) => {
-    if (!checkActionPermission('executeRecall', 'Initiate Batch Recall')) return;
+    if (!checkActionGate('initiateBatchRecall')) return;
     const targetb = batches.find(b => b.id === batchId);
     if (!targetb) return;
     setBatches(prev => prev.map(b => (b.id === batchId ? { ...b, recalled: true } : b)));
@@ -865,19 +984,19 @@ export function useInventoryStore() {
   };
 
   const handleAddPO = (po: PurchaseOrder) => {
-    if (!checkActionPermission('createPO', 'Generate Purchase Order')) return;
+    if (!checkActionGate('createPurchaseOrder')) return;
     setPurchaseOrders([po, ...purchaseOrders]);
     addAuditLog('Create Purchase Order', 'PurchaseOrder', po.id, `PO created for supplier ${suppliers.find(s => s.id === po.supplierId)?.name}`);
   };
 
   const handleAddSupplier = (s: Supplier) => {
-    if (!checkActionPermission('manageSuppliers', 'Create Supplier')) return;
+    if (!checkActionGate('createSupplier')) return;
     setSuppliers([...suppliers, s]);
     addAuditLog('Add Supplier', 'Supplier', s.id, `Supplier ${s.name} added to database`);
   };
 
   const handleReceivePO = (poId: string, receivedQty: number, warehouseId: string, batchNumber?: string, expiryDate?: string) => {
-    if (!checkActionPermission('receivePO', 'Receive Goods on PO')) return;
+    if (!checkActionGate('receivePurchaseOrder')) return;
     const targetPO = purchaseOrders.find(p => p.id === poId);
     if (!targetPO) return;
     const item = targetPO.items[0];
@@ -947,13 +1066,25 @@ export function useInventoryStore() {
   };
 
   const handleUpdateSOStatus = (soId: string, status: SalesOrder['status']) => {
-    if (!checkActionPermission('shipOrder', 'Ship / Dispatch Sales Order')) return;
-    setSalesOrders(prev => prev.map(so => (so.id === soId ? { ...so, status } : so)));
-    addAuditLog('Sales Order Dispatched', 'SalesOrder', soId, `Order ${soId} status updated to ${status}.`);
+    if (!checkActionGate('shipSalesOrder')) return;
+    const todayStr = AppClock.getCurrentDateString();
+    setSalesOrders(prev =>
+      prev.map(so => {
+        if (so.id !== soId) return so;
+        return {
+          ...so,
+          status,
+          shippedAt: status === 'shipped' ? todayStr : so.shippedAt,
+          deliveredAt: status === 'delivered' ? todayStr : so.deliveredAt
+        };
+      })
+    );
+    const actionLabel = status === 'delivered' ? 'Sales Order Delivered' : 'Sales Order Dispatched';
+    addAuditLog(actionLabel, 'SalesOrder', soId, `Order ${soId} status updated to ${status}.`);
   };
 
   const handleAddSO = (so: SalesOrder) => {
-    if (!checkActionPermission('createSO', 'Create Sales Order')) return;
+    if (!checkActionGate('createSalesOrder')) return;
     for (const item of so.items) {
       const invItem = inventory.find(i => i.id === item.itemId);
       const available = invItem?.currentStock || 0;
@@ -1048,16 +1179,13 @@ export function useInventoryStore() {
   };
 
   const handleAddPayment = (p: Payment) => {
-    if (!checkActionPermission('recordPayment', 'Record Payment')) return;
+    if (!checkActionGate('recordPayment')) return;
     setPayments([p, ...payments]);
     setInvoices(
       invoices.map(inv => {
         if (inv.id === p.invoiceId) {
           const newPaidAmount = inv.paidAmount + p.amount;
-          let newStatus: Invoice['status'] = inv.status;
-          if (newPaidAmount >= inv.totalAmount) newStatus = 'paid';
-          else if (newPaidAmount > 0) newStatus = 'partial';
-          return { ...inv, paidAmount: newPaidAmount, status: newStatus };
+          return { ...inv, paidAmount: newPaidAmount };
         }
         return inv;
       })
@@ -1066,18 +1194,24 @@ export function useInventoryStore() {
   };
 
   const handleAddCustomer = (c: Customer) => {
-    if (!checkActionPermission('manageCustomers', 'Create Customer')) return;
+    if (!checkActionGate('createCustomer')) return;
     setCustomers([...customers, c]);
     addAuditLog('Add Customer', 'Customer', c.id, `Customer ${c.name} added to database`);
   };
 
   const handleAddStaff = (newS: Staff) => {
+    if (!checkActionGate('addStaff')) return;
     setStaff([...staff, newS]);
     addAuditLog('Onboard Staff', 'Staff', newS.id, `Onboarded new staff member ${newS.name} with role '${newS.role}'`);
   };
 
+  const handleUpdateStaff = (updatedStaff: Staff[]) => {
+    if (!checkActionGate('updateStaff')) return;
+    setStaff(updatedStaff);
+  };
+
   const handleAddDeadStockAdjustment = (a: InventoryAdjustment) => {
-    if (!checkActionPermission('makeAdjustments', 'Record Stock Adjustment')) return;
+    if (!checkActionGate('recordStockAdjustment')) return;
     setAdjustments([a, ...adjustments]);
     setInventory(inventory.map(item => (item.id === a.itemId ? { ...item, currentStock: item.currentStock + a.quantity } : item)));
     setStockLevels(prevLevels => {
@@ -1098,7 +1232,7 @@ export function useInventoryStore() {
   };
 
   const handleUpdateAdjustmentDisposition = (adjId: string, disposition: InventoryAdjustment['disposition']) => {
-    if (!checkActionPermission('makeAdjustments', 'Update Damage Disposition')) return;
+    if (!checkActionGate('updateDamageDisposition')) return;
     setAdjustments(prevAdjustments =>
       prevAdjustments.map(adj => {
         if (adj.id === adjId) {
@@ -1127,7 +1261,7 @@ export function useInventoryStore() {
   };
 
   const handleAddBranchWarehouse = (w: Warehouse) => {
-    if (!checkActionPermission('manageWarehouses', 'Create Warehouse')) return;
+    if (!checkActionGate('createWarehouse')) return;
     setWarehouses([...warehouses, w]);
     setStockLevels(prev => {
       const next = [...prev];
@@ -1150,7 +1284,7 @@ export function useInventoryStore() {
   };
 
   const handleAddTransfer = (t: StockTransfer) => {
-    if (!checkActionPermission('transferStock', 'Create Stock Transfer')) return;
+    if (!checkActionGate('createStockTransfer')) return;
     setTransfers([t, ...transfers]);
     addAuditLog(
       'Add Stock Transfer',
@@ -1161,7 +1295,7 @@ export function useInventoryStore() {
   };
 
   const handleUpdateTransferStatus = (transferId: string, status: StockTransfer['status']) => {
-    if (!checkActionPermission('transferStock', 'Update Transfer Status')) return;
+    if (!checkActionGate('updateTransferStatus')) return;
     setTransfers(prevTransfers =>
       prevTransfers.map(trf => {
         if (trf.id === transferId) {
@@ -1208,7 +1342,7 @@ export function useInventoryStore() {
   };
 
   const handleSyncBranch = (whId: string) => {
-    if (!checkActionPermission('syncBranches', 'Synchronize Branch Data')) return;
+    if (!checkActionGate('syncBranch')) return;
     setSyncStatuses(prev =>
       prev.map(s => {
         if (s.warehouseId === whId) {
@@ -1226,7 +1360,7 @@ export function useInventoryStore() {
   };
 
   const handleSyncAllBranches = () => {
-    if (!checkActionPermission('syncBranches', 'Synchronize All Branches')) return;
+    if (!checkActionGate('syncAllBranches')) return;
     setSyncStatuses(prev =>
       prev.map(s => ({
         ...s,
@@ -1283,12 +1417,14 @@ export function useInventoryStore() {
     searchQuery,
     setSearchQuery,
     // Derived
+    now,
     reorderPredictions,
     varianceAnalysis,
     totalStats,
     // Handlers
     addAuditLog,
     checkPermission,
+    checkActionGate,
     handleUpdateUserState,
     handleSaveNotificationSettings,
     handleNotificationActionNavigate,
@@ -1297,6 +1433,7 @@ export function useInventoryStore() {
     handleUpdateEwbVehicle,
     handleCancelEwb,
     handleAddPlannedOrder,
+    handleApplyAdaptiveSettings,
     handleUpdateActuals,
     handleUpdateStock,
     handleAddItem,
@@ -1317,6 +1454,7 @@ export function useInventoryStore() {
     handleAddPayment,
     handleAddCustomer,
     handleAddStaff,
+    handleUpdateStaff,
     handleAddDeadStockAdjustment,
     handleUpdateAdjustmentDisposition,
     handleAddBranchWarehouse,

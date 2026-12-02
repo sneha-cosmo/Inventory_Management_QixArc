@@ -18,6 +18,7 @@ import { InventoryItem, Staff, Warehouse } from '../types';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { validateGstin } from '../rules/tax';
 
 export default function WarehousesPage({
   warehouses,
@@ -39,11 +40,14 @@ export default function WarehousesPage({
   const tooltipText = getPermissionDeniedTooltip('manageWarehouses', language);
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
+  const [newCity, setNewCity] = useState('');
 
   const [editingWh, setEditingWh] = useState<Warehouse | null>(null);
   const [legalName, setLegalName] = useState('');
   const [gstin, setGstin] = useState('');
+  const [gstinError, setGstinError] = useState<string | null>(null);
   const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
   const [stateCode, setStateCode] = useState('');
   const [stateName, setStateName] = useState('');
   const [pin, setPin] = useState('');
@@ -51,17 +55,25 @@ export default function WarehousesPage({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!can(currentUser, 'manageWarehouses')) return;
-    onAddWarehouse({ id: `wh-${AppClock.getCurrentDate().getTime()}`, name, location });
+    onAddWarehouse({
+      id: `wh-${AppClock.getCurrentDate().getTime()}`,
+      name,
+      location,
+      city: newCity.trim() || location.trim()
+    });
     setOpen(false);
     setName('');
     setLocation('');
+    setNewCity('');
   };
 
   const handleOpenEdit = (wh: Warehouse) => {
     setEditingWh(wh);
     setLegalName(wh.legalName || wh.name || '');
     setGstin(wh.gstin || '');
+    setGstinError(null);
     setAddress(wh.addressLines?.join(', ') || wh.location || '');
+    setCity(wh.city || '');
     setStateCode(wh.stateCode || '');
     setStateName(wh.state || '');
     setPin(wh.pin || '');
@@ -71,14 +83,23 @@ export default function WarehousesPage({
     e.preventDefault();
     if (!editingWh) return;
 
+    const normalizedGstin = gstin.trim().toUpperCase();
+    const gstinCheck = validateGstin(normalizedGstin);
+    if (!gstinCheck.valid) {
+      setGstinError(gstinCheck.reason || 'Invalid 15-character GSTIN.');
+      return;
+    }
+    setGstinError(null);
+
     const addressLines = address.split('\n').map(l => l.trim()).filter(Boolean);
     if (addressLines.length === 0 && address.trim()) {
       addressLines.push(address.trim());
     }
 
     const isComplete = Boolean(
-      gstin.trim() &&
+      normalizedGstin &&
       addressLines.length > 0 &&
+      city.trim() &&
       stateCode.trim() &&
       pin.trim()
     );
@@ -86,8 +107,9 @@ export default function WarehousesPage({
     const updated: Warehouse = {
       ...editingWh,
       legalName: legalName.trim() || editingWh.name,
-      gstin: gstin.trim().toUpperCase(),
+      gstin: normalizedGstin,
       addressLines,
+      city: city.trim(),
       stateCode: stateCode.trim(),
       state: stateName.trim() || undefined,
       pin: pin.trim(),
@@ -122,6 +144,7 @@ export default function WarehousesPage({
               <div className="space-y-4 py-4">
                 <div className="space-y-2"><Label>{tText('Warehouse Name', language)}</Label><Input value={name} onChange={e => setName(e.target.value)} required /></div>
                 <div className="space-y-2"><Label>{language === 'ta' ? 'இருப்பிடம்' : 'Location'}</Label><Input value={location} onChange={e => setLocation(e.target.value)} required /></div>
+                <div className="space-y-2"><Label>{language === 'ta' ? 'நகரம்' : 'City (for E-Invoice Loc)'}</Label><Input value={newCity} onChange={e => setNewCity(e.target.value)} placeholder="e.g. Mumbai" required /></div>
               </div>
               <DialogFooter><Button type="submit" className="w-full bg-indigo-600 text-white font-bold">{language === 'ta' ? 'உருவாக்கு' : 'Create Warehouse'}</Button></DialogFooter>
             </form>
@@ -248,12 +271,16 @@ export default function WarehousesPage({
                   <Label className="text-xs">GSTIN (15 characters) *</Label>
                   <Input
                     value={gstin}
-                    onChange={e => setGstin(e.target.value.toUpperCase())}
-                    placeholder="e.g. 27AAAAA0000A1Z5"
+                    onChange={e => {
+                      setGstin(e.target.value.toUpperCase());
+                      if (gstinError) setGstinError(null);
+                    }}
+                    placeholder="e.g. 27AAAAA0000A1Z2"
                     maxLength={15}
                     required
                     className="h-8 text-xs font-mono"
                   />
+                  {gstinError && <p className="text-[11px] text-red-600 font-medium">{gstinError}</p>}
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Address Lines *</Label>
@@ -261,6 +288,16 @@ export default function WarehousesPage({
                     value={address}
                     onChange={e => setAddress(e.target.value)}
                     placeholder="e.g. Plot 42, Industrial Area, Andheri East"
+                    required
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">City (NIC SellerDtls.Loc) *</Label>
+                  <Input
+                    value={city}
+                    onChange={e => setCity(e.target.value)}
+                    placeholder="e.g. Mumbai"
                     required
                     className="h-8 text-xs"
                   />

@@ -31,27 +31,42 @@ import TallySyncPanel from '../components/TallySyncPanel';
 import SplitMergePanel from '../components/SplitMergePanel';
 import {
   Customer,
+  EwayBill,
+  EwayBillSettings,
   InventoryItem,
   Invoice,
   Payment,
   PurchaseOrder,
   SalesOrder,
   Staff,
-  Supplier
+  Supplier,
+  Warehouse
 } from '../types';
+import type {
+  EwayBillCancelPayload,
+  EwayBillGeneratePayload,
+  EwayBillVehicleUpdatePayload
+} from '../components/EwayBillPanel';
 import { LOCALES, Language } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { invoiceView } from '../rules/derived';
+import { DEFAULT_EWAY_BILL_SETTINGS } from '../rules/ewayBill';
+import { TaxSettings, validateGstin } from '../rules/tax';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 function AddPaymentDialog({
   open,
   onOpenChange,
   invoices,
+  payments,
+  now,
   onAdd
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoices: Invoice[];
+  payments: Payment[];
+  now: Date;
   onAdd: (p: Payment) => void;
 }) {
   const [formData, setFormData] = useState({ invoiceId: '', amount: '', method: 'bank_transfer' as Payment['method'], reference: '' });
@@ -83,14 +98,20 @@ function AddPaymentDialog({
                 value={formData.invoiceId}
                 onChange={e => {
                   const inv = invoices.find(i => i.id === e.target.value);
-                  setFormData({ ...formData, invoiceId: e.target.value, amount: inv ? (inv.totalAmount - inv.paidAmount).toString() : '' });
+                  const view = inv ? invoiceView(inv, payments, now) : null;
+                  setFormData({ ...formData, invoiceId: e.target.value, amount: view ? view.balance.toString() : '' });
                 }}
                 required
               >
                 <option value="">-- Choose Invoice --</option>
-                {invoices.filter(i => i.status !== 'paid').map(i => (
-                  <option key={i.id} value={i.id}>{i.id} (Bal: ₹{(i.totalAmount - i.paidAmount).toLocaleString()})</option>
-                ))}
+                {invoices
+                  .map(i => ({ inv: i, view: invoiceView(i, payments, now) }))
+                  .filter(({ view }) => view.status !== 'paid' && view.status !== 'void' && view.status !== 'draft' && view.balance > 0)
+                  .map(({ inv, view }) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.id} (Bal: ₹{view.balance.toLocaleString()} — {view.status.toUpperCase()})
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -114,6 +135,18 @@ function AddPaymentDialog({
   );
 }
 
+const STATE_TO_CODE: Record<string, string> = {
+  Maharashtra: '27',
+  Karnataka: '29',
+  Delhi: '07',
+  'Tamil Nadu': '33',
+  Gujarat: '24',
+  'Uttar Pradesh': '09',
+  'West Bengal': '19',
+  Telangana: '36',
+  Rajasthan: '08'
+};
+
 function AddCustomerDialog({
   open,
   onOpenChange,
@@ -128,18 +161,32 @@ function AddCustomerDialog({
     email: '',
     contact: '',
     address: '',
+    city: '',
     gstin: '',
     state: 'Maharashtra'
   });
+  const [gstinError, setGstinError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedGstin = formData.gstin.trim().toUpperCase();
+    if (trimmedGstin) {
+      const check = validateGstin(trimmedGstin);
+      if (!check.valid) {
+        setGstinError(check.reason || 'Invalid 15-character GSTIN.');
+        return;
+      }
+    }
+    setGstinError(null);
     onAdd({
       id: `cust-${AppClock.getCurrentDate().getTime()}`,
-      ...formData
+      ...formData,
+      city: formData.city.trim() || undefined,
+      gstin: trimmedGstin || undefined,
+      stateCode: STATE_TO_CODE[formData.state] || '27'
     });
     onOpenChange(false);
-    setFormData({ name: '', email: '', contact: '', address: '', gstin: '', state: 'Maharashtra' });
+    setFormData({ name: '', email: '', contact: '', address: '', city: '', gstin: '', state: 'Maharashtra' });
   };
 
   return (
@@ -153,17 +200,24 @@ function AddCustomerDialog({
               <div className="space-y-2"><Label>Email</Label><Input type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} required /></div>
               <div className="space-y-2"><Label>Primary Contact</Label><Input value={formData.contact} onChange={e => setFormData({ ...formData, contact: e.target.value })} required /></div>
             </div>
-            <div className="space-y-2"><Label>Billing Address</Label><Input value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} /></div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2"><Label>Billing Address</Label><Input value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} /></div>
+              <div className="space-y-2"><Label>City (for E-Invoice Loc)</Label><Input placeholder="e.g. Mumbai" value={formData.city} onChange={e => setFormData({ ...formData, city: e.target.value })} required /></div>
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>GSTIN Number</Label>
                 <Input
-                  placeholder="e.g. 27AAAAA1111A1Z1"
+                  placeholder="e.g. 27AAAAA1111A1ZW"
                   value={formData.gstin}
-                  onChange={e => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
+                  onChange={e => {
+                    setFormData({ ...formData, gstin: e.target.value.toUpperCase() });
+                    if (gstinError) setGstinError(null);
+                  }}
                   maxLength={15}
                   className="uppercase"
                 />
+                {gstinError && <p className="text-[11px] text-red-600 font-medium">{gstinError}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Billing State</Label>
@@ -203,13 +257,22 @@ export default function BillingPage({
   inventory,
   purchaseOrders,
   suppliers,
+  warehouses,
+  ewayBills = [],
+  ewbSettings = DEFAULT_EWAY_BILL_SETTINGS,
+  taxSettings,
+  onGenerateEwb,
+  onUpdateEwbVehicle,
+  onCancelEwb,
   onGenerateIRN,
   onAddPayment,
   onAddCustomer,
   addAuditLog,
   checkPermission,
   currentUser,
-  language = 'en'
+  language = 'en',
+  now,
+  deliveryFollowUpDays = 7
 }: {
   invoices: Invoice[];
   setInvoices: React.Dispatch<React.SetStateAction<Invoice[]>>;
@@ -220,6 +283,13 @@ export default function BillingPage({
   inventory: InventoryItem[];
   purchaseOrders: PurchaseOrder[];
   suppliers: Supplier[];
+  warehouses?: Warehouse[];
+  ewayBills?: EwayBill[];
+  ewbSettings?: EwayBillSettings;
+  taxSettings?: TaxSettings;
+  onGenerateEwb?: (invoice: Invoice, order: SalesOrder, payload: EwayBillGeneratePayload) => Promise<void>;
+  onUpdateEwbVehicle?: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
+  onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
   onGenerateIRN: (invoiceId: string) => void;
   onAddPayment: (p: Payment) => void;
   onAddCustomer: (c: Customer) => void;
@@ -227,20 +297,40 @@ export default function BillingPage({
   checkPermission: (perm: string) => boolean;
   currentUser?: Staff;
   language?: Language;
+  now?: Date;
+  deliveryFollowUpDays?: number;
 }) {
+  const effectiveNow = now ?? AppClock.getCurrentDate();
   const [billingTab, setBillingTab] = useState('invoices');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string>('all');
   const [openPayment, setOpenPayment] = useState(false);
   const [openCustomer, setOpenCustomer] = useState(false);
-  const canManageCustomers = can(currentUser, 'manageCustomers');
-  const custTooltip = getPermissionDeniedTooltip('manageCustomers', language);
-  const canRecordPayment = can(currentUser, 'recordPayment');
-  const payTooltip = getPermissionDeniedTooltip('recordPayment', language);
+  const customerGate = useActionGate(currentUser, 'createCustomer', language);
+  const paymentGate = useActionGate(currentUser, 'recordPayment', language);
+  const canManageCustomers = customerGate.allowed;
+  const custTooltip = customerGate.reason;
+  const canRecordPayment = paymentGate.allowed;
+  const payTooltip = paymentGate.reason;
 
+  const derivedInvoices = invoices.map(inv => ({
+    inv,
+    view: invoiceView(inv, payments, effectiveNow)
+  }));
+
+  const overdueEntries = derivedInvoices.filter(({ view }) => view.status === 'overdue');
   const stats = {
-    totalOutstanding: invoices.filter(i => i.status !== 'paid').reduce((sum, i) => sum + (i.totalAmount - i.paidAmount), 0),
+    totalOutstanding: derivedInvoices
+      .filter(({ view }) => view.status !== 'void' && view.status !== 'draft')
+      .reduce((sum, { view }) => sum + view.balance, 0),
     totalReceived: payments.reduce((sum, p) => sum + p.amount, 0),
-    overdueInvoices: invoices.filter(i => i.status === 'unpaid' && AppClock.parse(i.dueDate) < AppClock.getCurrentDate().getTime()).length
+    overdueCount: overdueEntries.length,
+    overdueAmount: overdueEntries.reduce((sum, { view }) => sum + view.balance, 0)
   };
+
+  const filteredInvoices = derivedInvoices.filter(({ view }) => {
+    if (invoiceStatusFilter === 'all') return true;
+    return view.status === invoiceStatusFilter;
+  });
 
   return (
     <div className="space-y-6">
@@ -261,10 +351,10 @@ export default function BillingPage({
         />
         <StatCard
           title="Overdue Accounts"
-          value={stats.overdueInvoices.toString()}
-          subtitle="Active alerts for overdue bills"
-          trend={stats.overdueInvoices > 0 ? 'down' : 'up'}
-          icon={<AlertTriangle className={stats.overdueInvoices > 0 ? 'text-red-600' : 'text-gray-400'} />}
+          value={`${stats.overdueCount} (₹${stats.overdueAmount.toLocaleString()})`}
+          subtitle={stats.overdueCount > 0 ? 'Past due balance requiring follow-up' : 'No overdue invoices'}
+          trend={stats.overdueCount > 0 ? 'down' : 'up'}
+          icon={<AlertTriangle className={stats.overdueCount > 0 ? 'text-red-600' : 'text-gray-400'} />}
         />
       </div>
 
@@ -324,7 +414,23 @@ export default function BillingPage({
         >
           {billingTab === 'invoices' && (
             <Card className="shadow-sm border-gray-200">
-              <CardHeader><CardTitle>Sales Invoices</CardTitle></CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <CardTitle>Sales Invoices</CardTitle>
+                <select
+                  aria-label="Filter invoices by status"
+                  className="text-xs border border-slate-200 rounded-xl bg-white font-bold px-3 py-1.5 text-slate-700 cursor-pointer h-8"
+                  value={invoiceStatusFilter}
+                  onChange={e => setInvoiceStatusFilter(e.target.value)}
+                >
+                  <option value="all">All Statuses ({derivedInvoices.length})</option>
+                  <option value="overdue">Overdue ({stats.overdueCount})</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="partial">Partial</option>
+                  <option value="paid">Paid</option>
+                  <option value="draft">Draft</option>
+                  <option value="void">Void</option>
+                </select>
+              </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
@@ -340,7 +446,7 @@ export default function BillingPage({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {invoices.map(inv => {
+                    {filteredInvoices.map(({ inv, view }) => {
                       const order = salesOrders.find(so => so.id === inv.orderId);
                       const customer = customers.find(c => c.id === order?.customerId);
                       return (
@@ -350,15 +456,24 @@ export default function BillingPage({
                           <TableCell>{customer?.name || 'Multiple'}</TableCell>
                           <TableCell className="text-sm">{inv.dueDate}</TableCell>
                           <TableCell>₹{inv.totalAmount.toLocaleString()}</TableCell>
-                          <TableCell className="text-green-600">₹{inv.paidAmount.toLocaleString()}</TableCell>
+                          <TableCell className="text-green-600">₹{view.paidAmount.toLocaleString()}</TableCell>
                           <TableCell>
-                            <Badge className={`capitalize ${
-                              inv.status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' :
-                              inv.status === 'unpaid' ? 'bg-red-50 text-red-700 border-red-200' :
-                              'bg-amber-50 text-amber-700 border-amber-200'
-                            }`}>
-                              {inv.status}
-                            </Badge>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <Badge className={`uppercase text-[10px] font-bold border ${
+                                view.status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' :
+                                view.status === 'overdue' ? 'bg-red-50 text-red-700 border-red-200' :
+                                view.status === 'partial' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                                view.status === 'unpaid' ? 'bg-orange-50 text-orange-700 border-orange-200' :
+                                'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}>
+                                {view.status === 'overdue' ? `OVERDUE (${view.daysOverdue}d)` : view.status.toUpperCase()}
+                              </Badge>
+                              {view.partiallyPaid && (
+                                <Badge className="bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                                  Partial: ₹{view.paidAmount.toLocaleString()} paid
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="text-right">
                             <ViewInvoiceDialog
@@ -367,7 +482,19 @@ export default function BillingPage({
                               order={order}
                               customer={customer}
                               inventory={inventory}
+                              payments={payments}
+                              now={effectiveNow}
+                              deliveryFollowUpDays={deliveryFollowUpDays}
                               onGenerateIRN={onGenerateIRN}
+                              warehouses={warehouses}
+                              ewayBills={ewayBills}
+                              currentUser={currentUser}
+                              language={language}
+                              ewbSettings={ewbSettings}
+                              taxSettings={taxSettings}
+                              onGenerateEwb={onGenerateEwb}
+                              onUpdateEwbVehicle={onUpdateEwbVehicle}
+                              onCancelEwb={onCancelEwb}
                             />
                           </TableCell>
                         </TableRow>
@@ -445,7 +572,7 @@ export default function BillingPage({
                           <p className="font-bold text-red-600">₹{invoices.filter(inv => {
                             const so = salesOrders.find(o => o.id === inv.orderId);
                             return so?.customerId === c.id;
-                          }).reduce((sum, inv) => sum + (inv.totalAmount - inv.paidAmount), 0).toLocaleString()}</p>
+                          }).reduce((sum, inv) => sum + invoiceView(inv, payments, effectiveNow).balance, 0).toLocaleString()}</p>
                         </div>
                       </div>
                       <CustomerHistoryDialog
@@ -454,6 +581,7 @@ export default function BillingPage({
                         payments={payments}
                         salesOrders={salesOrders}
                         inventory={inventory}
+                        now={effectiveNow}
                         trigger={
                           <Button variant="outline" className="w-full text-xs h-8">View Purchase History & Ledger</Button>
                         }
@@ -473,6 +601,7 @@ export default function BillingPage({
               invoices={invoices}
               purchaseOrders={purchaseOrders}
               suppliers={suppliers}
+              currentUser={currentUser}
               language={language}
               addAuditLog={addAuditLog}
             />
@@ -487,6 +616,8 @@ export default function BillingPage({
               suppliers={suppliers}
               salesOrders={salesOrders}
               inventory={inventory}
+              currentUser={currentUser}
+              language={language}
               onAddAuditLog={addAuditLog}
               checkPermission={checkPermission}
             />
@@ -500,6 +631,7 @@ export default function BillingPage({
               invoices={invoices}
               setSalesOrders={setSalesOrders}
               setInvoices={setInvoices}
+              currentUser={currentUser}
               addAuditLog={addAuditLog}
               language={language}
             />
@@ -507,7 +639,7 @@ export default function BillingPage({
         </motion.div>
       </AnimatePresence>
 
-      <AddPaymentDialog open={openPayment} onOpenChange={setOpenPayment} invoices={invoices} onAdd={onAddPayment} />
+      <AddPaymentDialog open={openPayment} onOpenChange={setOpenPayment} invoices={invoices} payments={payments} now={effectiveNow} onAdd={onAddPayment} />
       <AddCustomerDialog open={openCustomer} onOpenChange={setOpenCustomer} onAdd={onAddCustomer} />
     </div>
   );

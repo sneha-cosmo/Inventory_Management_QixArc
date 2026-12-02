@@ -2,6 +2,7 @@ export interface Warehouse {
   id: string;
   name: string;
   location: string;
+  city?: string;
   legalName?: string;
   gstin?: string;
   addressLines?: string[];
@@ -22,6 +23,7 @@ export interface Supplier {
   addressLines?: string[];
   stateCode?: string;
   state?: string;
+  city?: string;
   pin?: string;
 }
 
@@ -82,6 +84,7 @@ export interface PurchaseOrder {
   id: string;
   supplierId: string;
   date: string;
+  expectedDate?: string;
   status: 'draft' | 'pending' | 'partially_received' | 'received' | 'cancelled';
   items: PurchaseOrderItem[];
   totalAmount: number;
@@ -100,6 +103,7 @@ export interface Customer {
   gstin?: string;
   stateCode?: string;
   state?: string;
+  city?: string;
   pin?: string;
 }
 
@@ -152,6 +156,8 @@ export interface SalesOrder {
   customerId: string;
   customerName: string; // Keeping for legacy/convenience
   date: string;
+  shippedAt?: string;
+  deliveredAt?: string;
   status: 'pending' | 'shipped' | 'delivered' | 'cancelled';
   items: {
     itemId: string;

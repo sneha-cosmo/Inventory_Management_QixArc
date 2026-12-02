@@ -238,7 +238,7 @@ export default function AuditLogsPage({
               Chronological Employee Activity Stream
             </CardTitle>
             <CardDescription className="text-xs">
-              Continuous live history of operations completed by registered employees.
+              Continuous live history of operations completed by registered employees (Timezone: {AppClock.getBusinessTimezone()}).
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -267,8 +267,8 @@ export default function AuditLogsPage({
                       return (
                         <TableRow key={log.id} className="hover:bg-slate-50/50 align-top">
                           <TableCell className="py-4 text-[10px] font-medium text-slate-400 font-mono w-24">
-                            {AppClock.parseDate(log.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                            <div className="text-[9px] mt-0.5">{AppClock.parseDate(log.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>
+                            {AppClock.formatDisplayDate(log.timestamp, { month: 'short', day: 'numeric' })}
+                            <div className="text-[9px] mt-0.5">{AppClock.formatDisplayTime(log.timestamp)}</div>
                           </TableCell>
 
                           <TableCell className="py-4 w-44">

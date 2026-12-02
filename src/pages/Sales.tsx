@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Scan, Plus, Truck, FileText } from 'lucide-react';
+import { Scan, Plus, Truck, FileText, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -33,15 +33,19 @@ import {
   EwayBillSettings,
   InventoryItem,
   Invoice,
+  Payment,
   SalesOrder,
   Staff,
   Warehouse
 } from '../types';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
+import { deliveryFollowUp } from '../rules/derived';
 import { validateSaleQuantity } from '../rules/stock';
 import { determineEwbApplicability, DEFAULT_EWAY_BILL_SETTINGS } from '../rules/ewayBill';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { guardAction, AuditLogWriter } from '../rules/permissions';
+import { TaxSettings } from '../rules/tax';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export default function SalesPage({
   salesOrders,
@@ -50,6 +54,7 @@ export default function SalesPage({
   invoices,
   onGenerateIRN,
   onAddSO,
+  addAuditLog,
   language = 'en',
   warehouses,
   ewayBills = [],
@@ -58,14 +63,22 @@ export default function SalesPage({
   onUpdateEwbVehicle,
   onCancelEwb,
   ewbSettings = DEFAULT_EWAY_BILL_SETTINGS,
-  onUpdateSOStatus
+  taxSettings,
+  onUpdateSOStatus,
+  payments = [],
+  now,
+  deliveryFollowUpDays = 7
 }: {
   salesOrders: SalesOrder[];
   inventory: InventoryItem[];
   customers: Customer[];
   invoices: Invoice[];
+  payments?: Payment[];
+  now?: Date;
+  deliveryFollowUpDays?: number;
   onGenerateIRN: (invoiceId: string) => void;
   onAddSO: (so: SalesOrder) => void;
+  addAuditLog?: AuditLogWriter;
   language?: Language;
   warehouses?: Warehouse[];
   ewayBills?: EwayBill[];
@@ -74,8 +87,10 @@ export default function SalesPage({
   onUpdateEwbVehicle?: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
   onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
   ewbSettings?: EwayBillSettings;
+  taxSettings?: TaxSettings;
   onUpdateSOStatus?: (soId: string, status: SalesOrder['status']) => void;
 }) {
+  const effectiveNow = now ?? AppClock.getCurrentDate();
   const [open, setOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [formData, setFormData] = useState({ customerId: '', itemId: '', quantity: '', rate: '' });
@@ -107,14 +122,17 @@ export default function SalesPage({
     });
   }, [salesOrders, filterStatus, invoices, customers, warehouses, ewayBills]);
 
-  const canCreateSO = can(currentUser, 'createSO');
-  const canShipOrder = can(currentUser, 'shipOrder');
-  const soTooltip = getPermissionDeniedTooltip('createSO', language);
-  const shipTooltip = getPermissionDeniedTooltip('shipOrder', language);
+  const createSOGate = useActionGate(currentUser, 'createSalesOrder', language);
+  const scanToSellGate = useActionGate(currentUser, 'scanToSell', language);
+  const shipOrderGate = useActionGate(currentUser, 'shipSalesOrder', language);
+  const canCreateSO = createSOGate.allowed;
+  const canShipOrder = shipOrderGate.allowed;
+  const soTooltip = createSOGate.reason;
+  const shipTooltip = shipOrderGate.reason;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!can(currentUser, 'createSO')) return;
+    if (!guardAction({ user: currentUser, action: 'createSalesOrder', addAuditLog, language })) return;
     if (!formData.itemId || !formData.customerId) return;
 
     const validation = validateSaleQuantity(availableStock, requestedQty);
@@ -140,6 +158,7 @@ export default function SalesPage({
   };
 
   const handleBarcodeScan = (scannedItem: InventoryItem) => {
+    if (!guardAction({ user: currentUser, action: 'scanToSell', addAuditLog, language })) return;
     setFormData({
       ...formData,
       itemId: scannedItem.id,
@@ -151,11 +170,22 @@ export default function SalesPage({
   return (
     <div className="space-y-6">
       <div className="flex justify-end gap-3">
-        <ScannerDialog
-          inventory={inventory}
-          onScan={handleBarcodeScan}
-          trigger={<Button variant="outline" className="rounded-xl border-dashed border-2 hover:border-indigo-400 hover:bg-indigo-50 font-bold"><Scan className="mr-2 h-4 w-4" /> {language === 'ta' ? 'விற்பனை செய்ய ஸ்கேன் செய்க' : 'Scan to Sell'}</Button>}
-        />
+        {scanToSellGate.allowed ? (
+          <ScannerDialog
+            inventory={inventory}
+            onScan={handleBarcodeScan}
+            trigger={<Button variant="outline" className="rounded-xl border-dashed border-2 hover:border-indigo-400 hover:bg-indigo-50 font-bold"><Scan className="mr-2 h-4 w-4" /> {language === 'ta' ? 'விற்பனை செய்ய ஸ்கேன் செய்க' : 'Scan to Sell'}</Button>}
+          />
+        ) : (
+          <div className="relative group inline-block" title={scanToSellGate.reason}>
+            <Button variant="outline" disabled className="rounded-xl border-dashed border-2 opacity-60 cursor-not-allowed font-bold">
+              <Scan className="mr-2 h-4 w-4" /> {language === 'ta' ? 'விற்பனை செய்ய ஸ்கேன் செய்க' : 'Scan to Sell'}
+            </Button>
+            <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+              {scanToSellGate.reason}
+            </div>
+          </div>
+        )}
         {canCreateSO ? (
           <Button onClick={() => setOpen(true)} className="bg-indigo-600 text-white rounded-xl font-bold">
             <Plus className="mr-2 h-4 w-4" /> {language === 'ta' ? 'புதிய விற்பனை ஆணை' : 'New Sales Order'}
@@ -223,6 +253,8 @@ export default function SalesPage({
                     consignmentValue: so.totalAmount
                   });
 
+                  const followUp = deliveryFollowUp(so, effectiveNow, deliveryFollowUpDays);
+
                   return (
                     <TableRow key={so.id}>
                       <TableCell className="font-bold">{so.id}</TableCell>
@@ -232,6 +264,11 @@ export default function SalesPage({
                       <TableCell>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <Badge className="bg-blue-100 text-blue-700 capitalize">{so.status}</Badge>
+                          {followUp.needsFollowUp && followUp.chipLabel && (
+                            <Badge className="bg-amber-50 text-amber-900 border border-amber-300 text-[9px] font-bold">
+                              {followUp.chipLabel}
+                            </Badge>
+                          )}
                           {hasEwb && (
                             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[9px] font-bold">
                               EWB Active
@@ -275,18 +312,44 @@ export default function SalesPage({
                             )
                           )}
 
+                          {so.status === 'shipped' && (
+                            canShipOrder ? (
+                              <Button
+                                size="xs"
+                                className="h-7 text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1"
+                                onClick={() => onUpdateSOStatus && onUpdateSOStatus(so.id, 'delivered')}
+                              >
+                                <CheckCircle2 size={10} /> Mark Delivered
+                              </Button>
+                            ) : (
+                              <div className="relative group inline-block" title={shipTooltip}>
+                                <Button
+                                  size="xs"
+                                  disabled
+                                  className="h-7 text-[10px] font-black bg-slate-200 text-slate-400 rounded-lg flex items-center gap-1 cursor-not-allowed opacity-60"
+                                >
+                                  <CheckCircle2 size={10} /> Mark Delivered
+                                </Button>
+                              </div>
+                            )
+                          )}
+
                           <ViewInvoiceDialog
                             trigger={<Button variant="ghost" size="sm" className="text-indigo-600 font-bold"><FileText className="w-4 h-4 mr-1" /> {language === 'ta' ? 'காண்க' : 'View'}</Button>}
                             invoice={inv}
                             order={so}
                             customer={cust}
                             inventory={inventory}
+                            payments={payments}
+                            now={effectiveNow}
+                            deliveryFollowUpDays={deliveryFollowUpDays}
                             onGenerateIRN={onGenerateIRN}
                             warehouses={warehouses}
                             ewayBills={ewayBills}
                             currentUser={currentUser}
                             language={language}
                             ewbSettings={ewbSettings}
+                            taxSettings={taxSettings}
                             onGenerateEwb={onGenerateEwb}
                             onUpdateEwbVehicle={onUpdateEwbVehicle}
                             onCancelEwb={onCancelEwb}

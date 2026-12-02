@@ -258,7 +258,7 @@ export function calculateEwbValidity(
   const kmPerDay = vehicleType === 'O' ? settings.odcKmPerDay : settings.regularKmPerDay;
   const validityDays = Math.max(1, Math.ceil(distanceKm / kmPerDay));
 
-  // Expiry is calculated from fromDate plus validity days (set to midnight of the target day per official convention)
+  // Expiry adds validityDays to fromDate via Clock.offsetDays (Rule 138(10) distance bracket approximation)
   const validUpto = Clock.offsetDays(validityDays, fromDate);
   
   return {
@@ -321,7 +321,7 @@ export function createDeliveryChallanForTransfer(
   const isSameGstin = Boolean(cleanFromGstin && cleanToGstin && cleanFromGstin === cleanToGstin);
   const totalValue = transfer.quantity * declaredItemCost;
 
-  const dateStr = currentDate.toISOString().split('T')[0];
+  const dateStr = Clock.formatDate(currentDate);
   const challanNo = `CHL-${transfer.trackingNumber.replace(/^TRF-/, '')}`;
 
   return {

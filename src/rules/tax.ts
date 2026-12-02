@@ -48,12 +48,70 @@ export const DEFAULT_TAX_SETTINGS: TaxSettings = {
  */
 export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 
-export function validateGstin(gstin: string): { valid: boolean; value: string; valueOf: () => boolean } {
-  const isValid = !gstin || typeof gstin !== 'string' ? false : GSTIN_REGEX.test(gstin.trim().toUpperCase());
+const GSTIN_CODEPOINT_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * Computes the official 15th check character for an Indian GSTIN using
+ * the statutory weighted base-36 (mod-36) checksum algorithm over the first 14 characters.
+ */
+export function computeGstinCheckChar(first14: string): string {
+  const normalized = (first14 || '').trim().toUpperCase();
+  if (normalized.length !== 14) {
+    return '';
+  }
+
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const codePoint = GSTIN_CODEPOINT_CHARS.indexOf(normalized[i]);
+    if (codePoint === -1) {
+      return '';
+    }
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = codePoint * factor;
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+
+  const checkCodePoint = (36 - (sum % 36)) % 36;
+  return GSTIN_CODEPOINT_CHARS[checkCodePoint];
+}
+
+export function validateGstin(
+  gstin: string
+): { valid: boolean; value: string; reason?: string; valueOf: () => boolean } {
+  if (!gstin || typeof gstin !== 'string') {
+    return {
+      valid: false,
+      value: gstin,
+      reason: 'GSTIN is required.',
+      valueOf: () => false
+    };
+  }
+
+  const normalized = gstin.trim().toUpperCase();
+  if (!GSTIN_REGEX.test(normalized)) {
+    return {
+      valid: false,
+      value: gstin,
+      reason: 'GSTIN does not match the 15-character statutory format.',
+      valueOf: () => false
+    };
+  }
+
+  const expectedCheck = computeGstinCheckChar(normalized.slice(0, 14));
+  const actualCheck = normalized[14];
+  if (actualCheck !== expectedCheck) {
+    return {
+      valid: false,
+      value: gstin,
+      reason: `GSTIN check character '${actualCheck}' is invalid (expected '${expectedCheck}').`,
+      valueOf: () => false
+    };
+  }
+
   return {
-    valid: isValid,
+    valid: true,
     value: gstin,
-    valueOf: () => isValid
+    valueOf: () => true
   };
 }
 
@@ -142,7 +200,20 @@ export function validateHsnCode(
 export const STANDARD_GST_RATES: number[] = [...POST_REFORM_GST_RATES];
 
 /**
- * Common unit to statutory GST Unit Quantity Code (UQC) mapping table.
+ * Official NIC / GSTN Unit Quantity Codes (UQC).
+ * Explicitly excludes non-standard codes such as 'CON'.
+ */
+export const OFFICIAL_GST_UQC_CODES: ReadonlySet<string> = new Set([
+  'BAG', 'BAL', 'BDL', 'BKL', 'BOU', 'BOX', 'BTL', 'BUN', 'CAN', 'CBM',
+  'CCM', 'CMS', 'CTN', 'DOZ', 'DRM', 'GGK', 'GMS', 'GRS', 'GYD', 'KGS',
+  'KLR', 'KME', 'LTR', 'MLT', 'MTR', 'MTS', 'NOS', 'OTH', 'PAC', 'PCS',
+  'PRS', 'QTL', 'ROL', 'SET', 'SQF', 'SQM', 'SQY', 'TBS', 'TGM', 'THD',
+  'TON', 'TUB', 'UGS', 'UNT', 'YDS'
+]);
+
+/**
+ * Single authoritative colloquial unit -> official GST Unit Quantity Code (UQC) mapping table.
+ * Note: 'cones'/'cone' map to 'NOS' because 'CON' is not an official NIC GST UQC.
  */
 export const UNIT_TO_UQC_MAP: Record<string, string> = {
   meters: 'MTR',
@@ -152,9 +223,9 @@ export const UNIT_TO_UQC_MAP: Record<string, string> = {
   pcs: 'PCS',
   pieces: 'PCS',
   piece: 'PCS',
-  nos: 'PCS',
-  number: 'PCS',
-  numbers: 'PCS',
+  nos: 'NOS',
+  number: 'NOS',
+  numbers: 'NOS',
   pk: 'PAC',
   pack: 'PAC',
   packs: 'PAC',
@@ -164,8 +235,8 @@ export const UNIT_TO_UQC_MAP: Record<string, string> = {
   kgs: 'KGS',
   kilogram: 'KGS',
   kilograms: 'KGS',
-  cones: 'CON',
-  cone: 'CON',
+  cones: 'NOS',
+  cone: 'NOS',
   rolls: 'ROL',
   roll: 'ROL',
   boxes: 'BOX',
@@ -197,30 +268,63 @@ export const UNIT_TO_UQC_MAP: Record<string, string> = {
   yd: 'YDS',
   sqm: 'SQM',
   'sq.m': 'SQM',
-  'square meters': 'SQM'
+  'square meters': 'SQM',
+  bags: 'BAG',
+  bag: 'BAG',
+  bottles: 'BTL',
+  bottle: 'BTL',
+  cans: 'CAN',
+  can: 'CAN',
+  cartons: 'CTN',
+  carton: 'CTN',
+  sets: 'SET',
+  set: 'SET',
+  units: 'UNT',
+  unit: 'UNT',
+  others: 'OTH',
+  other: 'OTH'
 };
 
 /**
- * Maps a colloquial unit name to statutory GST UQC code.
- * Returns the mapped UQC or a warning if unmapped.
+ * Maps a colloquial unit name or UQC string to an official GST UQC code.
+ * - 'cones' / 'cone' / 'CON' map to 'NOS' with an accountant-confirmation warning.
+ * - Unmapped units fall back to 'OTH' with a warning.
  */
 export function mapUnitToUqc(unit: string): { uqc?: string; warning?: string } {
   if (!unit || typeof unit !== 'string') return {};
-  const cleaned = unit.trim().toLowerCase();
+  const trimmed = unit.trim();
+  if (!trimmed) return {};
 
-  // If already matches a known valid UQC code in uppercase
-  const upper = unit.trim().toUpperCase();
-  const knownUqcs = new Set(Object.values(UNIT_TO_UQC_MAP));
-  if (knownUqcs.has(upper)) {
+  const cleaned = trimmed.toLowerCase();
+  const upper = trimmed.toUpperCase();
+
+  if (cleaned === 'cones' || cleaned === 'cone' || upper === 'CON') {
+    return {
+      uqc: 'NOS',
+      warning: `Unit '${trimmed}' mapped to official GST UQC 'NOS' ('CON' is not a valid GST UQC). Confirm with your accountant.`
+    };
+  }
+
+  if (OFFICIAL_GST_UQC_CODES.has(upper)) {
     return { uqc: upper };
   }
 
   const mapped = UNIT_TO_UQC_MAP[cleaned];
-  if (mapped) {
+  if (mapped && OFFICIAL_GST_UQC_CODES.has(mapped)) {
     return { uqc: mapped };
   }
 
   return {
-    warning: `Unit '${unit}' could not be mapped to standard GST UQC code (e.g. MTR, PCS, KGS).`
+    uqc: 'OTH',
+    warning: `Unit '${trimmed}' could not be mapped to standard GST UQC code (e.g. MTR, PCS, NOS, KGS); defaulted to 'OTH'. Confirm with your accountant.`
   };
+}
+
+/**
+ * Resolves any unit or UQC string to a guaranteed official GST UQC code (never emits 'CON').
+ */
+export function resolveOfficialGstUqc(codeOrUnit?: string): string {
+  if (!codeOrUnit || !codeOrUnit.trim()) return 'OTH';
+  const mapped = mapUnitToUqc(codeOrUnit);
+  return mapped.uqc && OFFICIAL_GST_UQC_CODES.has(mapped.uqc) ? mapped.uqc : 'OTH';
 }

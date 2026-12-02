@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { InventoryItem, ProductionOrder, Staff } from '../types';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export default function PlanningPage({
   inventory,
@@ -23,8 +23,9 @@ export default function PlanningPage({
   const [itemName, setItemName] = useState('');
   const [plannedQty, setPlannedQty] = useState('');
   const [plannedRate, setPlannedRate] = useState('');
-  const canManage = can(currentUser, 'manageProduction');
-  const tooltip = getPermissionDeniedTooltip('manageProduction', currentUser?.role);
+  const planGate = useActionGate(currentUser, 'createProductionPlan', language);
+  const canManage = planGate.allowed;
+  const tooltip = planGate.reason;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

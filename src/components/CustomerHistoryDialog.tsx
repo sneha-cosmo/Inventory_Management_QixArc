@@ -1,5 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Clock as DomainClock } from '../rules/clock';
+import { invoiceView, summarizeCustomerAging } from '../rules/derived';
+import { openPrintablePage, printElement } from '../utils/printElement';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -21,7 +23,9 @@ import {
   CreditCard,
   Search,
   AlertCircle,
-  Download
+  Download,
+  Printer,
+  ExternalLink
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
@@ -39,6 +43,7 @@ interface CustomerHistoryDialogProps {
   payments: Payment[];
   salesOrders: SalesOrder[];
   inventory: InventoryItem[];
+  now?: Date;
   trigger: React.ReactNode;
 }
 
@@ -48,8 +53,11 @@ export default function CustomerHistoryDialog({
   payments,
   salesOrders,
   inventory,
+  now,
   trigger
 }: CustomerHistoryDialogProps) {
+  const effectiveNow = now ?? DomainClock.getCurrentDate();
+  const printRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'timeline' | 'invoices' | 'products' | 'payments_ledger'>('timeline');
   const [searchQuery, setSearchQuery] = useState('');
@@ -75,13 +83,18 @@ export default function CustomerHistoryDialog({
     });
   }, [payments, invoices, salesOrders, customer.id]);
 
-  // 2. Financial Overview Metrics
+  // 2. Financial Overview Metrics & Aging Buckets (derived from Clock)
   const summary = useMemo(() => {
     const totalOrdered = customerOrders.reduce((sum, o) => sum + o.totalAmount, 0);
     const totalInvoiced = customerInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0);
-    const totalPaid = customerInvoices.reduce((sum, inv) => sum + inv.paidAmount, 0);
-    const balanceDue = Math.max(0, totalInvoiced - totalPaid);
-    const overdueCount = customerInvoices.filter(inv => inv.status === 'overdue' || (inv.status === 'unpaid' && DomainClock.parse(inv.dueDate) < DomainClock.getCurrentDate().getTime())).length;
+    const derivedViews = customerInvoices.map(inv => ({
+      inv,
+      view: invoiceView(inv, payments, effectiveNow)
+    }));
+    const totalPaid = derivedViews.reduce((sum, { view }) => sum + view.paidAmount, 0);
+    const balanceDue = derivedViews.reduce((sum, { view }) => sum + view.balance, 0);
+    const aging = summarizeCustomerAging(customerInvoices, payments, effectiveNow);
+    const overdueCount = aging.overdueCount;
 
     // Monthly purchase breakdown for charting
     const monthsGroup: Record<string, number> = {};
@@ -97,9 +110,9 @@ export default function CustomerHistoryDialog({
 
     // Ensure we have at least 3 months for a cute visual timeline chart
     if (timelineChartData.length === 0) {
-      timelineChartData.push({ month: DomainClock.offsetMonthsString(-2), amount: 0 });
-      timelineChartData.push({ month: DomainClock.offsetMonthsString(-1), amount: 0 });
-      timelineChartData.push({ month: DomainClock.offsetMonthsString(0), amount: 0 });
+      timelineChartData.push({ month: DomainClock.offsetMonthsString(-2, effectiveNow), amount: 0 });
+      timelineChartData.push({ month: DomainClock.offsetMonthsString(-1, effectiveNow), amount: 0 });
+      timelineChartData.push({ month: DomainClock.offsetMonthsString(0, effectiveNow), amount: 0 });
     }
 
     return {
@@ -108,11 +121,12 @@ export default function CustomerHistoryDialog({
       totalPaid,
       balanceDue,
       overdueCount,
+      aging,
       billsCount: customerInvoices.length,
       paymentsCount: customerPayments.length,
       timelineChartData
     };
-  }, [customerOrders, customerInvoices, customerPayments]);
+  }, [customerOrders, customerInvoices, customerPayments, payments, effectiveNow]);
 
   // 3. Product-wise aggregate analysis
   const itemPurchaseBreakdown = useMemo(() => {
@@ -170,18 +184,19 @@ export default function CustomerHistoryDialog({
       });
     });
 
-    // Add Invoices
+    // Add Invoices (derived status)
     customerInvoices.forEach(inv => {
+      const view = invoiceView(inv, payments, effectiveNow);
       events.push({
         id: inv.id,
         date: inv.date,
         type: 'invoice',
-        title: `E-Invoice Registered`,
-        description: `Invoice generated for order ${inv.orderId}. E-Way/IRN Portal compliance: ${inv.irnGenerated ? 'PORTAL ACTIVE' : 'PENDING PORTAL FILE'}.`,
+        title: 'Sales Invoice Issued',
+        description: `Invoice generated for order ${inv.orderId}. IRN status: ${inv.irnGenerated ? 'SIMULATED PREVIEW (NOT NIC SIGNED)' : 'NOT GENERATED'}.`,
         badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
         amount: inv.totalAmount,
         refObject: inv,
-        status: inv.status
+        status: view.status
       });
     });
 
@@ -201,7 +216,7 @@ export default function CustomerHistoryDialog({
 
     // Sort descending chronologically
     return events.sort((a, b) => b.date.localeCompare(a.date));
-  }, [customerOrders, customerInvoices, customerPayments]);
+  }, [customerOrders, customerInvoices, customerPayments, payments, effectiveNow]);
 
   // Search filter
   const filteredTimeline = useMemo(() => {
@@ -215,7 +230,9 @@ export default function CustomerHistoryDialog({
 
   // Download statement file
   const handleDownloadLedger = () => {
-    const dateStr = DomainClock.getCurrentDateString();
+    const dateStr = DomainClock.formatDate(effectiveNow);
+    const printedAt = DomainClock.formatDisplayDateTime(effectiveNow);
+    const b = summary.aging.buckets;
     const header = `==================================================\n` +
                    `          CUSTOMER LEDGER & STATEMENT\n` +
                    `==================================================\n` +
@@ -223,13 +240,19 @@ export default function CustomerHistoryDialog({
                    `Email: ${customer.email}\n` +
                    `Contact: ${customer.contact}\n` +
                    `GSTIN: ${customer.gstin || 'N/A'}\n` +
-                   `Printed On: ${dateStr}\n` +
+                   `Printed On: ${printedAt}\n` +
                    `--------------------------------------------------\n` +
                    `Summary Metrics:\n` +
                    ` - Total Ordering Volume: ₹${summary.totalOrdered.toLocaleString()}\n` +
                    ` - Total Invoiced Assets: ₹${summary.totalInvoiced.toLocaleString()}\n` +
                    ` - Total Paid Receipts: ₹${summary.totalPaid.toLocaleString()}\n` +
                    ` - Outstanding Balance due: ₹${summary.balanceDue.toLocaleString()}\n` +
+                   `Receivables Aging:\n` +
+                   ` - Current: ₹${b.Current.amount.toLocaleString()} (${b.Current.count})\n` +
+                   ` - 1-30 days: ₹${b['1-30'].amount.toLocaleString()} (${b['1-30'].count})\n` +
+                   ` - 31-60 days: ₹${b['31-60'].amount.toLocaleString()} (${b['31-60'].count})\n` +
+                   ` - 61-90 days: ₹${b['61-90'].amount.toLocaleString()} (${b['61-90'].count})\n` +
+                   ` - 90+ days: ₹${b['90+'].amount.toLocaleString()} (${b['90+'].count})\n` +
                    `==================================================\n\n` +
                    `CHRONOLOGICAL STATEMENT:\n` +
                    `Date        | Type    | Ref ID       | Description | Amount\n` +
@@ -260,7 +283,7 @@ export default function CustomerHistoryDialog({
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 md:p-6 overflow-hidden">
-          <div className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
+          <div ref={printRef} className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
             
             {/* Header section */}
             <div className="p-6 bg-[#FAFAFC] border-b border-gray-150 rounded-t-3xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -296,20 +319,35 @@ export default function CustomerHistoryDialog({
                 </div>
               </div>
 
-              <div className="flex gap-2 w-full md:w-auto">
+              <div data-no-print className="flex flex-wrap gap-2 w-full md:w-auto">
                 <Button 
                   onClick={handleDownloadLedger}
                   variant="outline" 
                   size="xs" 
                   className="h-9 text-xs font-bold border-gray-200 text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-1.5"
                 >
-                  <Download size={13} /> Statement Audit Report
+                  <Download size={13} /> Statement (.txt)
+                </Button>
+                <Button
+                  onClick={() => openPrintablePage(printRef.current, { title: `Customer Statement - ${customer.name}` })}
+                  variant="outline"
+                  size="xs"
+                  className="h-9 text-xs font-bold border-gray-200 text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-1.5"
+                >
+                  <ExternalLink size={13} /> Open printable page
+                </Button>
+                <Button
+                  onClick={() => void printElement(printRef.current, { title: `Customer Statement - ${customer.name}` })}
+                  size="xs"
+                  className="h-9 px-3.5 text-xs bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 flex items-center gap-1.5"
+                >
+                  <Printer size={13} /> Print Statement
                 </Button>
                 <Button 
                   onClick={() => setOpen(false)}
                   className="h-9 px-4 text-xs bg-slate-900 text-white font-extrabold rounded-xl hover:bg-slate-800"
                 >
-                  Close Profile
+                  Close
                 </Button>
               </div>
             </div>
@@ -351,6 +389,24 @@ export default function CustomerHistoryDialog({
                       {summary.totalInvoiced > 0 ? ((summary.totalPaid / summary.totalInvoiced) * 100).toFixed(0) : 100}% of invoices cleared
                     </span>
                   </div>
+
+                  {/* Aging Breakdown (Current / 1-30 / 31-60 / 61-90 / 90+) */}
+                  <div className="bg-white border border-gray-150 p-3.5 rounded-2xl shadow-xs space-y-2">
+                    <span className="text-[10px] text-gray-500 block font-bold uppercase tracking-wider">Receivables Aging</span>
+                    <div className="space-y-1 text-[11px]">
+                      {(['Current', '1-30', '31-60', '61-90', '90+'] as const).map(bucket => {
+                        const row = summary.aging.buckets[bucket];
+                        return (
+                          <div key={bucket} className="flex items-center justify-between">
+                            <span className="text-slate-500 font-medium">{bucket === 'Current' ? 'Current' : `${bucket} days`}</span>
+                            <span className={`font-mono font-bold ${bucket !== 'Current' && row.amount > 0 ? 'text-rose-700' : 'text-slate-700'}`}>
+                              ₹{row.amount.toLocaleString()}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 {/* mini line area chart */}
@@ -388,7 +444,7 @@ export default function CustomerHistoryDialog({
               <div className="lg:col-span-3 p-6 flex flex-col overflow-hidden max-h-full">
                 
                 {/* Ribbons navigation tab */}
-                <div className="flex border-b border-gray-200 pb-3 justify-between items-center bg-white">
+                <div data-no-print className="flex border-b border-gray-200 pb-3 justify-between items-center bg-white">
                   <div className="flex bg-slate-100 p-0.5 rounded-xl border border-gray-250">
                     <button
                       onClick={() => setActiveTab('timeline')}
@@ -498,24 +554,34 @@ export default function CustomerHistoryDialog({
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {customerInvoices.map(inv => (
-                              <TableRow key={inv.id} className="hover:bg-slate-50/20 text-xs">
-                                <TableCell className="font-mono font-extrabold text-slate-800">{inv.id}</TableCell>
-                                <TableCell className="text-slate-500">{inv.date}</TableCell>
-                                <TableCell className="text-slate-500">{inv.dueDate}</TableCell>
-                                <TableCell className="text-right font-bold text-slate-900">₹{inv.totalAmount.toLocaleString()}</TableCell>
-                                <TableCell className="text-right font-bold text-emerald-600">₹{inv.paidAmount.toLocaleString()}</TableCell>
-                                <TableCell className="text-right pr-6">
-                                  {inv.status === 'paid' ? (
-                                    <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[9px] font-bold">Paid</Badge>
-                                  ) : inv.status === 'overdue' ? (
-                                    <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[9px] font-bold">Overdue</Badge>
-                                  ) : (
-                                    <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[9px] font-bold">Pending</Badge>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
+                            {customerInvoices.map(inv => {
+                              const view = invoiceView(inv, payments, effectiveNow);
+                              return (
+                                <TableRow key={inv.id} className="hover:bg-slate-50/20 text-xs">
+                                  <TableCell className="font-mono font-extrabold text-slate-800">{inv.id}</TableCell>
+                                  <TableCell className="text-slate-500">{inv.date}</TableCell>
+                                  <TableCell className="text-slate-500">{inv.dueDate}</TableCell>
+                                  <TableCell className="text-right font-bold text-slate-900">₹{inv.totalAmount.toLocaleString()}</TableCell>
+                                  <TableCell className="text-right font-bold text-emerald-600">₹{view.paidAmount.toLocaleString()}</TableCell>
+                                  <TableCell className="text-right pr-6">
+                                    <div className="flex items-center justify-end gap-1 flex-wrap">
+                                      {view.status === 'paid' ? (
+                                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[9px] font-bold">PAID</Badge>
+                                      ) : view.status === 'overdue' ? (
+                                        <Badge className="bg-rose-50 text-rose-700 border-rose-200 text-[9px] font-bold">OVERDUE ({view.daysOverdue}d)</Badge>
+                                      ) : (
+                                        <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-[9px] font-bold uppercase">{view.status}</Badge>
+                                      )}
+                                      {view.partiallyPaid && (
+                                        <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[9px] font-semibold">
+                                          Partial: ₹{view.paidAmount.toLocaleString()} paid
+                                        </Badge>
+                                      )}
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
                             {customerInvoices.length === 0 && (
                               <TableRow>
                                 <TableCell colSpan={6} className="text-center text-slate-400 py-8 italic">No registered sales invoice bills recorded.</TableCell>
@@ -597,6 +663,11 @@ export default function CustomerHistoryDialog({
 
               </div>
               
+            </div>
+
+            <div className="px-6 py-2.5 border-t border-gray-150 bg-[#FAFAFC] rounded-b-3xl flex justify-between items-center text-[10px] text-slate-500">
+              <span>Printed On: {DomainClock.formatDisplayDateTime(effectiveNow)} ({DomainClock.getBusinessTimezone()})</span>
+              <span className="italic">Customer statement preview — not a certified statutory accounting ledger.</span>
             </div>
 
           </div>

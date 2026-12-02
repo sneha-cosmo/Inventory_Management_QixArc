@@ -3,12 +3,19 @@ import {
   Batch,
   PurchaseOrder,
   Invoice,
+  Payment,
+  SalesOrder,
   StockTransfer,
   Warehouse,
   Staff
 } from '../types';
-import { calculateExpiryStatus, APP_REFERENCE_DATE } from './batchImport';
-import { Clock } from '../rules/clock';
+import { calculateExpiryStatus } from './batchImport';
+import { Clock, DEFAULT_BUSINESS_TIMEZONE } from '../rules/clock';
+import {
+  deliveryFollowUp,
+  invoiceView,
+  transferTransitStatus
+} from '../rules/derived';
 
 export type NotificationType =
   | 'out_of_stock'
@@ -16,15 +23,23 @@ export type NotificationType =
   | 'expired_batch'
   | 'expiring_soon_batch'
   | 'overdue_invoice'
-  | 'stuck_transfer';
+  | 'stuck_transfer'
+  | 'unconfirmed_delivery';
 
-export type NotificationCategory = 'stock' | 'expiry' | 'finance';
+export type NotificationCategory = 'stock' | 'expiry' | 'finance' | 'fulfillment';
 
 export type NotificationSeverity = 'critical' | 'warning' | 'info';
 
 export interface NotificationAction {
   label: string;
-  actionType: 'item_details' | 'stock_adjustment' | 'batch_view' | 'reorder_po' | 'invoice_view' | 'transfer_view';
+  actionType:
+    | 'item_details'
+    | 'stock_adjustment'
+    | 'batch_view'
+    | 'reorder_po'
+    | 'invoice_view'
+    | 'transfer_view'
+    | 'sales_order_view';
   targetTab: string;
   searchQuery?: string;
   entityId: string;
@@ -53,12 +68,17 @@ export interface NotificationSettings {
   nearExpiryDays: number; // default: 30
   criticalExpiryDays: number; // default: 7
   stuckTransferDays: number; // default: 3
+  deliveryFollowUpDays: number; // default: 7
+  autoDeliverEnabled: boolean; // default: false (OFF by default)
+  autoDeliverAfterDays: number; // default: 7
+  businessTimezone: string; // default: 'Asia/Kolkata'
   enableLowStock: boolean;
   enableOutOfStock: boolean;
   enableExpiredBatch: boolean;
   enableExpiringSoon: boolean;
   enableOverdueInvoice: boolean;
   enableStuckTransfer: boolean;
+  enableDeliveryFollowUp: boolean;
   developerToolsEnabled?: boolean; // Developer tools toggle (default: false)
 }
 
@@ -66,12 +86,17 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   nearExpiryDays: 30,
   criticalExpiryDays: 7,
   stuckTransferDays: 3,
+  deliveryFollowUpDays: 7,
+  autoDeliverEnabled: false,
+  autoDeliverAfterDays: 7,
+  businessTimezone: DEFAULT_BUSINESS_TIMEZONE,
   enableLowStock: true,
   enableOutOfStock: true,
   enableExpiredBatch: true,
   enableExpiringSoon: true,
   enableOverdueInvoice: true,
   enableStuckTransfer: true,
+  enableDeliveryFollowUp: true,
   developerToolsEnabled: false,
 };
 
@@ -103,6 +128,9 @@ export function validateNotificationSettings(settings: Partial<NotificationSetti
   const nearExp = Math.round(Number(current.nearExpiryDays));
   const critExp = Math.round(Number(current.criticalExpiryDays));
   const stuckTrf = Math.round(Number(current.stuckTransferDays));
+  const deliveryFollowUpDays = Math.round(Number(current.deliveryFollowUpDays));
+  const autoDeliverAfterDays = Math.round(Number(current.autoDeliverAfterDays));
+  const tz = (current.businessTimezone || DEFAULT_BUSINESS_TIMEZONE).trim();
 
   if (isNaN(nearExp) || nearExp < 1 || nearExp > 365) {
     errors.push('Near-expiry days must be an integer between 1 and 365 days');
@@ -120,6 +148,22 @@ export function validateNotificationSettings(settings: Partial<NotificationSetti
     errors.push('Stuck transfer days must be an integer between 1 and 90 days');
   }
 
+  if (isNaN(deliveryFollowUpDays) || deliveryFollowUpDays < 1 || deliveryFollowUpDays > 90) {
+    errors.push('Delivery follow-up days must be an integer between 1 and 90 days');
+  }
+
+  if (isNaN(autoDeliverAfterDays) || autoDeliverAfterDays < 1 || autoDeliverAfterDays > 180) {
+    errors.push('Auto-mark delivered days must be an integer between 1 and 180 days');
+  }
+
+  let validTz = DEFAULT_BUSINESS_TIMEZONE;
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz });
+    validTz = tz;
+  } catch {
+    errors.push(`Invalid business timezone "${tz}"`);
+  }
+
   return {
     valid: errors.length === 0,
     errors,
@@ -128,6 +172,10 @@ export function validateNotificationSettings(settings: Partial<NotificationSetti
       nearExpiryDays: isNaN(nearExp) ? 30 : nearExp,
       criticalExpiryDays: isNaN(critExp) ? 7 : critExp,
       stuckTransferDays: isNaN(stuckTrf) ? 3 : stuckTrf,
+      deliveryFollowUpDays: isNaN(deliveryFollowUpDays) ? 7 : deliveryFollowUpDays,
+      autoDeliverEnabled: Boolean(current.autoDeliverEnabled),
+      autoDeliverAfterDays: isNaN(autoDeliverAfterDays) ? 7 : autoDeliverAfterDays,
+      businessTimezone: validTz
     }
   };
 }
@@ -169,10 +217,10 @@ export function isAllowedNotificationCategory(
 ): boolean {
   if (role === 'admin') return true;
   if (role === 'inventory_manager') {
-    return category === 'stock' || category === 'expiry';
+    return category === 'stock' || category === 'expiry' || category === 'fulfillment';
   }
   if (role === 'billing_clerk') {
-    return category === 'finance';
+    return category === 'finance' || category === 'fulfillment';
   }
   return false;
 }
@@ -185,6 +233,8 @@ export function generateNotifications(params: {
   batches: Batch[];
   purchaseOrders: PurchaseOrder[];
   invoices: Invoice[];
+  payments?: Payment[];
+  salesOrders?: SalesOrder[];
   transfers: StockTransfer[];
   warehouses: Warehouse[];
   role: Staff['role'] | string;
@@ -200,11 +250,13 @@ export function generateNotifications(params: {
     batches,
     purchaseOrders,
     invoices,
+    payments = [],
+    salesOrders = [],
     transfers,
     warehouses,
     role,
     settings = DEFAULT_NOTIFICATION_SETTINGS,
-    referenceDate = APP_REFERENCE_DATE,
+    referenceDate = Clock.getCurrentDate(),
     userState = INITIAL_USER_NOTIFICATION_STATE
   } = params;
 
@@ -223,23 +275,14 @@ export function generateNotifications(params: {
     }
   };
 
-  // Helper to calculate days difference
-  const getDaysAgo = (dateStr: string) => {
-    const time = Clock.parse(dateStr);
-    if (isNaN(time)) return 0;
-    return Math.max(0, Math.floor((refTime - time) / (1000 * 60 * 60 * 24)));
-  };
-
   // 1 & 2. STOCK NOTIFICATIONS (Out of stock, Low stock, Days-of-stock)
   if (isAllowedNotificationCategory(role, 'stock')) {
-    // Process items in chunks or loop efficiently
     for (let i = 0; i < inventory.length; i++) {
       const item = inventory[i];
       const reorderLevel = calculateReorderLevel(item);
       const isOut = item.currentStock <= 0;
       const isOpenPoExisting = hasOpenPurchaseOrder(item.id, purchaseOrders);
 
-      // Days of stock: currentStock / dailyConsumption
       const hasDailyUsage = item.dailyConsumption > 0;
       const daysOfStock = hasDailyUsage ? item.currentStock / item.dailyConsumption : 999;
 
@@ -261,7 +304,7 @@ export function generateNotifications(params: {
             action: {
               label: isOpenPoExisting ? 'View PO on Order' : 'Reorder Now',
               actionType: isOpenPoExisting ? 'item_details' : 'reorder_po',
-              targetTab: isOpenPoExisting ? 'purchase' : 'purchase',
+              targetTab: 'purchase',
               searchQuery: item.sku,
               entityId: item.id,
               metadata: {
@@ -273,15 +316,11 @@ export function generateNotifications(params: {
           });
         }
       } else {
-        // Low Stock condition:
-        // When item has a configured reorder level (> 0), the reorder threshold is currentStock <= reorderLevel.
-        // When reorder level is 0/unconfigured, stock-days band (daysOfStock < 15) serves as the trigger.
-        const isBelowReorder = reorderLevel > 0 
-          ? item.currentStock <= reorderLevel 
+        const isBelowReorder = reorderLevel > 0
+          ? item.currentStock <= reorderLevel
           : (hasDailyUsage && daysOfStock < 15);
 
         if (isBelowReorder && settings.enableLowStock) {
-          // If there is an open purchase order, suppress warning or show as low-priority "On order" info row
           if (isOpenPoExisting) {
             pushUniqueNotification({
               id: `notif-stock-onorder-${item.id}`,
@@ -305,7 +344,6 @@ export function generateNotifications(params: {
               }
             });
           } else {
-            // Determine severity: under 5 days of stock or stock <= minStock is Critical, else Warning
             const isCritical = (hasDailyUsage && daysOfStock < 5) || (item.minStock > 0 && item.currentStock <= item.minStock);
             const severity: NotificationSeverity = isCritical ? 'critical' : 'warning';
             const daysLabel = hasDailyUsage ? ` (~${Math.floor(daysOfStock)} days of stock left)` : '';
@@ -349,7 +387,7 @@ export function generateNotifications(params: {
 
     for (let b = 0; b < batches.length; b++) {
       const batch = batches[b];
-      if (batch.quantity <= 0) continue; // Skip exhausted batches
+      if (batch.quantity <= 0) continue;
 
       const expiryMeta = calculateExpiryStatus(batch.expiryDate, referenceDate);
       const parentItem = itemMap.get(batch.itemId);
@@ -385,7 +423,6 @@ export function generateNotifications(params: {
         }
       } else if (expiryMeta.diffDays <= settings.nearExpiryDays) {
         if (settings.enableExpiringSoon) {
-          // Critical if under criticalExpiryDays (default 7), Warning if under nearExpiryDays (default 30)
           const isCritical = expiryMeta.diffDays <= settings.criticalExpiryDays;
           const severity: NotificationSeverity = isCritical ? 'critical' : 'warning';
 
@@ -416,33 +453,29 @@ export function generateNotifications(params: {
     }
   }
 
-  // 5. OVERDUE INVOICES (Admin and Billing Clerk only)
+  // 5. OVERDUE INVOICES (Admin and Billing Clerk only — derived via invoiceView)
   if (isAllowedNotificationCategory(role, 'finance') && settings.enableOverdueInvoice) {
     for (let inv = 0; inv < invoices.length; inv++) {
       const invoice = invoices[inv];
-      const isPaid = invoice.status === 'paid' || invoice.status === 'void';
-      if (isPaid) continue;
+      const view = invoiceView(invoice, payments, referenceDate);
 
-      const dueTime = Clock.parse(invoice.dueDate);
-      const isPastDue = !isNaN(dueTime) && dueTime < refTime;
-      const isOverdue = invoice.status === 'overdue' || isPastDue;
-
-      if (isOverdue) {
-        const daysOverdue = getDaysAgo(invoice.dueDate);
-        const unpaidAmount = Math.max(0, invoice.totalAmount - (invoice.paidAmount || 0));
+      if (view.status === 'overdue') {
+        const partialNote = view.partiallyPaid
+          ? ` (Partial: ₹${view.paidAmount.toLocaleString()} paid)`
+          : '';
 
         pushUniqueNotification({
           id: `notif-invoice-overdue-${invoice.id}`,
           type: 'overdue_invoice',
           category: 'finance',
-          severity: daysOverdue > 14 ? 'critical' : 'warning',
+          severity: view.daysOverdue > 14 ? 'critical' : 'warning',
           title: `Overdue Invoice: ${invoice.id}`,
-          description: `Outstanding balance ₹${unpaidAmount.toLocaleString()} is ${daysOverdue} days past due date (${invoice.dueDate}).`,
+          description: `Outstanding balance ₹${view.balance.toLocaleString()}${partialNote} is ${view.daysOverdue} days past due date (${invoice.dueDate}).`,
           skuOrDocRef: invoice.id,
           entityId: invoice.id,
           timestamp: invoice.dueDate,
-          ageDays: daysOverdue,
-          ageText: `${daysOverdue}d overdue`,
+          ageDays: view.daysOverdue,
+          ageText: `${view.daysOverdue}d overdue`,
           action: {
             label: 'View Invoice',
             actionType: 'invoice_view',
@@ -455,40 +488,70 @@ export function generateNotifications(params: {
     }
   }
 
-  // 6. STUCK IN TRANSIT TRANSFERS (Admin and Inventory Manager)
+  // 6. STUCK IN TRANSIT TRANSFERS (Admin and Inventory Manager — derived via transferTransitStatus)
   if (isAllowedNotificationCategory(role, 'stock') && settings.enableStuckTransfer) {
     for (let trf = 0; trf < transfers.length; trf++) {
       const transfer = transfers[trf];
-      if (transfer.status === 'transit') {
-        const daysInTransit = getDaysAgo(transfer.date);
-        if (daysInTransit >= settings.stuckTransferDays) {
-          const fromWh = warehouseMap.get(transfer.sourceWarehouseId) || transfer.sourceWarehouseId;
-          const toWh = warehouseMap.get(transfer.destWarehouseId) || transfer.destWarehouseId;
-          const isCritical = daysInTransit > 7;
+      const transit = transferTransitStatus(transfer, referenceDate, settings.stuckTransferDays);
+      if (transit.isDelayed) {
+        const fromWh = warehouseMap.get(transfer.sourceWarehouseId) || transfer.sourceWarehouseId;
+        const toWh = warehouseMap.get(transfer.destWarehouseId) || transfer.destWarehouseId;
+        const isCritical = transit.daysInTransit > 7;
 
-          pushUniqueNotification({
-            id: `notif-transfer-stuck-${transfer.id}`,
-            type: 'stuck_transfer',
-            category: 'stock',
-            severity: isCritical ? 'critical' : 'warning',
-            title: `Transfer Delayed in Transit: ${transfer.trackingNumber || transfer.id}`,
-            description: `${transfer.quantity} items moving from ${fromWh} to ${toWh} in transit for ${daysInTransit} days (threshold: ${settings.stuckTransferDays}d).`,
-            skuOrDocRef: transfer.trackingNumber || transfer.id,
-            entityId: transfer.id,
-            warehouseId: transfer.sourceWarehouseId,
-            warehouseName: fromWh,
-            timestamp: transfer.date,
-            ageDays: daysInTransit,
-            ageText: `${daysInTransit}d in transit`,
-            action: {
-              label: 'Track Transfer',
-              actionType: 'transfer_view',
-              targetTab: 'branch_sync',
-              searchQuery: transfer.trackingNumber || transfer.id,
-              entityId: transfer.id
-            }
-          });
-        }
+        pushUniqueNotification({
+          id: `notif-transfer-stuck-${transfer.id}`,
+          type: 'stuck_transfer',
+          category: 'stock',
+          severity: isCritical ? 'critical' : 'warning',
+          title: `Transfer Delayed in Transit: ${transfer.trackingNumber || transfer.id}`,
+          description: `${transfer.quantity} items moving from ${fromWh} to ${toWh} in transit for ${transit.daysInTransit} days (threshold: ${settings.stuckTransferDays}d).`,
+          skuOrDocRef: transfer.trackingNumber || transfer.id,
+          entityId: transfer.id,
+          warehouseId: transfer.sourceWarehouseId,
+          warehouseName: fromWh,
+          timestamp: transfer.date,
+          ageDays: transit.daysInTransit,
+          ageText: `${transit.daysInTransit}d in transit`,
+          action: {
+            label: 'Track Transfer',
+            actionType: 'transfer_view',
+            targetTab: 'branch_sync',
+            searchQuery: transfer.trackingNumber || transfer.id,
+            entityId: transfer.id
+          }
+        });
+      }
+    }
+  }
+
+  // 7. UNCONFIRMED SALES ORDER DELIVERIES (Admin, Inventory Manager, and Billing Clerk)
+  const deliveryThreshold = settings.deliveryFollowUpDays ?? DEFAULT_NOTIFICATION_SETTINGS.deliveryFollowUpDays;
+  const enableDeliveryFollowUp = settings.enableDeliveryFollowUp ?? true;
+  if (isAllowedNotificationCategory(role, 'fulfillment') && enableDeliveryFollowUp) {
+    for (let idx = 0; idx < salesOrders.length; idx++) {
+      const order = salesOrders[idx];
+      const followUp = deliveryFollowUp(order, referenceDate, deliveryThreshold);
+      if (followUp.needsFollowUp) {
+        pushUniqueNotification({
+          id: `notif-delivery-unconfirmed-${order.id}`,
+          type: 'unconfirmed_delivery',
+          category: 'fulfillment',
+          severity: 'warning',
+          title: `Delivery Not Confirmed: ${order.id}`,
+          description: `Order for ${order.customerName} was shipped ${followUp.daysSinceShipped} days ago (${followUp.shippedDate}) and delivery is not yet confirmed.`,
+          skuOrDocRef: order.id,
+          entityId: order.id,
+          timestamp: followUp.shippedDate,
+          ageDays: followUp.daysSinceShipped,
+          ageText: `${followUp.daysSinceShipped}d shipped`,
+          action: {
+            label: 'Confirm Delivery',
+            actionType: 'sales_order_view',
+            targetTab: 'sales',
+            searchQuery: order.id,
+            entityId: order.id
+          }
+        });
       }
     }
   }
@@ -498,33 +561,26 @@ export function generateNotifications(params: {
   const updatedSnoozedMap = { ...userState.snoozedMap };
   const newPreviousSeverities = { ...userState.previousSeverities };
 
-  // Check for escalations (Warning -> Critical): mark unread again and cancel snooze!
   for (const notif of rawNotifications) {
     const prevSev = userState.previousSeverities[notif.id];
     if (prevSev === 'warning' && notif.severity === 'critical') {
-      // Escalation occurred!
       updatedReadIds.delete(notif.id);
       delete updatedSnoozedMap[notif.id];
     }
     newPreviousSeverities[notif.id] = notif.severity;
   }
 
-  // Clean up userState for cleared conditions
   const activeIds = new Set(rawNotifications.map(n => n.id));
   const dismissedSet = new Set(userState.dismissedIds);
 
-  // Filter out dismissed and currently snoozed notifications
   const visibleNotifications = rawNotifications.filter(notif => {
-    // If dismissed, skip
     if (dismissedSet.has(notif.id)) return false;
 
-    // If snoozed and snooze has not expired yet, skip
     const snoozeUntil = updatedSnoozedMap[notif.id];
     if (snoozeUntil) {
       if (Clock.parse(snoozeUntil) > refTime) {
         return false;
       } else {
-        // Snooze expired, remove from snooze map
         delete updatedSnoozedMap[notif.id];
       }
     }
@@ -532,7 +588,6 @@ export function generateNotifications(params: {
     return true;
   });
 
-  // Sort by severity (critical > warning > info), then by age (highest ageDays or newest)
   const severityRank: Record<NotificationSeverity, number> = {
     critical: 0,
     warning: 1,
@@ -545,7 +600,6 @@ export function generateNotifications(params: {
     return b.ageDays - a.ageDays;
   });
 
-  // Clean stale readIds and previousSeverities
   const finalReadIds = Array.from(updatedReadIds).filter(id => activeIds.has(id));
 
   return {

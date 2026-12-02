@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ProductionOrder, Staff } from '../types';
 import { Language, tText } from '../locales';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export default function ConsumptionPage({
   orders,
@@ -22,8 +22,9 @@ export default function ConsumptionPage({
   const [itemName, setItemName] = useState('');
   const [actualQty, setActualQty] = useState('');
   const [actualRate, setActualRate] = useState('');
-  const canRecord = can(currentUser, 'recordConsumption');
-  const tooltip = getPermissionDeniedTooltip('recordConsumption', currentUser?.role);
+  const consumptionGate = useActionGate(currentUser, 'recordConsumption', language);
+  const canRecord = consumptionGate.allowed;
+  const tooltip = consumptionGate.reason;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

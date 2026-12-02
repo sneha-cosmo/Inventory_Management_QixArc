@@ -26,7 +26,9 @@ describe('Comprehensive 12-Area Scenario Verification', () => {
     expect(validateHsnCode('520811', 6).valid).toBe(true);
     expect(validateHsnCode('520', 4).valid).toBe(false); // only 3 digits
 
-    expect(validateGstin('27AAAAA0000A1Z5').valid).toBe(true);
+    expect(validateGstin('27AAPFU0939F1ZV').valid).toBe(true);
+    expect(validateGstin('27AAAAA0000A1Z2').valid).toBe(true);
+    expect(validateGstin('27AAAAA0000A1Z5').valid).toBe(false); // Invalid mod-36 check digit
     expect(validateGstin('99INVALIDGSTIN').valid).toBe(false);
   });
 

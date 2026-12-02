@@ -27,7 +27,9 @@ import {
   DialogHeader, 
   DialogTitle 
 } from '@/components/ui/dialog';
-import { InventoryItem, Customer, SalesOrder, Invoice } from '../types';
+import { InventoryItem, Customer, SalesOrder, Invoice, Staff } from '../types';
+import { guardAction } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export interface TableOrder {
   id: string; // e.g., 'T-1'
@@ -52,6 +54,7 @@ interface SplitMergePanelProps {
   setSalesOrders: React.Dispatch<React.SetStateAction<SalesOrder[]>>;
   setInvoices: React.Dispatch<React.SetStateAction<Invoice[]>>;
   addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
+  currentUser?: Staff;
   language?: string;
 }
 
@@ -129,8 +132,11 @@ export default function SplitMergePanel({
   setSalesOrders,
   setInvoices,
   addAuditLog,
-  language: _language = 'en'
+  currentUser,
+  language = 'en'
 }: SplitMergePanelProps) {
+  const tableOrderGate = useActionGate(currentUser, 'manageTableOrder', language);
+  const cashOutGate = useActionGate(currentUser, 'cashOutTableBill', language);
   // Local persistence of active seating layout database
   const [tables, setTables] = useState<TableOrder[]>(() => {
     const saved = localStorage.getItem('inventory_billing_tables');
@@ -186,6 +192,7 @@ export default function SplitMergePanel({
 
   // Handle setting a table context to occupied with a customer
   const handleOccupiedTable = (tableId: string, customerId: string) => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     const cust = customers.find(c => c.id === customerId);
     if (!cust) return;
 
@@ -208,6 +215,7 @@ export default function SplitMergePanel({
   };
 
   const handleFreeTable = (tableId: string) => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     const targetTable = tables.find(t => t.id === tableId);
     const updated = tables.map(t => {
       if (t.id === tableId) {
@@ -228,6 +236,7 @@ export default function SplitMergePanel({
   // Add Item to Table
   const handleAddItemToTable = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     if (!activeSelectedTable || activeSelectedTable.status === 'free') {
       alert('You must occupy the table with a customer first before building their bill!');
       return;
@@ -270,6 +279,7 @@ export default function SplitMergePanel({
 
   // Remove Item line
   const handleRemoveItemFromTable = (itemId: string) => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     if (!activeSelectedTable) return;
     const filtered = activeSelectedTable.items.filter(it => it.itemId !== itemId);
     const updatedTables = tables.map(t => {
@@ -285,6 +295,7 @@ export default function SplitMergePanel({
   // CORE OPERATION 1: MERGE TABLES / MERGE BILLS
   // ===============================================
   const executeMergeTables = () => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     if (!mergeSourceId || !mergeTargetId) {
       alert('Please choose distinct source and destination tables to combine.');
       return;
@@ -365,6 +376,7 @@ export default function SplitMergePanel({
   
   // Execute Equal Splits: directly converts and saves multiple sub-tickets to main billing system!
   const executeEqualWaysSplitBilling = () => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     const sourceTable = tables.find(t => t.id === splitSourceId);
     if (!sourceTable || sourceTable.items.length === 0) return;
 
@@ -455,6 +467,7 @@ export default function SplitMergePanel({
 
   // Custom Item Split (Separate selective items into a new sub-bill)
   const executeItemizedSplit = () => {
+    if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     const sourceTable = tables.find(t => t.id === splitSourceId);
     if (!sourceTable) return;
 
@@ -535,6 +548,7 @@ export default function SplitMergePanel({
   // CORE OPERATION 3: CASH OUT / COMMIT TO CENTRAL INVOICING
   // ===============================================
   const handleCashOutToInvoicing = () => {
+    if (!guardAction({ user: currentUser, action: 'cashOutTableBill', addAuditLog, language })) return;
     if (!activeSelectedTable || activeSelectedTable.items.length === 0) {
       alert('Selected dining station has no items to check out!');
       return;
@@ -584,7 +598,7 @@ export default function SplitMergePanel({
       totalAmount: finalInvoiceTotal
     };
 
-    // Create corresponding Invoice structure
+    // Create corresponding Invoice structure (IRN is generated explicitly via the E-Invoice simulation flow)
     const inv: Invoice = {
       id: invId,
       orderId: soId,
@@ -592,14 +606,13 @@ export default function SplitMergePanel({
       date: so.date,
       dueDate: Clock.offsetDaysString(14, so.date),
       totalAmount: finalInvoiceTotal,
-      paidAmount: finalInvoiceTotal, // Mark as fully settled paid!
-      status: 'paid', // Directly mark as settled fully paid POS ticket!
+      paidAmount: finalInvoiceTotal,
+      status: 'paid',
       taxableAmount,
       cgst,
       sgst,
       igst,
-      irnGenerated: true,
-      irn: `887b40bc6aef01fdcf375${String(Clock.getCurrentDate().getTime()).substring(4)}`
+      irnGenerated: false
     };
 
     // Update central states
@@ -656,9 +669,11 @@ export default function SplitMergePanel({
               }
               setShowMergeModal(true);
             }} 
+            disabled={!tableOrderGate.allowed}
+            title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
             variant="outline" 
             size="xs"
-            className="text-[10px] h-8.5 font-bold border-indigo-200 hover:bg-slate-100 text-indigo-700 rounded-xl cursor-pointer"
+            className="text-[10px] h-8.5 font-bold border-indigo-200 hover:bg-slate-100 text-indigo-700 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Combine className="w-3.5 h-3.5 mr-1 text-indigo-600" /> Merge Tables
           </Button>
@@ -668,9 +683,11 @@ export default function SplitMergePanel({
               setSplitSourceId(selectedTableId);
               setShowSplitModal(true);
             }} 
+            disabled={!tableOrderGate.allowed}
+            title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
             variant="outline" 
             size="xs"
-            className="text-[10px] h-8.5 font-bold border-indigo-200 hover:bg-slate-100 text-indigo-700 rounded-xl cursor-pointer"
+            className="text-[10px] h-8.5 font-bold border-indigo-200 hover:bg-slate-100 text-indigo-700 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Split className="w-3.5 h-3.5 mr-1 text-indigo-600" /> Split Guest Bill
           </Button>
@@ -768,8 +785,10 @@ export default function SplitMergePanel({
 
                   <Button 
                     onClick={() => handleOccupiedTable(selectedTableId, checkoutCustomerId || customers[0]?.id)}
+                    disabled={!tableOrderGate.allowed}
+                    title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
                     size="xs" 
-                    className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl cursor-pointer"
+                    className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Set Active Guest
                   </Button>
@@ -807,9 +826,11 @@ export default function SplitMergePanel({
                 {activeSelectedTable.status === 'occupied' && (
                   <Button 
                     onClick={() => handleFreeTable(selectedTableId)}
+                    disabled={!tableOrderGate.allowed}
+                    title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
                     variant="outline" 
                     size="xs"
-                    className="text-[10px] font-bold h-7.5 text-rose-650 border-rose-100 hover:bg-rose-50 rounded-lg cursor-pointer"
+                    className="text-[10px] font-bold h-7.5 text-rose-650 border-rose-100 hover:bg-rose-50 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Clear Bill
                   </Button>
@@ -849,10 +870,11 @@ export default function SplitMergePanel({
                             <TableCell className="text-center py-2.5 pr-6">
                               <Button 
                                 onClick={() => handleRemoveItemFromTable(it.itemId)}
+                                disabled={!tableOrderGate.allowed}
                                 variant="ghost" 
                                 size="xs"
-                                className="h-7 w-7 p-0 text-red-500 rounded-lg hover:bg-red-50 cursor-pointer"
-                                title="Strike item"
+                                className="h-7 w-7 p-0 text-red-500 rounded-lg hover:bg-red-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                title={!tableOrderGate.allowed ? tableOrderGate.reason : 'Strike item'}
                               >
                                 <Trash2 size={12} />
                               </Button>
@@ -891,9 +913,11 @@ export default function SplitMergePanel({
                     <div className="flex flex-col justify-end gap-2.5">
                       <Button 
                         onClick={handleCashOutToInvoicing}
-                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-9.5 text-xs rounded-xl cursor-pointer"
+                        disabled={!cashOutGate.allowed}
+                        title={!cashOutGate.allowed ? cashOutGate.reason : undefined}
+                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-9.5 text-xs rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Cash Out & Generate Paid Live Invoice
+                        <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" /> Cash Out & Generate Paid Invoice
                       </Button>
                       <p className="text-[9px] text-center text-slate-450 font-medium">
                         Marks ticket as settled Paid and records matching Sales/Invoice entry in master ledgers.
@@ -958,7 +982,9 @@ export default function SplitMergePanel({
                       <Button 
                         type="submit" 
                         size="xs" 
-                        className="w-full h-8.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg cursor-pointer"
+                        disabled={!tableOrderGate.allowed}
+                        title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
+                        className="w-full h-8.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Plus size={12} className="mr-0.5" /> Append To Bill
                       </Button>
@@ -1037,7 +1063,9 @@ export default function SplitMergePanel({
             </Button>
             <Button 
               onClick={executeMergeTables}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-4.5 h-9 text-xs font-bold rounded-xl cursor-pointer"
+              disabled={!tableOrderGate.allowed}
+              title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-4.5 h-9 text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Confirm Merge Operations
             </Button>
@@ -1112,7 +1140,9 @@ export default function SplitMergePanel({
                     <div className="flex items-end">
                       <Button
                         onClick={executeEqualWaysSplitBilling}
-                        className="h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4.5 rounded-lg cursor-pointer"
+                        disabled={!tableOrderGate.allowed}
+                        title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
+                        className="h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4.5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Split equally
                       </Button>
@@ -1175,7 +1205,9 @@ export default function SplitMergePanel({
                   <div className="flex items-center justify-end">
                     <Button
                       onClick={executeItemizedSplit}
-                      className="bg-slate-800 hover:bg-slate-900 text-white font-bold h-8.5 rounded-lg text-xs cursor-pointer"
+                      disabled={!tableOrderGate.allowed}
+                      title={!tableOrderGate.allowed ? tableOrderGate.reason : undefined}
+                      className="bg-slate-800 hover:bg-slate-900 text-white font-bold h-8.5 rounded-lg text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Extract Split Items
                     </Button>

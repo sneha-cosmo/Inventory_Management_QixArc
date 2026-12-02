@@ -1,5 +1,5 @@
-import React from 'react';
-import { Printer, FileText, AlertTriangle } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Printer, FileText, AlertTriangle, ExternalLink } from 'lucide-react';
 import { 
   Dialog, 
   DialogContent, 
@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DeliveryChallan, EwayBill } from '../types';
 import { Clock } from '../rules/clock';
+import { openPrintablePage, printElement } from '../utils/printElement';
 
 interface DeliveryChallanModalProps {
   open: boolean;
@@ -26,6 +27,7 @@ export default function DeliveryChallanModal({
   challan,
   ewayBill
 }: DeliveryChallanModalProps) {
+  const printRef = useRef<HTMLDivElement>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -44,21 +46,22 @@ export default function DeliveryChallanModal({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Distinct Persons Warning if Different GSTINs */}
-        {!challan.isSameGstin && (
-          <div className="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-900 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold">Distinct Persons Compliance Flag:</p>
-              <p className="text-[11px] text-amber-800">
-                {challan.distinctPersonsNotice || 'Different GSTIN branches constitute Distinct Persons under Section 25(4) of CGST Act. Tax Invoice required. Accountant to confirm.'}
-              </p>
+        {/* Printable Challan Canvas */}
+        <div ref={printRef} className="space-y-3">
+          {/* Distinct Persons Warning if Different GSTINs */}
+          {!challan.isSameGstin && (
+            <div className="bg-amber-50 border border-amber-300 p-3 rounded-xl text-xs text-amber-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Distinct Persons Compliance Flag:</p>
+                <p className="text-[11px] text-amber-800">
+                  {challan.distinctPersonsNotice || 'Different GSTIN branches constitute Distinct Persons under Section 25(4) of CGST Act. Tax Invoice required. Accountant to confirm.'}
+                </p>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Challan Printout Canvas */}
-        <div className="border-2 border-slate-700 p-6 rounded-lg text-slate-900 space-y-4 font-sans bg-white text-xs">
+          <div className="border-2 border-slate-700 p-6 rounded-lg text-slate-900 space-y-4 font-sans bg-white text-xs">
           {/* Header */}
           <div className="text-center border-b pb-3 border-slate-300">
             <h3 className="text-sm font-black uppercase tracking-wider">{challan.fromLegalName}</h3>
@@ -126,7 +129,7 @@ export default function DeliveryChallanModal({
               </div>
               <div className="text-right">
                 <span className="text-slate-500 block">Valid Until:</span>
-                <span className="font-mono font-bold text-slate-800">{Clock.parseDate(ewayBill.validUpto).toLocaleDateString()}</span>
+                <span className="font-mono font-bold text-slate-800">{Clock.formatDisplayDateTime(ewayBill.validUpto)}</span>
               </div>
             </div>
           )}
@@ -135,7 +138,7 @@ export default function DeliveryChallanModal({
           <div className="border-t pt-3 flex justify-between items-end text-[10px] text-slate-500">
             <div>
               <p>Certified that the particulars given above are true and correct.</p>
-              <p className="italic">Goods transported purely for internal branch rebalancing / own use.</p>
+              <p className="italic">Draft challan for demonstration — not certified for statutory filing without accountant verification.</p>
             </div>
             <div className="text-right">
               <p className="font-bold text-slate-800">For {challan.fromLegalName}</p>
@@ -144,12 +147,25 @@ export default function DeliveryChallanModal({
             </div>
           </div>
         </div>
+        </div>
 
-        <DialogFooter>
+        <DialogFooter data-no-print className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button size="sm" className="bg-indigo-600 text-white font-bold" onClick={() => window.print()}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => openPrintablePage(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
+          >
+            <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+            Open printable page
+          </Button>
+          <Button
+            size="sm"
+            className="bg-indigo-600 text-white font-bold"
+            onClick={() => void printElement(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
+          >
             <Printer className="w-4 h-4 mr-1.5" />
             Print Challan
           </Button>

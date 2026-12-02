@@ -45,6 +45,9 @@ export type PermissionKey =
   | 'manageStaffRoles'
   | 'manageAuditLogs'
   | 'manageTallyGst'
+  | 'syncTally'
+  | 'fileGst'
+  | 'resetData'
   | 'generateEwayBill'
   | 'cancelEwayBill'
   | 'configureSettings';
@@ -85,6 +88,9 @@ export const ROLE_PERMISSIONS: Record<string, PermissionKey[]> = {
     'manageStaffRoles',
     'manageAuditLogs',
     'manageTallyGst',
+    'syncTally',
+    'fileGst',
+    'resetData',
     'generateEwayBill',
     'cancelEwayBill',
     'configureSettings'
@@ -117,6 +123,8 @@ export const ROLE_PERMISSIONS: Record<string, PermissionKey[]> = {
     'viewFinancials',
     'viewReports',
     'manageTallyGst',
+    'syncTally',
+    'fileGst',
     'generateEwayBill'
   ],
   production_supervisor: [
@@ -155,7 +163,7 @@ export const SWITCH_TO_PERMISSIONS_MAP: Record<string, PermissionKey[]> = {
   manageWarehouses: ['manageWarehouses', 'transferStock', 'syncBranches'],
   viewFinancials: ['viewFinancials'],
   manageStaff: ['manageStaff', 'manageStaffRoles'],
-  generateReports: ['viewReports', 'manageTallyGst'],
+  generateReports: ['viewReports'],
   deleteAuditLogs: ['manageAuditLogs'],
   // Legacy / UI aliases
   recordPayments: ['recordPayment'],
@@ -188,7 +196,7 @@ export function can(
   if (role === 'admin') return true;
 
   // HARD BOUNDARIES that can NEVER be granted by switches to certain roles:
-  // 1. Staff Viewer never gets createPO, editInventory, or manageWarehouses (and orders/adjustments/batches)
+  // 1. Staff Viewer is strictly read-only and never gets write/mutate/admin permissions
   if (role === 'viewer') {
     if (
       permission === 'createPO' ||
@@ -197,15 +205,26 @@ export function can(
       permission === 'shipOrder' ||
       permission === 'editInventory' ||
       permission === 'manageWarehouses' ||
+      permission === 'manageSuppliers' ||
+      permission === 'manageCustomers' ||
+      permission === 'recordPayment' ||
+      permission === 'generateInvoices' ||
       permission === 'makeAdjustments' ||
       permission === 'manageBatches' ||
       permission === 'recallBatch' ||
       permission === 'executeRecall' ||
       permission === 'transferStock' ||
       permission === 'syncBranches' ||
+      permission === 'manageProduction' ||
+      permission === 'recordConsumption' ||
       permission === 'manageStaff' ||
       permission === 'manageStaffRoles' ||
       permission === 'manageAuditLogs' ||
+      permission === 'manageTallyGst' ||
+      permission === 'syncTally' ||
+      permission === 'fileGst' ||
+      permission === 'resetData' ||
+      permission === 'generateEwayBill' ||
       permission === 'cancelEwayBill' ||
       permission === 'configureSettings'
     ) {
@@ -239,12 +258,13 @@ export function can(
     }
   }
 
-  // 5. Non-Admin never gets manageAuditLogs, manageStaff, manageStaffRoles, or cancelEwayBill
+  // 5. Non-Admin never gets manageAuditLogs, manageStaff, manageStaffRoles, cancelEwayBill, or resetData
   if (
     permission === 'manageAuditLogs' ||
     permission === 'manageStaff' ||
     permission === 'manageStaffRoles' ||
-    permission === 'cancelEwayBill'
+    permission === 'cancelEwayBill' ||
+    permission === 'resetData'
   ) {
     return false;
   }
@@ -445,21 +465,170 @@ export function getPermissionDeniedTooltip(permission: PermissionKey, language: 
     case 'syncBranches':
       return 'Only Admin and Inventory Manager can trigger branch data synchronization.';
     case 'manageProduction':
-      return 'Only Admin, Inventory Manager, and Production Supervisor can plan production.';
+      return 'Only Admin, Inventory Manager, and Production Supervisor can manage production planning and history.';
     case 'recordConsumption':
       return 'Only Admin, Inventory Manager, and Production Supervisor can record material consumption.';
     case 'manageStaff':
     case 'manageStaffRoles':
-      return 'Only Super Admin can manage employee credentials and roles.';
+      return 'Only Super Admin can manage employee credentials, roles, and permission matrices.';
     case 'manageAuditLogs':
       return 'Only Super Admin can delete or reset system audit logs.';
+    case 'resetData':
+      return 'Only Super Admin can clear or factory-reset operational logs.';
+    case 'syncTally':
+      return 'Only Admin and Billing Clerk can synchronize Tally vouchers or configure Tally settings.';
+    case 'fileGst':
+      return 'Only Admin and Billing Clerk can run GST filing simulations.';
     case 'manageTallyGst':
       return 'Only Admin and Billing Clerk can perform Tally sync or file GST returns.';
     case 'generateEwayBill':
       return 'Only Admin, Inventory Manager, and Billing Clerk can manage e-way bills.';
     case 'cancelEwayBill':
       return 'Only Super Admin can cancel an e-way bill.';
+    case 'configureSettings':
+      return 'Only Admin and Inventory Manager can modify shared notification settings.';
     default:
       return 'Access restricted: Your current active profile lacks the required permission.';
   }
 }
+
+export interface ActionDefinition {
+  permissions: PermissionKey[];
+  label: string;
+}
+
+/**
+ * Single source of truth mapping every mutating application action to its required
+ * permission key(s) and human-readable audit label. Both UI controls (via useActionGate)
+ * and state/panel handlers (via guardAction) read from this registry.
+ */
+export const ACTION_PERMISSION_MAP = {
+  generateEwayBill: { permissions: ['generateEwayBill'], label: 'Generate E-Way Bill' },
+  updateEwayBillVehicle: { permissions: ['generateEwayBill'], label: 'Update E-Way Bill Vehicle' },
+  cancelEwayBill: { permissions: ['cancelEwayBill'], label: 'Cancel E-Way Bill' },
+  createProductionPlan: { permissions: ['manageProduction'], label: 'Create Production Plan' },
+  logProductionRun: { permissions: ['manageProduction'], label: 'Log Production Run' },
+  deleteProductionRecord: { permissions: ['manageProduction'], label: 'Delete Production Record' },
+  logReorderFeedback: { permissions: ['manageProduction'], label: 'Log Reorder Feedback' },
+  deleteReorderRecord: { permissions: ['manageProduction'], label: 'Delete Reorder Record' },
+  toggleAdaptiveMultipliers: { permissions: ['manageProduction'], label: 'Toggle Adaptive Multipliers' },
+  resetProductionLogs: { permissions: ['resetData'], label: 'Factory Reset Production & Reorder Logs' },
+  recordConsumption: { permissions: ['recordConsumption'], label: 'Record Consumption Actuals' },
+  updateStock: { permissions: ['editInventory'], label: 'Update Stock' },
+  createItem: { permissions: ['editInventory'], label: 'Create Item' },
+  bulkImportItems: { permissions: ['editInventory'], label: 'Bulk Import Items' },
+  deleteItem: { permissions: ['editInventory'], label: 'Delete Item' },
+  createWarehouse: { permissions: ['manageWarehouses'], label: 'Create Warehouse' },
+  updateWarehouse: { permissions: ['manageWarehouses'], label: 'Update Warehouse Details' },
+  recordStockAdjustment: { permissions: ['makeAdjustments'], label: 'Record Stock Adjustment' },
+  updateDamageDisposition: { permissions: ['makeAdjustments'], label: 'Update Damage Disposition' },
+  createBatch: { permissions: ['manageBatches'], label: 'Add Batch' },
+  bulkImportBatches: { permissions: ['manageBatches'], label: 'Bulk Import Batches' },
+  initiateBatchRecall: { permissions: ['executeRecall'], label: 'Initiate Batch Recall' },
+  createPurchaseOrder: { permissions: ['createPO'], label: 'Generate Purchase Order' },
+  createSupplier: { permissions: ['manageSuppliers'], label: 'Create Supplier' },
+  receivePurchaseOrder: { permissions: ['receivePO'], label: 'Receive Goods on PO' },
+  createSalesOrder: { permissions: ['createSO'], label: 'Create Sales Order' },
+  scanToSell: { permissions: ['createSO'], label: 'Scan to Sell' },
+  shipSalesOrder: { permissions: ['shipOrder'], label: 'Ship / Dispatch Sales Order' },
+  generateIrn: { permissions: ['generateInvoices'], label: 'Generate E-Invoice & IRN' },
+  recordPayment: { permissions: ['recordPayment'], label: 'Record Payment' },
+  createCustomer: { permissions: ['manageCustomers'], label: 'Create Customer' },
+  manageTableOrder: { permissions: ['createSO'], label: 'Manage Table Billing Order' },
+  cashOutTableBill: { permissions: ['createSO', 'recordPayment'], label: 'Cash Out Table Bill & Record Payment' },
+  addStaff: { permissions: ['manageStaff'], label: 'Onboard Staff Member' },
+  updateStaff: { permissions: ['manageStaff'], label: 'Update Staff Role & Permissions' },
+  removeStaff: { permissions: ['manageStaff'], label: 'Decommission Staff Profile' },
+  createStockTransfer: { permissions: ['transferStock'], label: 'Create Stock Transfer' },
+  updateTransferStatus: { permissions: ['transferStock'], label: 'Update Transfer Status' },
+  syncBranch: { permissions: ['syncBranches'], label: 'Synchronize Branch Data' },
+  syncAllBranches: { permissions: ['syncBranches'], label: 'Synchronize All Branches' },
+  syncTally: { permissions: ['syncTally'], label: 'Synchronize Tally Vouchers' },
+  configureTally: { permissions: ['syncTally'], label: 'Configure Tally Ledger Mappings & Gateway' },
+  clearTallyLogs: { permissions: ['resetData'], label: 'Clear Tally Sync Logs' },
+  simulateGstFiling: { permissions: ['fileGst'], label: 'Simulate GST Filing' },
+  saveNotificationSettings: { permissions: ['configureSettings'], label: 'Update Shared Notification Settings' }
+} as const satisfies Record<string, ActionDefinition>;
+
+export type ActionName = keyof typeof ACTION_PERMISSION_MAP;
+
+export interface ActionGateResult {
+  allowed: boolean;
+  reason: string;
+  action: ActionName;
+  label: string;
+  permissions: readonly PermissionKey[];
+  missingPermissions: PermissionKey[];
+}
+
+/**
+ * Pure unified gate evaluator used by both UI controls (via useActionGate)
+ * and action handlers (via guardAction).
+ */
+export function evaluateActionGate(
+  user: UserLike | null | undefined,
+  action: ActionName,
+  language: string = 'en'
+): ActionGateResult {
+  const def = ACTION_PERMISSION_MAP[action];
+  const missingPermissions = def.permissions.filter(perm => !can(user, perm));
+  const allowed = missingPermissions.length === 0;
+  const reason = allowed
+    ? ''
+    : getPermissionDeniedTooltip(missingPermissions[0], language);
+
+  return {
+    allowed,
+    reason,
+    action,
+    label: def.label,
+    permissions: def.permissions,
+    missingPermissions
+  };
+}
+
+export type AuditLogWriter = (
+  action: string,
+  entityType: string,
+  entityId: string,
+  details: string
+) => void;
+
+/**
+ * Handler-side enforcement using the exact same evaluateActionGate() logic as UI controls.
+ * When denied, emits a "Permission denied" audit event recording user, role, action, and
+ * required permission(s), and returns false so the caller aborts without state mutation.
+ */
+export function guardAction(params: {
+  user: UserLike | null | undefined;
+  action: ActionName;
+  addAuditLog?: AuditLogWriter;
+  language?: string;
+}): boolean {
+  const { user, action, addAuditLog, language = 'en' } = params;
+  const gate = evaluateActionGate(user, action, language);
+  if (!gate.allowed) {
+    const userName = user?.name || 'Unknown User';
+    const userRole = user?.role || 'unknown';
+    const missing = gate.missingPermissions.join(', ');
+    addAuditLog?.(
+      'Permission denied',
+      'Security',
+      gate.label,
+      `Permission denied: User '${userName}' with role '${userRole}' attempted unauthorized action '${gate.label}' (${action}) requiring '${missing}'.`
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Explicit allowlist of store handlers that are intentionally ungated, with one-line reasons.
+ * Enforced by tests/actionGate.test.ts so no mutating store handler can silently bypass RBAC.
+ */
+export const UNGATED_STORE_HANDLERS: Record<string, string> = {
+  handleTabChange: 'UI tab navigation only; mutates no business data.',
+  handleUpdateUserState: 'Updates per-user notification read/dismiss state for the active user only.',
+  handleNotificationActionNavigate: 'UI navigation helper jumping from a notification card to its target screen and search filter.'
+};
+

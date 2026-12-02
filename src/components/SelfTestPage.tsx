@@ -41,7 +41,7 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
   const isAdmin = currentUser.role === 'admin';
   const todayDate = Clock.getCurrentDate();
   const todayDateString = Clock.getCurrentDateString();
-  const formattedToday = todayDate.toLocaleDateString('en-IN', {
+  const formattedToday = Clock.formatDisplayDate(todayDate, {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
@@ -182,7 +182,7 @@ export default function SelfTestPage({ currentUser, onNavigateHome }: SelfTestPa
     try {
       const realToday = Clock.getCurrentDate();
       const target7DaysDate = Clock.offsetDays(7, realToday);
-      const target7DaysStr = target7DaysDate.toISOString().split('T')[0];
+      const target7DaysStr = Clock.formatDate(target7DaysDate);
       const expiryResult = classifyExpiry(target7DaysStr, realToday);
       const passed = expiryResult.status === 'Critical' && expiryResult.diffDays === 7;
       results.push({

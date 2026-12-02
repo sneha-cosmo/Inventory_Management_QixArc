@@ -144,7 +144,7 @@ describe('Statutory GST Rate Schedule (effective 22 September 2025)', () => {
       contact: '9999999999',
       address: 'Mumbai',
       state: 'Maharashtra',
-      gstin: '27AAAAA1111A1Z5'
+      gstin: '27AAAAA1111A1ZW'
     };
     const item: InventoryItem = {
       id: 'item-lux',
@@ -286,7 +286,7 @@ describe('Statutory GST Rate Schedule (effective 22 September 2025)', () => {
       contact: '9876543210',
       address: 'Pune',
       state: 'Maharashtra',
-      gstin: '27BBBBB2222B1Z2'
+      gstin: '27BBBBB2222B1ZH'
     };
     const inventory: InventoryItem[] = [
       {

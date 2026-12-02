@@ -43,7 +43,7 @@ describe('E-Way Bill Comprehensive Specification Verification (tests/ewayBill.te
     id: 'wh-2',
     name: 'Chennai Regional Depot',
     location: 'Guindy, Chennai',
-    gstin: '33AABCB1234F1Z4',
+    gstin: '33AABCB1234F1ZF',
     legalName: 'InvPredict Logistics India Pvt Ltd',
     stateCode: '33',
     state: 'Tamil Nadu',
@@ -230,7 +230,7 @@ describe('E-Way Bill Comprehensive Specification Verification (tests/ewayBill.te
       const res = checkEwbReadiness({
         fromWarehouse: whMaharashtra,
         toParty: {
-          gstin: '33AABCB1234F1Z4',
+          gstin: '33AABCB1234F1ZF',
           legalName: 'Recipient Enterprises',
           pin: '600032',
           stateCode: '33'
@@ -254,7 +254,7 @@ describe('E-Way Bill Comprehensive Specification Verification (tests/ewayBill.te
           gstin: 'INVALIDGSTIN999' // Invalid GSTIN
         },
         toParty: {
-          gstin: '33AABCB1234F1Z4',
+          gstin: '33AABCB1234F1ZF',
           legalName: 'Recipient Enterprises',
           pin: '99', // Missing/Invalid 6-digit PIN
           stateCode: '33'
@@ -286,7 +286,7 @@ describe('E-Way Bill Comprehensive Specification Verification (tests/ewayBill.te
       const res = checkEwbReadiness({
         fromWarehouse: whMaharashtra,
         toParty: {
-          gstin: '33AABCB1234F1Z4',
+          gstin: '33AABCB1234F1ZF',
           legalName: 'Recipient Enterprises',
           addressLines: ['Industrial Estate, Guindy'],
           pin: '600032',
@@ -417,7 +417,7 @@ describe('E-Way Bill Comprehensive Specification Verification (tests/ewayBill.te
       docDate: '2026-10-31',
       fromWarehouse: whMaharashtra,
       toParty: {
-        gstin: '33AABCB1234F1Z4',
+        gstin: '33AABCB1234F1ZF',
         legalName: 'Customer Textiles Ltd',
         tradeName: 'Customer Textiles',
         addressLines: ['Chennai Industrial Area'],

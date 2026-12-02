@@ -18,6 +18,11 @@ import {
   BranchSyncStatus
 } from './types';
 import { Clock } from './rules/clock';
+import {
+  computeFinancialYear,
+  computeSimulatedAckNumber,
+  computeSimulatedIrn
+} from './rules/einvoice';
 
 export const INITIAL_INVENTORY: InventoryItem[] = [
   {
@@ -48,7 +53,7 @@ export const INITIAL_INVENTORY: InventoryItem[] = [
     leadTime: 3,
     safetyStock: 40,
     unit: 'cones',
-    uqc: 'CON',
+    uqc: 'NOS',
     hsnCode: '5401',
     gstRate: 5
   },
@@ -123,8 +128,9 @@ export const INITIAL_WAREHOUSES: Warehouse[] = [
     id: 'wh-1', 
     name: 'Main Warehouse', 
     location: 'Mumbai',
+    city: 'Mumbai',
     legalName: 'InvPredict Manufacturing Central Hub',
-    gstin: '27AAAAA0000A1Z5',
+    gstin: '27AAAAA0000A1Z2', // Demo GSTIN (valid mod-36 check digit)
     addressLines: ['Plot 12, Industrial Area, Andheri East'],
     stateCode: '27',
     state: 'Maharashtra',
@@ -134,8 +140,9 @@ export const INITIAL_WAREHOUSES: Warehouse[] = [
     id: 'wh-2', 
     name: 'Secondary Depot', 
     location: 'Pune',
+    city: 'Pune',
     legalName: 'InvPredict Regional Logistics Depot',
-    gstin: '27AAAAA0000A1Z5',
+    gstin: '27AAAAA0000A1Z2', // Demo GSTIN (valid mod-36 check digit)
     addressLines: ['Sector 4, MIDC, Viman Nagar'],
     stateCode: '27',
     state: 'Maharashtra',
@@ -158,10 +165,11 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     contact: '+91 98765 43210', 
     address: 'Bandra, Mumbai, MH', 
     addressLines: ['402 Business Point, Turner Road, Bandra West'],
+    city: 'Mumbai',
     state: 'Maharashtra', 
     stateCode: '27',
     pin: '400050',
-    gstin: '27AAAAA1111A1Z1' 
+    gstin: '27AAAAA1111A1ZW' // Demo GSTIN (valid mod-36 check digit)
   },
   { 
     id: 'cust-2', 
@@ -171,10 +179,11 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     contact: '+91 91234 56789', 
     address: 'Viman Nagar, Pune, MH', 
     addressLines: ['Suite 10, Commerce Towers, Viman Nagar'],
+    city: 'Pune',
     state: 'Maharashtra', 
     stateCode: '27',
     pin: '411014',
-    gstin: '27BBBBB2222B2Z2' 
+    gstin: '27BBBBB2222B2ZG' // Demo GSTIN (valid mod-36 check digit)
   },
   { 
     id: 'cust-3', 
@@ -184,10 +193,11 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     contact: '+91 93333 44444', 
     address: 'Indiranagar, Bengaluru, KA', 
     addressLines: ['12 100ft Road, HAL 2nd Stage, Indiranagar'],
+    city: 'Bengaluru',
     state: 'Karnataka', 
     stateCode: '29',
     pin: '560038',
-    gstin: '29CCCCC3333C3Z3' 
+    gstin: '29CCCCC3333C3ZW' // Demo GSTIN (valid mod-36 check digit)
   }
 ];
 
@@ -199,7 +209,8 @@ export const INITIAL_SUPPLIERS: Supplier[] = [
     contact: '+91 94444 55555', 
     email: 'sales@cottonfields.in', 
     category: 'Fabrics',
-    gstin: '27AAAAA9999A1Z9',
+    gstin: '27AAAAA9999A1ZK', // Demo GSTIN (valid mod-36 check digit)
+    city: 'Mumbai',
     stateCode: '27',
     state: 'Maharashtra',
     pin: '400018',
@@ -212,7 +223,8 @@ export const INITIAL_SUPPLIERS: Supplier[] = [
     contact: '+91 95555 66666', 
     email: 'orders@acethreads.com', 
     category: 'Threads',
-    gstin: '27BBBBB8888B1Z8',
+    gstin: '27BBBBB8888B1ZH', // Demo GSTIN (valid mod-36 check digit)
+    city: 'Pune',
     stateCode: '27',
     state: 'Maharashtra',
     pin: '411001',
@@ -225,7 +237,8 @@ export const INITIAL_SUPPLIERS: Supplier[] = [
     contact: '+91 96666 77777', 
     email: 'info@standardbuttons.com', 
     category: 'Accessories',
-    gstin: '29CCCCC7777C1Z7',
+    gstin: '29CCCCC7777C1ZA', // Demo GSTIN (valid mod-36 check digit)
+    city: 'Bengaluru',
     stateCode: '29',
     state: 'Karnataka',
     pin: '560002',
@@ -252,12 +265,21 @@ export function createSeedData(): {
   transfers: StockTransfer[];
   syncStatuses: BranchSyncStatus[];
 } {
+  const inv1Date = Clock.offsetDaysString(-20);
+  const inv1Irn = computeSimulatedIrn({
+    sellerGstin: INITIAL_WAREHOUSES[0].gstin || '27AAAAA0000A1Z2',
+    financialYear: computeFinancialYear(inv1Date),
+    docType: 'INV',
+    docNo: 'INV-001'
+  });
+  const inv1AckNo = computeSimulatedAckNumber(inv1Irn);
+
   const invoices: Invoice[] = [
     {
       id: 'INV-001',
       orderId: 'SO-001',
       orderType: 'sales',
-      date: Clock.offsetDaysString(-20),
+      date: inv1Date,
       dueDate: Clock.offsetDaysString(-6),
       totalAmount: 26250,
       paidAmount: 26250,
@@ -267,9 +289,9 @@ export function createSeedData(): {
       sgst: 625,
       igst: 0,
       irnGenerated: true,
-      irn: '5f89c6742a1b90c375d8ebd14e8fbf3a47bce12745a90d81eefc54bdc82ef941',
-      ackNumber: '1029384756',
-      ackDate: Clock.offsetDaysString(-20) + ' 10:45:00',
+      irn: inv1Irn,
+      ackNumber: inv1AckNo,
+      ackDate: inv1Date + ' 10:45:00',
       lines: [
         {
           itemId: '1',
@@ -305,7 +327,7 @@ export function createSeedData(): {
           itemId: '2',
           itemName: 'Thread (Polyester)',
           hsnCode: '5401',
-          uqc: 'CON',
+          uqc: 'NOS',
           quantity: 185,
           unitPrice: 100,
           taxableAmount: 18500,
@@ -448,7 +470,7 @@ export function createSeedData(): {
       genMode: 'mock',
       isSandbox: true,
       fromWarehouseId: 'wh-2',
-      fromGstin: '27AAAAA0000A1Z5',
+      fromGstin: '27AAAAA0000A1Z2',
       fromTrdName: 'InvPredict Regional Logistics Depot',
       fromAddr1: 'Sector 4, MIDC, Viman Nagar',
       fromPlace: 'Pune',
@@ -456,7 +478,7 @@ export function createSeedData(): {
       fromStateCode: '27',
       actFromStateCode: '27',
       toWarehouseId: 'wh-1',
-      toGstin: '27AAAAA0000A1Z5',
+      toGstin: '27AAAAA0000A1Z2',
       toTrdName: 'InvPredict Manufacturing Central Hub',
       toAddr1: 'Plot 12, Industrial Area, Andheri East',
       toPlace: 'Mumbai',

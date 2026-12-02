@@ -19,8 +19,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Invoice, Payment, PurchaseOrder, Customer, Supplier, SalesOrder, InventoryItem } from '../types';
+import { Invoice, Payment, PurchaseOrder, Customer, Supplier, SalesOrder, InventoryItem, Staff } from '../types';
+import { Language } from '../locales';
 import { getActiveTallyGstRates } from '../rules/gstRates';
+import { guardAction } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 interface TallySyncPanelProps {
   invoices: Invoice[];
@@ -32,6 +35,8 @@ interface TallySyncPanelProps {
   inventory?: InventoryItem[];
   onAddAuditLog: (action: string, model: string, id: string, notes: string) => void;
   checkPermission: (perm: string) => boolean;
+  currentUser?: Staff;
+  language?: Language;
 }
 
 interface LedgerMap {
@@ -64,8 +69,13 @@ export default function TallySyncPanel({
   salesOrders,
   inventory = [],
   onAddAuditLog,
-  checkPermission
+  checkPermission: _checkPermission,
+  currentUser,
+  language = 'en'
 }: TallySyncPanelProps) {
+  const syncTallyGate = useActionGate(currentUser, 'syncTally', language);
+  const configureTallyGate = useActionGate(currentUser, 'configureTally', language);
+  const clearTallyLogsGate = useActionGate(currentUser, 'clearTallyLogs', language);
   // Config state
   const [tallyConfig, setTallyConfig] = useState({
     port: '9000',
@@ -79,9 +89,9 @@ export default function TallySyncPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncLogs, setSyncLogs] = useState<string[]>([
-    `[${Clock.getCurrentDate().toLocaleTimeString()}] Tally Sync engine initialised.`,
-    `[${Clock.getCurrentDate().toLocaleTimeString()}] Listening for local Tally Gateway connection at ${tallyConfig.host}:${tallyConfig.port}...`,
-    `[${Clock.getCurrentDate().toLocaleTimeString()}] Standby. Ready to parse transactions to XML standard.`
+    `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Tally Sync engine initialised.`,
+    `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Listening for local Tally Gateway connection at ${tallyConfig.host}:${tallyConfig.port}...`,
+    `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Standby. Ready to parse transactions to XML standard.`
   ]);
 
   // Manage Tally ledger mapping state
@@ -252,6 +262,9 @@ export default function TallySyncPanel({
 
   // Handle mapping updates
   const handleUpdateLedgerMapping = (id: string, newLedgerName: string) => {
+    if (!guardAction({ user: currentUser, action: 'configureTally', addAuditLog: onAddAuditLog, language })) {
+      return;
+    }
     setLedgerMappings(prev => prev.map(m => {
       if (m.id === id) {
         return { ...m, tallyLedgerName: newLedgerName, isCustomized: true };
@@ -262,10 +275,26 @@ export default function TallySyncPanel({
     const item = ledgerMappings.find(m => m.id === id);
     if (item) {
       setSyncLogs(prev => [
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] Updated account code mapping for "${item.sourceName}" to Tally ERP Ledger "${newLedgerName}".`,
+        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Updated account code mapping for "${item.sourceName}" to Tally ERP Ledger "${newLedgerName}".`,
         ...prev
       ]);
+      onAddAuditLog('Update Tally Mapping', 'TallySync', id, `Updated Tally ledger mapping for "${item.sourceName}" to "${newLedgerName}"`);
     }
+  };
+
+  const handleUpdateTallyConfig = (patch: Partial<typeof tallyConfig>) => {
+    if (!guardAction({ user: currentUser, action: 'configureTally', addAuditLog: onAddAuditLog, language })) {
+      return;
+    }
+    setTallyConfig(prev => ({ ...prev, ...patch }));
+  };
+
+  const handleClearSyncLogs = () => {
+    if (!guardAction({ user: currentUser, action: 'clearTallyLogs', addAuditLog: onAddAuditLog, language })) {
+      return;
+    }
+    setSyncLogs([]);
+    onAddAuditLog('Clear Tally Logs', 'TallySync', 'LOGS', 'Cleared Tally sync trace log buffer');
   };
 
   // XML Generator Function
@@ -318,7 +347,7 @@ export default function TallySyncPanel({
               <AMOUNT>${v.type === 'Receipt' ? '-' + formattedAmount : formattedAmount}</AMOUNT>
             </ALLLEDGERENTRIES.LIST>
             
-            <NARRATION>Multi-branch ERP real-time Tally Integration Sync for Ref ${v.referenceNo} date ${v.date}. Created via Headquarter Gateway Port ${tallyConfig.port}</NARRATION>
+            <NARRATION>Draft Tally XML voucher export for Ref ${v.referenceNo} date ${v.date} (offline import file)</NARRATION>
           </VOUCHER>
         </TALLYMESSAGE>
       </REQUESTDATA>
@@ -328,7 +357,7 @@ export default function TallySyncPanel({
 `;
   };
 
-  // Perform a manual download of the physical Tally ERP compliant file
+  // Perform a manual download of the draft Tally XML import file
   const handleDownloadXML = (v: TallyVoucher) => {
     const xml = generateVoucherXML(v);
     const blob = new Blob([xml], { type: 'text/xml' });
@@ -342,21 +371,20 @@ export default function TallySyncPanel({
     
     onAddAuditLog('Tally XML Download', 'TallySync', v.id, `Downloaded standalone TallyXML payload for voucher ${v.id}`);
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] Generated offline import packet "TallyVoucher_${v.type}_${v.id}.xml". Saved to filesystem.`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Generated offline import packet "TallyVoucher_${v.type}_${v.id}.xml". Saved to filesystem.`,
       ...prev
     ]);
   };
 
   // Intergrade with simulated local Tally port API
   const handleLocalGatewaySync = async (v: TallyVoucher) => {
-    if (!checkPermission('makeAdjustments')) {
-      alert("🔒 Security gate: Your active staff profile does not have full finance control authorization to reconcile the Tally ERP audit log.");
+    if (!guardAction({ user: currentUser, action: 'syncTally', addAuditLog: onAddAuditLog, language })) {
       return;
     }
 
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] 📦 Serialising voucher ledger ${v.id} (${v.type}) to Tally XML standards...`,
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] 🌐 POSTing request to ${tallyConfig.host}:${tallyConfig.port}/tally-api/vouch ...`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Serialising voucher ledger ${v.id} (${v.type}) into Tally XML format...`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Recording local preview for ${tallyConfig.host}:${tallyConfig.port} (no live network call)...`,
       ...prev
     ]);
 
@@ -369,17 +397,16 @@ export default function TallySyncPanel({
       }));
 
       setSyncLogs(prev => [
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Simulated local sync recorded (no live Tally server call). Demo Voucher ID: ${tallyVchId}`,
+        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Simulated local sync recorded (no live Tally server call). Demo Voucher ID: ${tallyVchId}`,
         ...prev
       ]);
-      onAddAuditLog('Tally Live Reconcile', 'TallySync', v.id, `Simulated SOAP posting to TallyPrime at port ${tallyConfig.port}. Linked Voucher ID ${tallyVchId}`);
+      onAddAuditLog('Tally Simulated Sync', 'TallySync', v.id, `Simulated voucher sync recorded for port ${tallyConfig.port}. Demo Voucher ID ${tallyVchId}`);
     }, 800);
   };
 
-  // Bulk Synchronise All Vouchers
+  // Simulated bulk voucher status update (in-browser only)
   const handleBulkReconcileAll = () => {
-    if (!checkPermission('makeAdjustments')) {
-      alert("🔒 Security gate: Your active staff profile does not have full finance control authorization to reconcile the Tally ERP audit log.");
+    if (!guardAction({ user: currentUser, action: 'syncTally', addAuditLog: onAddAuditLog, language })) {
       return;
     }
 
@@ -387,7 +414,7 @@ export default function TallySyncPanel({
     const pendingVchs = tallyVouchersList.filter(v => v.status === 'pending');
     
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Initialising bulk SOAP dispatch for ${pendingVchs.length} transactions ...`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Marking ${pendingVchs.length} voucher(s) as locally reconciled (no live Tally HTTP dispatch)...`,
       ...prev
     ]);
 
@@ -401,11 +428,11 @@ export default function TallySyncPanel({
       setLocalVoucherStatus(updatedStatusObj);
       setIsSyncingAll(false);
       setSyncLogs(prev => [
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Bulk synchronization complete. ${pendingVchs.length} voucher journals posted, all remote LEDGER totals updated in company "${tallyConfig.companyName}".`,
+        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Simulated bulk marking complete for ${pendingVchs.length} voucher(s) under company "${tallyConfig.companyName}" (no live Tally server call). Download XML files for offline import.`,
         ...prev
       ]);
-      onAddAuditLog('Tally Bulk Sync', 'TallySync', 'ALL', `Bulk synced ${pendingVchs.length} vouchers to Tally company ${tallyConfig.companyName}`);
-      alert(`🎉 Synced ${pendingVchs.length} vouchers to TallyPrime gateway successfully! Ledger accounts balanced.`);
+      onAddAuditLog('Tally Simulated Bulk Sync', 'TallySync', 'ALL', `Simulated bulk marking of ${pendingVchs.length} vouchers for company ${tallyConfig.companyName} (no live Tally server call)`);
+      alert(`Simulated bulk sync recorded for ${pendingVchs.length} voucher(s) in local session (demo mode — no live Tally server call). Use XML download for offline import.`);
     }, 1500);
   };
 
@@ -487,10 +514,11 @@ export default function TallySyncPanel({
           {activeSubTab === 'vouchers' && (
             <Button 
               onClick={handleBulkReconcileAll}
-              disabled={isSyncingAll || stats.pending === 0}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold h-9 px-3.5 shadow-sm"
+              disabled={isSyncingAll || stats.pending === 0 || !syncTallyGate.allowed}
+              title={!syncTallyGate.allowed ? syncTallyGate.reason : undefined}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold h-9 px-3.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <RefreshCcw className={`w-3.5 h-3.5 mr-1.5 ${isSyncingAll ? 'animate-spin' : ''}`} /> Bulk Sync to Tally
+              <RefreshCcw className={`w-3.5 h-3.5 mr-1.5 ${isSyncingAll ? 'animate-spin' : ''}`} /> Simulate Bulk Sync
             </Button>
           )}
         </div>
@@ -508,17 +536,17 @@ export default function TallySyncPanel({
 
         <Card className="shadow-xs border-gray-200 bg-white">
           <CardContent className="pt-5 space-y-1">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Successfully Synced</p>
-            <h3 className="text-3xl font-black text-emerald-600">{stats.synced} <span className="text-xs font-normal text-slate-500">Posted</span></h3>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Marked Exported (Sim)</p>
+            <h3 className="text-3xl font-black text-emerald-600">{stats.synced} <span className="text-xs font-normal text-slate-500">Logged</span></h3>
             <p className="text-[10px] text-emerald-600 font-semibold uppercase">Marked exported locally</p>
           </CardContent>
         </Card>
 
         <Card className="shadow-xs border-gray-200 bg-white">
           <CardContent className="pt-5 space-y-1">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Pending Sync Request</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Pending Export</p>
             <h3 className="text-3xl font-black text-amber-500">{stats.pending} <span className="text-xs font-normal text-slate-500">Pending</span></h3>
-            <p className="text-[10px] text-indigo-600 font-bold">Unposted financial items</p>
+            <p className="text-[10px] text-indigo-600 font-bold">Unexported draft items</p>
           </CardContent>
         </Card>
 
@@ -545,7 +573,7 @@ export default function TallySyncPanel({
               <CardHeader className="pb-3 flex flex-row justify-between items-center">
                 <div>
                   <CardTitle className="text-sm font-bold text-slate-800">Tally XML Voucher Exchange Monitor</CardTitle>
-                  <CardDescription className="text-xs text-slate-500">Live feed of double-entry journals generated from active sales, purchase, and payment events.</CardDescription>
+                  <CardDescription className="text-xs text-slate-500">Draft double-entry journals generated from active sales, purchase, and payment records for offline XML export.</CardDescription>
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -629,10 +657,12 @@ export default function TallySyncPanel({
                               {v.status === 'pending' ? (
                                 <Button
                                   size="xs"
+                                  disabled={!syncTallyGate.allowed}
+                                  title={!syncTallyGate.allowed ? syncTallyGate.reason : undefined}
                                   onClick={() => handleLocalGatewaySync(v)}
-                                  className="h-7 text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1.5"
+                                  className="h-7 text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                  <RefreshCcw size={10} /> Link Live
+                                  <RefreshCcw size={10} /> Simulate Sync
                                 </Button>
                               ) : (
                                 <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1 mr-1">
@@ -663,7 +693,7 @@ export default function TallySyncPanel({
                     <TableRow>
                       <TableHead className="font-bold text-xs">Local Resource / Source Term</TableHead>
                       <TableHead className="font-bold text-xs">Ledger Categorisation</TableHead>
-                      <TableHead className="font-bold text-xs">Linked Tally Ledger Ledger Name</TableHead>
+                      <TableHead className="font-bold text-xs">Linked Tally Ledger Name</TableHead>
                       <TableHead className="font-bold text-xs text-right pr-6">Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -691,8 +721,10 @@ export default function TallySyncPanel({
                             <div className="flex items-center gap-2">
                               <Input 
                                 defaultValue={map.tallyLedgerName}
+                                disabled={!configureTallyGate.allowed}
+                                title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
                                 onBlur={(e) => handleUpdateLedgerMapping(map.id, e.target.value)}
-                                className="h-8 max-w-xs text-xs rounded-lg border-slate-200 py-1 font-mono text-indigo-900 bg-indigo-50/10 focus-visible:bg-white"
+                                className="h-8 max-w-xs text-xs rounded-lg border-slate-200 py-1 font-mono text-indigo-900 bg-indigo-50/10 focus-visible:bg-white disabled:opacity-50 disabled:cursor-not-allowed"
                               />
                             </div>
                           </TableCell>
@@ -721,8 +753,8 @@ export default function TallySyncPanel({
           {activeSubTab === 'settings' && (
             <Card className="shadow-xs border-gray-200 bg-white">
               <CardHeader className="pb-3">
-                <CardTitle className="text-sm font-bold text-slate-800">Tally XML Integration Gateway Setup</CardTitle>
-                <CardDescription className="text-xs text-slate-500">Configure connection strings to exchange SOAP envelopes containing accounting ledgers seamlessly.</CardDescription>
+                <CardTitle className="text-sm font-bold text-slate-800">Tally XML Export & Simulation Setup</CardTitle>
+                <CardDescription className="text-xs text-slate-500">Configure local company and port metadata embedded in exported Tally XML files (HTTP sync is simulated in-browser).</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -731,17 +763,21 @@ export default function TallySyncPanel({
                     <Input 
                       placeholder="e.g. http://localhost" 
                       value={tallyConfig.host}
-                      onChange={e => setTallyConfig({ ...tallyConfig, host: e.target.value })}
-                      className="h-9 rounded-xl border-slate-200 text-xs"
+                      disabled={!configureTallyGate.allowed}
+                      title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
+                      onChange={e => handleUpdateTallyConfig({ host: e.target.value })}
+                      className="h-9 rounded-xl border-slate-200 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="font-bold text-slate-700">Tally ODBC Interface Port</Label>
+                    <Label className="font-bold text-slate-700">Tally Gateway Port (Simulated)</Label>
                     <Input 
                       placeholder="e.g. 9000" 
                       value={tallyConfig.port}
-                      onChange={e => setTallyConfig({ ...tallyConfig, port: e.target.value })}
-                      className="h-9 rounded-xl border-slate-200 text-xs text-slate-800 font-bold"
+                      disabled={!configureTallyGate.allowed}
+                      title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
+                      onChange={e => handleUpdateTallyConfig({ port: e.target.value })}
+                      className="h-9 rounded-xl border-slate-200 text-xs text-slate-800 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -751,8 +787,10 @@ export default function TallySyncPanel({
                   <Input 
                     placeholder="e.g. SURAT_TEXTILES_PVT_LTD" 
                     value={tallyConfig.companyName}
-                    onChange={e => setTallyConfig({ ...tallyConfig, companyName: e.target.value })}
-                    className="h-9 rounded-xl border-slate-200 text-xs font-mono font-bold uppercase tracking-wider text-slate-900"
+                    disabled={!configureTallyGate.allowed}
+                    title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
+                    onChange={e => handleUpdateTallyConfig({ companyName: e.target.value })}
+                    className="h-9 rounded-xl border-slate-200 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
                   <span className="text-[10px] text-gray-400 block p-0.5">Ensure this matches the active corporate name inside your loaded Tally application precisely, to avoid XML schema parsing blockades.</span>
                 </div>
@@ -761,26 +799,30 @@ export default function TallySyncPanel({
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="font-bold text-slate-800 text-xs">Inject Automatic Audit UUIDs</p>
-                      <p className="text-[10px] text-slate-400">Pushes matching voucher checksums into the Tally invoice narration field automatically.</p>
+                      <p className="text-[10px] text-slate-400">Includes matching voucher checksums inside the exported Tally XML narration field.</p>
                     </div>
                     <input 
                       type="checkbox" 
                       checked={tallyConfig.guidSync}
-                      onChange={e => setTallyConfig({ ...tallyConfig, guidSync: e.target.checked })}
-                      className="h-4 w-4 rounded-md border-indigo-300 text-indigo-600 outline-hidden"
+                      disabled={!configureTallyGate.allowed}
+                      title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
+                      onChange={e => handleUpdateTallyConfig({ guidSync: e.target.checked })}
+                      className="h-4 w-4 rounded-md border-indigo-300 text-indigo-600 outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
 
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="font-bold text-slate-800 text-xs">Auto-Create Ledgers (TDL XML mode)</p>
-                      <p className="text-[10px] text-slate-400">Forces Tally to provision missing customer ledgers automatically upon voucher XML stream load.</p>
+                      <p className="text-[10px] text-slate-400">Marks exported voucher XML to create missing customer ledgers upon offline import.</p>
                     </div>
                     <input 
                       type="checkbox" 
                       checked={tallyConfig.autoCreateLedgers}
-                      onChange={e => setTallyConfig({ ...tallyConfig, autoCreateLedgers: e.target.checked })}
-                      className="h-4 w-4 rounded-md border-indigo-300 text-indigo-600 outline-hidden"
+                      disabled={!configureTallyGate.allowed}
+                      title={!configureTallyGate.allowed ? configureTallyGate.reason : undefined}
+                      onChange={e => handleUpdateTallyConfig({ autoCreateLedgers: e.target.checked })}
+                      className="h-4 w-4 rounded-md border-indigo-300 text-indigo-600 outline-hidden disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -825,14 +867,14 @@ export default function TallySyncPanel({
               </div>
 
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-500">Active Handshake Protocol:</span>
-                <span className="font-bold text-slate-700">TDL SOAP over HTTP</span>
+                <span className="text-slate-500">Export Format:</span>
+                <span className="font-bold text-slate-700">Tally XML (Offline / Simulated)</span>
               </div>
 
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-500">SSL Certificate:</span>
-                <span className="font-bold text-amber-500 flex items-center gap-1">
-                  🔒 Bypass local (HTTP)
+                <span className="text-slate-500">Network Connection:</span>
+                <span className="font-bold text-amber-600 flex items-center gap-1">
+                  Offline — Browser Simulation Only
                 </span>
               </div>
             </CardContent>
@@ -843,11 +885,13 @@ export default function TallySyncPanel({
             <CardHeader className="pb-2 bg-slate-950 border-b border-slate-800">
               <div className="flex justify-between items-center">
                 <CardTitle className="text-xs font-bold font-mono text-zinc-400 flex items-center gap-1.5 uppercase">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Tally Gateway live log-trace
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> Tally XML & Simulation Log
                 </CardTitle>
                 <button 
-                  onClick={() => setSyncLogs([])}
-                  className="text-[9px] font-bold text-zinc-500 hover:text-zinc-200 uppercase font-mono"
+                  onClick={handleClearSyncLogs}
+                  disabled={!clearTallyLogsGate.allowed}
+                  title={!clearTallyLogsGate.allowed ? clearTallyLogsGate.reason : undefined}
+                  className="text-[9px] font-bold text-zinc-500 hover:text-zinc-200 uppercase font-mono disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   Clear logs
                 </button>

@@ -32,7 +32,8 @@ import {
 } from 'recharts';
 import { InventoryItem, InventoryAdjustment, Warehouse, Category, SalesOrder, ProductionOrder, PurchaseOrder, Staff } from '../types';
 import { Clock } from '../rules/clock';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { deadStockAging } from '../rules/derived';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 interface DeadStockDamagedPageProps {
   inventory: InventoryItem[];
@@ -45,6 +46,7 @@ interface DeadStockDamagedPageProps {
   onAddAdjustment: (adj: InventoryAdjustment) => void;
   onUpdateAdjustmentDisposition?: (adjId: string, disposition: InventoryAdjustment['disposition'], additionalQtyChange?: number) => void;
   currentUser?: Staff;
+  now?: Date;
 }
 
 export default function DeadStockDamagedPage({
@@ -57,16 +59,21 @@ export default function DeadStockDamagedPage({
   purchaseOrders,
   onAddAdjustment,
   onUpdateAdjustmentDisposition,
-  currentUser
+  currentUser,
+  now
 }: DeadStockDamagedPageProps) {
+  const effectiveNow = now ?? Clock.getCurrentDate();
   const [activeTab, setActiveTab] = useState<'dead' | 'damaged'>('dead');
   const [deadAgeThreshold, setDeadAgeThreshold] = useState<number>(60); // in days
   const [searchQuery, setSearchQuery] = useState('');
   const [openDamageDialog, setOpenDamageDialog] = useState(false);
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState<string>('all');
-  const canLogDamage = can(currentUser, 'makeAdjustments');
-  const damageTooltip = getPermissionDeniedTooltip('makeAdjustments', 'en');
-  const canManageDead = can(currentUser, 'makeAdjustments');
+  const adjustmentGate = useActionGate(currentUser, 'recordStockAdjustment', 'en');
+  const dispositionGate = useActionGate(currentUser, 'updateDamageDisposition', 'en');
+  const canLogDamage = adjustmentGate.allowed;
+  const damageTooltip = adjustmentGate.reason;
+  const canManageDead = adjustmentGate.allowed;
+  const canUpdateDisposition = dispositionGate.allowed;
   
   // Form State for logging damage
   const [damageForm, setDamageForm] = useState({
@@ -136,13 +143,9 @@ export default function DeadStockDamagedPage({
   }, [inventory, salesOrders, orders, purchaseOrders]);
 
   const deadStockItems = useMemo(() => {
-    const currentDate = Clock.getCurrentDate(); // Use central injectable clock
-
     return inventory.map(item => {
-      const lastDateStr = lastMovementDates.get(item.id) || Clock.offsetDaysString(-30);
-      const lastDate = Clock.parseDate(lastDateStr);
-      const diffTime = Math.abs(currentDate.getTime() - lastDate.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const lastDateStr = lastMovementDates.get(item.id) || Clock.offsetDaysString(-30, effectiveNow);
+      const aging = deadStockAging(lastDateStr, effectiveNow, deadAgeThreshold);
       const costPrice = getItemCost(item.id);
       const stockVal = item.currentStock * costPrice;
 
@@ -151,22 +154,15 @@ export default function DeadStockDamagedPage({
 
       const categoryName = categories.find(c => c.id === item.categoryId)?.name || 'Accessories';
 
-      let status: 'dead' | 'slow' | 'healthy' = 'healthy';
-      if (diffDays >= 60) {
-        status = 'dead';
-      } else if (diffDays >= 30) {
-        status = 'slow';
-      }
-
       return {
         ...item,
         lastMovement: lastDateStr,
-        daysSinceMovement: diffDays,
+        daysSinceMovement: aging.daysSinceMovement,
         itemCost: costPrice,
         stockValue: stockVal,
         carryingCost: monthlyCarryingCost,
         categoryName,
-        status
+        status: aging.status
       };
     }).filter(item => {
       // Only keep in tracking table if has current stock
@@ -178,7 +174,7 @@ export default function DeadStockDamagedPage({
       
       return matchesSearch;
     });
-  }, [inventory, lastMovementDates, categories, searchQuery, getItemCost]);
+  }, [inventory, lastMovementDates, categories, searchQuery, getItemCost, effectiveNow, deadAgeThreshold]);
 
   // Split listing based on selected age threshold filter
   const itemsCategorizedByAge = useMemo(() => {
@@ -555,8 +551,9 @@ export default function DeadStockDamagedPage({
                               <Button 
                                 variant="outline" 
                                 size="xs" 
-                                className="h-7 text-[10px] text-emerald-700 border-emerald-200 hover:bg-emerald-50 font-bold"
-                                title="Set Clearance Discount on Item"
+                                disabled={!canManageDead}
+                                className="h-7 text-[10px] text-emerald-700 border-emerald-200 hover:bg-emerald-50 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                                title={canManageDead ? 'Set Clearance Discount on Item' : damageTooltip}
                                 onClick={() => handleDeadStockAction(item.id, 'discount')}
                               >
                                 Discount
@@ -564,8 +561,9 @@ export default function DeadStockDamagedPage({
                               <Button 
                                 variant="outline" 
                                 size="xs" 
-                                className="h-7 text-[10px] text-indigo-700 border-indigo-200 hover:bg-indigo-50 font-bold"
-                                title="Log a return ship to supplier for credit"
+                                disabled={!canManageDead}
+                                className="h-7 text-[10px] text-indigo-700 border-indigo-200 hover:bg-indigo-50 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                                title={canManageDead ? 'Log a return ship to supplier for credit' : damageTooltip}
                                 onClick={() => handleDeadStockAction(item.id, 'return')}
                               >
                                 Vendor Ret
@@ -573,8 +571,9 @@ export default function DeadStockDamagedPage({
                               <Button 
                                 variant="destructive" 
                                 size="xs" 
-                                className="h-7 text-[10px] font-bold text-rose-700 border-rose-100 hover:bg-rose-50 bg-white"
-                                title="Completely write-off and scrap materials to waste"
+                                disabled={!canManageDead}
+                                className="h-7 text-[10px] font-bold text-rose-700 border-rose-100 hover:bg-rose-50 bg-white disabled:opacity-50 disabled:cursor-not-allowed"
+                                title={canManageDead ? 'Completely write-off and scrap materials to waste' : damageTooltip}
                                 onClick={() => handleDeadStockAction(item.id, 'scrap')}
                               >
                                 Scrap
@@ -888,9 +887,10 @@ export default function DeadStockDamagedPage({
                           </TableCell>
                           <TableCell className="py-2 text-center">
                             {dmg.disposition === 'Quarantined' ? (
-                              <div className="flex flex-col gap-1 inline-flex max-w-[120px]">
+                              <div className="flex flex-col gap-1 inline-flex max-w-[120px]" title={!canUpdateDisposition ? dispositionGate.reason : undefined}>
                                 <select
-                                  className="text-[10px] h-7 border border-slate-200 rounded-lg px-1.5 py-0.5 font-bold text-slate-600 bg-white cursor-pointer"
+                                  disabled={!canUpdateDisposition}
+                                  className="text-[10px] h-7 border border-slate-200 rounded-lg px-1.5 py-0.5 font-bold text-slate-600 bg-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                   defaultValue=""
                                   onChange={e => {
                                     if (e.target.value) {

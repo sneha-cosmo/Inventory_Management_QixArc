@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   Truck, 
   AlertCircle, 
@@ -7,7 +7,8 @@ import {
   RefreshCw, 
   Info, 
   ShieldAlert, 
-  Edit3
+  Edit3,
+  ExternalLink
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -36,7 +37,10 @@ import {
   DEFAULT_EWAY_BILL_SETTINGS 
 } from '../rules/ewayBill';
 import { Clock } from '../rules/clock';
+import { ewayBillCountdown } from '../rules/derived';
+import { useActionGate } from '../hooks/useInventoryStore';
 import { Language, tText } from '../locales';
+import { openPrintablePage, printElement } from '../utils/printElement';
 
 export interface EwayBillGeneratePayload {
   transMode: EwayBillTransportMode;
@@ -93,6 +97,7 @@ interface EwayBillPanelProps {
   currentUser: Staff;
   language?: Language;
   settings?: EwayBillSettings;
+  now?: Date;
   onGenerate: (payload: EwayBillGeneratePayload) => Promise<void>;
   onUpdateVehicle: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
   onCancel: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
@@ -117,10 +122,13 @@ export default function EwayBillPanel({
   currentUser,
   language = 'en',
   settings = DEFAULT_EWAY_BILL_SETTINGS,
+  now,
   onGenerate,
   onUpdateVehicle,
   onCancel
 }: EwayBillPanelProps) {
+  const effectiveNow = now ?? Clock.getCurrentDate();
+  const printRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [openUpdateModal, setOpenUpdateModal] = useState(false);
   const [openCancelModal, setOpenCancelModal] = useState(false);
@@ -185,38 +193,20 @@ export default function EwayBillPanel({
     status = readiness.ready ? 'Ready' : 'Not required';
   }
 
-  // 4. Role-based permissions
-  const isAdmin = currentUser.role === 'admin';
-  const isBillingClerk = currentUser.role === 'billing_clerk';
-  const isInventoryManager = currentUser.role === 'inventory_manager';
-
-  const canGenerate = isAdmin || 
-    (documentRefType === 'invoice' && isBillingClerk) ||
-    (documentRefType === 'transfer' && isInventoryManager);
+  // 4. Unified RBAC action gates
+  const generateGate = useActionGate(currentUser, 'generateEwayBill', language);
+  const updateVehicleGate = useActionGate(currentUser, 'updateEwayBillVehicle', language);
+  const cancelGate = useActionGate(currentUser, 'cancelEwayBill', language);
+  const isAdmin = cancelGate.allowed;
+  const canGenerate = generateGate.allowed;
+  const canUpdateVehicle = updateVehicleGate.allowed;
 
   // Statutory cancellation eligibility
-  const cancelEligibility = existingEwb ? canCancelEwb(existingEwb, Clock.getCurrentDate(), settings) : { canCancel: false, hoursElapsed: 0 };
-  const canCancel = isAdmin && cancelEligibility.canCancel;
+  const cancelEligibility = existingEwb ? canCancelEwb(existingEwb, effectiveNow, settings) : { canCancel: false, hoursElapsed: 0 };
+  const canCancel = cancelGate.allowed && cancelEligibility.canCancel;
 
-  // Validity countdown calculation
-  const getValidityDisplay = () => {
-    if (!existingEwb) return null;
-    const now = Clock.getCurrentDate().getTime();
-    const expiry = Clock.parse(existingEwb.validUpto);
-    const diffMs = expiry - now;
-    if (diffMs <= 0) {
-      return { text: 'Expired', isExpired: true };
-    }
-    const hours = Math.floor(diffMs / (1000 * 60 * 60));
-    const days = Math.floor(hours / 24);
-    const remHours = hours % 24;
-    return {
-      text: days > 0 ? `${days}d ${remHours}h remaining` : `${hours}h remaining`,
-      isExpired: false
-    };
-  };
-
-  const validityInfo = getValidityDisplay();
+  // Derived validity countdown from live clock
+  const validityInfo = existingEwb ? ewayBillCountdown(existingEwb, effectiveNow) : null;
 
   const handleGenerateClick = async () => {
     if (!canGenerate) return;
@@ -242,6 +232,7 @@ export default function EwayBillPanel({
 
   const handleUpdateVehicleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canUpdateVehicle) return;
     if (!existingEwb || !newVehicleNumber.trim()) return;
     setLoading(true);
     try {
@@ -332,7 +323,7 @@ export default function EwayBillPanel({
               <div>
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">Generated On</span>
                 <span className="text-xs font-semibold text-slate-700 block mt-0.5">
-                  {Clock.parseDate(existingEwb.ewbDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
+                  {Clock.formatDisplayDate(existingEwb.ewbDate)}
                 </span>
               </div>
 
@@ -340,11 +331,11 @@ export default function EwayBillPanel({
                 <span className="text-[10px] font-bold uppercase text-slate-400 block">{tText("Valid Until", language)}</span>
                 <div className="flex items-center gap-1 mt-0.5">
                   <span className={`text-xs font-bold ${validityInfo?.isExpired ? 'text-rose-600' : 'text-slate-700'}`}>
-                    {Clock.parseDate(existingEwb.validUpto).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                    {Clock.formatDisplayDate(existingEwb.validUpto, { month: 'short', day: 'numeric' })}
                   </span>
                   {validityInfo && (
                     <Badge variant="outline" className={`text-[9px] py-0 px-1 font-mono ${validityInfo.isExpired ? 'bg-rose-50 text-rose-600 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
-                      {validityInfo.text}
+                      {validityInfo.label}
                     </Badge>
                   )}
                 </div>
@@ -372,18 +363,35 @@ export default function EwayBillPanel({
                 </Button>
 
                 {existingEwb.status === 'ACT' && (
-                  <Button 
-                    size="sm"
-                    variant="outline"
-                    className="rounded-xl text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-50"
-                    onClick={() => {
-                      setNewVehicleNumber(existingEwb.vehicleNumber || '');
-                      setOpenUpdateModal(true);
-                    }}
-                  >
-                    <Edit3 className="w-3.5 h-3.5 mr-1.5" />
-                    {tText("Update Vehicle", language)}
-                  </Button>
+                  canUpdateVehicle ? (
+                    <Button 
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-50"
+                      onClick={() => {
+                        setNewVehicleNumber(existingEwb.vehicleNumber || '');
+                        setOpenUpdateModal(true);
+                      }}
+                    >
+                      <Edit3 className="w-3.5 h-3.5 mr-1.5" />
+                      {tText("Update Vehicle", language)}
+                    </Button>
+                  ) : (
+                    <div className="relative group inline-block" title={updateVehicleGate.reason}>
+                      <Button 
+                        size="sm"
+                        variant="outline"
+                        disabled
+                        className="rounded-xl text-xs font-bold border-slate-200 text-slate-400 cursor-not-allowed opacity-60"
+                      >
+                        <Edit3 className="w-3.5 h-3.5 mr-1.5" />
+                        {tText("Update Vehicle", language)}
+                      </Button>
+                      <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                        {updateVehicleGate.reason}
+                      </div>
+                    </div>
+                  )
                 )}
               </div>
 
@@ -677,8 +685,8 @@ export default function EwayBillPanel({
               </div>
             </DialogHeader>
 
-            {/* Official NIC E-Way Bill Format Rendering */}
-            <div className="border-2 border-slate-800 p-6 rounded-lg text-slate-900 space-y-4 font-sans bg-white relative">
+            {/* Sandbox Form GST EWB-01 Layout Preview */}
+            <div ref={printRef} className="border-2 border-slate-800 p-6 rounded-lg text-slate-900 space-y-4 font-sans bg-white relative">
               {/* Prominent Diagonal Watermark */}
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-10 select-none">
                 <span className="text-4xl sm:text-5xl font-black text-slate-800 rotate-[-25deg] uppercase">
@@ -688,11 +696,11 @@ export default function EwayBillPanel({
 
               {/* Title Header */}
               <div className="text-center border-b pb-3 border-slate-300">
-                <h3 className="text-base font-black tracking-wide">GOVERNMENT OF INDIA / STATE TAX DEPARTMENT</h3>
-                <h4 className="text-xs font-bold text-slate-600">e-Way Bill (Consolidated Transit Document)</h4>
+                <h3 className="text-base font-black tracking-wide">SANDBOX E-WAY BILL PREVIEW (NOT ISSUED BY NIC / TAX DEPARTMENT)</h3>
+                <h4 className="text-xs font-bold text-slate-600">Simulated Form GST EWB-01 Layout — Demonstration Only</h4>
                 <div className="flex justify-center items-center gap-4 mt-2 font-mono text-xs">
                   <span><strong>e-Way Bill No:</strong> {existingEwb.ewbNo}</span>
-                  <span><strong>Date:</strong> {Clock.parseDate(existingEwb.ewbDate).toLocaleDateString()}</span>
+                  <span><strong>Date:</strong> {Clock.formatDisplayDate(existingEwb.ewbDate)}</span>
                 </div>
               </div>
 
@@ -780,7 +788,7 @@ export default function EwayBillPanel({
                   </div>
                   <div>
                     <span className="font-bold text-slate-500 block text-[10px]">Valid Until:</span>
-                    <span className="font-bold">{Clock.parseDate(existingEwb.validUpto).toLocaleString()}</span>
+                    <span className="font-bold">{Clock.formatDisplayDateTime(existingEwb.validUpto)} ({Clock.getBusinessTimezone()})</span>
                   </div>
                 </div>
               </div>
@@ -788,15 +796,27 @@ export default function EwayBillPanel({
               {/* Status Notice */}
               <div className="pt-2 border-t border-slate-300 flex justify-between items-center text-[11px] text-slate-500">
                 <span>System Status: <strong className="uppercase text-slate-900">{existingEwb.status}</strong></span>
-                <span className="italic">Printed from InvPredict Compliance Engine</span>
+                <span className="italic">SIMULATED PREVIEW — Not certified or issued by NIC</span>
               </div>
             </div>
 
-            <DialogFooter>
+            <DialogFooter data-no-print className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setOpenPrintModal(false)}>
                 Close
               </Button>
-              <Button size="sm" className="bg-indigo-600 text-white font-bold" onClick={() => window.print()}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openPrintablePage(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
+              >
+                <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+                Open printable page
+              </Button>
+              <Button
+                size="sm"
+                className="bg-indigo-600 text-white font-bold"
+                onClick={() => void printElement(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
+              >
                 <Printer className="w-4 h-4 mr-1.5" />
                 Print / Save PDF
               </Button>

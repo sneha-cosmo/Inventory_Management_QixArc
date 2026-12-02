@@ -40,11 +40,14 @@ import {
   getUserPermissionSwitch, 
   setUserPermissionSwitch, 
   getRoleDefaultSwitches,
-  normalizeRole
+  normalizeRole,
+  guardAction
 } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 interface RoleStaffManagementPanelProps {
   staff: Staff[];
+  currentUser?: Staff;
   onUpdateStaff: (staffList: Staff[]) => void;
   onAddStaff: (s: Staff) => void;
   addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
@@ -91,12 +94,17 @@ const PERMISSION_GROUPS = [
 
 export default function RoleStaffManagementPanel({
   staff,
+  currentUser,
   onUpdateStaff,
   onAddStaff,
   addAuditLog,
-  language: _language = 'en',
+  language = 'en',
   onSimulateSwitchUser
 }: RoleStaffManagementPanelProps) {
+  const addStaffGate = useActionGate(currentUser, 'addStaff', language);
+  const updateStaffGate = useActionGate(currentUser, 'updateStaff', language);
+  const removeStaffGate = useActionGate(currentUser, 'removeStaff', language);
+
   // Navigation & filter states
   const [activeTab, setActiveTab] = useState<'roster' | 'matrix' | 'emulator' | 'templates'>('roster');
   const [searchQuery, setSearchQuery] = useState('');
@@ -125,6 +133,7 @@ export default function RoleStaffManagementPanel({
   // Handle onboarding submission
   const handleOnboardNewStaff = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'addStaff', addAuditLog, language })) return;
     if (!newStaff.name.trim() || !newStaff.email.trim()) return;
 
     // Load defaults based on role template choice
@@ -160,6 +169,7 @@ export default function RoleStaffManagementPanel({
 
   // Handle direct custom check toggle
   const handleToggleSpecificPermission = (staffId: string, permKey: string) => {
+    if (!guardAction({ user: currentUser, action: 'updateStaff', addAuditLog, language })) return;
     const target = staff.find(s => s.id === staffId);
     if (!target) return;
 
@@ -186,6 +196,7 @@ export default function RoleStaffManagementPanel({
 
   // Handle role reassignment
   const handleReassignRole = (staffId: string, nextRole: Staff['role']) => {
+    if (!guardAction({ user: currentUser, action: 'updateStaff', addAuditLog, language })) return;
     const target = staff.find(s => s.id === staffId);
     if (!target) return;
 
@@ -212,6 +223,7 @@ export default function RoleStaffManagementPanel({
 
   // Reset entire role cohort to template values
   const handleBulkResetRoleTemplates = (role: Staff['role']) => {
+    if (!guardAction({ user: currentUser, action: 'updateStaff', addAuditLog, language })) return;
     const updated = staff.map(s => {
       if (normalizeRole(s.role) === normalizeRole(role)) {
         return {
@@ -234,6 +246,7 @@ export default function RoleStaffManagementPanel({
 
   // Remove staff profile
   const handleDecommissionProfile = (staffId: string) => {
+    if (!guardAction({ user: currentUser, action: 'removeStaff', addAuditLog, language })) return;
     const target = staff.find(s => s.id === staffId);
     if (!target) return;
 
@@ -337,8 +350,8 @@ export default function RoleStaffManagementPanel({
 
         {/* Global Onboard Control trigger */}
         <div className="flex justify-start lg:justify-end">
-          <Dialog open={openAddStaff} onOpenChange={setOpenAddStaff}>
-            <DialogTrigger render={<Button className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold font-sans h-10 px-4 cursor-pointer" />}>
+          <Dialog open={openAddStaff} onOpenChange={(open) => { if (open && !addStaffGate.allowed) return; setOpenAddStaff(open); }}>
+            <DialogTrigger render={<Button disabled={!addStaffGate.allowed} title={!addStaffGate.allowed ? addStaffGate.reason : undefined} className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold font-sans h-10 px-4 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" />}>
               <UserPlus className="w-4 h-4 mr-1.5" /> Onboard Staff Member
             </DialogTrigger>
             <DialogContent className="max-w-md bg-white rounded-3xl p-6 text-slate-800">
@@ -604,8 +617,9 @@ export default function RoleStaffManagementPanel({
                               <select
                                 value={s.role}
                                 onChange={(e) => handleReassignRole(s.id, e.target.value as Staff['role'])}
-                                disabled={s.id === 'STF-001'}
-                                className="h-8 pl-1.5 pr-6 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-70"
+                                disabled={s.id === 'STF-001' || !updateStaffGate.allowed}
+                                title={!updateStaffGate.allowed ? updateStaffGate.reason : undefined}
+                                className="h-8 pl-1.5 pr-6 rounded-lg border border-slate-200 bg-white text-[11px] font-bold text-slate-700 focus:outline-hidden disabled:bg-slate-50 disabled:text-slate-400 disabled:opacity-70 disabled:cursor-not-allowed"
                               >
                                 <option value="admin">Super Admin</option>
                                 <option value="inventory_manager">Inventory Manager</option>
@@ -654,9 +668,11 @@ export default function RoleStaffManagementPanel({
                                 {s.id !== 'STF-001' && (
                                   <Button
                                     onClick={() => handleDecommissionProfile(s.id)}
+                                    disabled={!removeStaffGate.allowed}
+                                    title={!removeStaffGate.allowed ? removeStaffGate.reason : 'Decommission staff profile'}
                                     variant="outline"
                                     size="xs"
-                                    className="h-7 text-[10px] text-rose-600 border-rose-200 hover:bg-rose-50 rounded-lg"
+                                    className="h-7 text-[10px] text-rose-600 border-rose-200 hover:bg-rose-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </Button>
@@ -758,10 +774,15 @@ export default function RoleStaffManagementPanel({
                             {grp.perms.map(p => {
                               const hasPerm = getUserPermissionSwitch(focusedStaff, p.key);
                               return (
-                                <div 
+                                <button
+                                  type="button"
                                   key={p.key} 
+                                  disabled={!updateStaffGate.allowed}
+                                  title={!updateStaffGate.allowed ? updateStaffGate.reason : undefined}
                                   onClick={() => handleToggleSpecificPermission(focusedStaff.id, p.key)}
-                                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 select-none ${
+                                  className={`p-3.5 rounded-2xl border transition-all text-left flex items-start gap-3 select-none disabled:opacity-60 disabled:cursor-not-allowed ${
+                                    updateStaffGate.allowed ? 'cursor-pointer' : ''
+                                  } ${
                                     hasPerm
                                       ? 'bg-indigo-50/10 border-indigo-200 hover:bg-indigo-50/35'
                                       : 'bg-white border-slate-200 hover:bg-slate-50/60'
@@ -789,7 +810,7 @@ export default function RoleStaffManagementPanel({
                                       {p.desc}
                                     </p>
                                   </div>
-                                </div>
+                                </button>
                               );
                             })}
                           </div>
@@ -1026,7 +1047,9 @@ export default function RoleStaffManagementPanel({
 
                 <Button 
                   onClick={() => handleBulkResetRoleTemplates('inventory_manager')}
-                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4"
+                  disabled={!updateStaffGate.allowed}
+                  title={!updateStaffGate.allowed ? updateStaffGate.reason : undefined}
+                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Apply Cohort Template Sync
                 </Button>
@@ -1057,7 +1080,9 @@ export default function RoleStaffManagementPanel({
 
                 <Button 
                   onClick={() => handleBulkResetRoleTemplates('billing_clerk')}
-                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4"
+                  disabled={!updateStaffGate.allowed}
+                  title={!updateStaffGate.allowed ? updateStaffGate.reason : undefined}
+                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Apply Cohort Template Sync
                 </Button>
@@ -1088,7 +1113,9 @@ export default function RoleStaffManagementPanel({
 
                 <Button 
                   onClick={() => handleBulkResetRoleTemplates('viewer')}
-                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4"
+                  disabled={!updateStaffGate.allowed}
+                  title={!updateStaffGate.allowed ? updateStaffGate.reason : undefined}
+                  className="w-full bg-slate-900 text-white rounded-xl text-xs h-9 font-bold mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Apply Cohort Template Sync
                 </Button>

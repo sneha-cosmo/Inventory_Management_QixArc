@@ -5,6 +5,7 @@ import {
 } from '../utils/notificationCenter';
 import { Staff } from '../types';
 import { LOCALES, Language } from '../locales';
+import { useActionGate } from '../hooks/useInventoryStore';
 import { X, Sliders, AlertTriangle, Check, ShieldAlert } from 'lucide-react';
 
 interface NotificationSettingsModalProps {
@@ -25,7 +26,8 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
   language
 }) => {
   const t = LOCALES[language] || LOCALES.en;
-  const isAuthorized = currentUser.role === 'admin' || currentUser.role === 'inventory_manager';
+  const settingsGate = useActionGate(currentUser, 'saveNotificationSettings', language);
+  const isAuthorized = settingsGate.allowed;
 
   const [form, setForm] = useState<NotificationSettings>({ ...settings });
   const [errors, setErrors] = useState<string[]>([]);
@@ -194,6 +196,84 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
                 {language === 'ta' ? "இயல்புநிலை: 3 நாட்கள் போக்குவரத்து தாமதம்" : "Default: 3 days in transit"}
               </span>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Business timezone
+                </label>
+                <select
+                  disabled={!isAuthorized}
+                  value={form.businessTimezone || 'Asia/Kolkata'}
+                  onChange={(e) => setForm(prev => ({ ...prev, businessTimezone: e.target.value }))}
+                  className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+                >
+                  <option value="Asia/Kolkata">India Standard Time (Asia/Kolkata)</option>
+                  <option value="UTC">UTC</option>
+                  <option value="Asia/Dubai">Gulf Standard Time (Asia/Dubai)</option>
+                  <option value="Asia/Singapore">Singapore (Asia/Singapore)</option>
+                  <option value="Europe/London">London (Europe/London)</option>
+                  <option value="America/New_York">US Eastern (America/New_York)</option>
+                </select>
+                <span className="text-[11px] text-slate-400 mt-1 block">
+                  Default: Asia/Kolkata (all date comparisons &amp; timestamps)
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Delivery follow-up threshold (days)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="90"
+                  disabled={!isAuthorized}
+                  value={form.deliveryFollowUpDays ?? 7}
+                  onChange={(e) => setForm(prev => ({ ...prev, deliveryFollowUpDays: Number(e.target.value) }))}
+                  className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60"
+                  required
+                />
+                <span className="text-[11px] text-slate-400 mt-1 block">
+                  Default: 7 days after shipment without confirmation
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200 space-y-2.5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">
+                    Auto-mark delivered after N days
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Off by default. When enabled, marks unconfirmed shipped orders as delivered on clock tick and records a System audit event.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!isAuthorized}
+                  checked={Boolean(form.autoDeliverEnabled)}
+                  onChange={(e) => setForm(prev => ({ ...prev, autoDeliverEnabled: e.target.checked }))}
+                  className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                />
+              </label>
+              {form.autoDeliverEnabled && (
+                <div className="flex items-center gap-3 pt-1">
+                  <label className="text-xs font-semibold text-slate-700">Auto-deliver after (days):</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="180"
+                    disabled={!isAuthorized}
+                    value={form.autoDeliverAfterDays ?? 7}
+                    onChange={(e) => setForm(prev => ({ ...prev, autoDeliverAfterDays: Number(e.target.value) }))}
+                    className="w-24 h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-800"
+                    required
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           <hr className="border-slate-100" />
@@ -312,6 +392,24 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
                   className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
                 />
               </label>
+
+              <label className="flex items-center justify-between p-3 rounded-2xl bg-slate-50/70 border border-slate-100 hover:bg-slate-50 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-800">
+                    Unconfirmed Delivery Alerts
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Warn when a shipped sales order is unconfirmed past the delivery follow-up threshold
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={!isAuthorized}
+                  checked={form.enableDeliveryFollowUp ?? true}
+                  onChange={(e) => setForm(f => ({ ...f, enableDeliveryFollowUp: e.target.checked }))}
+                  className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                />
+              </label>
             </div>
           </div>
 
@@ -356,7 +454,8 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
             <button
               type="submit"
               disabled={!isAuthorized}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-100 transition-colors disabled:opacity-50 cursor-pointer"
+              title={!isAuthorized ? settingsGate.reason : undefined}
+              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {t.saveSettings}
             </button>

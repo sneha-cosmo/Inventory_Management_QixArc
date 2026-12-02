@@ -11,6 +11,7 @@
  * confirm rates with your accountant.
  */
 import { Clock } from './clock';
+import { invoiceView } from './derived';
 import { Customer, InventoryItem, Invoice, InvoiceLine, SalesOrder } from '../types';
 
 export const GST_RATE_EFFECTIVE_DATE = '2025-09-22';
@@ -229,7 +230,7 @@ export function buildGstr1SlabBreakdown(
   const slabs = new Map<number, Gstr1SlabBreakdownRow>();
 
   for (const inv of invoices) {
-    if (inv.orderType !== 'sales' || inv.status === 'void') continue;
+    if (inv.orderType !== 'sales' || invoiceView(inv, [], Clock.getCurrentDate()).status === 'void') continue;
     const order = orderMap.get(inv.orderId);
     const customer = order ? customerMap.get(order.customerId) : undefined;
     const customerState = customer?.state || homeState;
@@ -290,7 +291,7 @@ export function buildGstr1HsnSummary(
   const map = new Map<string, Gstr1HsnSummaryRow>();
 
   for (const inv of invoices) {
-    if (inv.orderType !== 'sales' || inv.status === 'void') continue;
+    if (inv.orderType !== 'sales' || invoiceView(inv, [], Clock.getCurrentDate()).status === 'void') continue;
     const order = orderMap.get(inv.orderId);
     const customer = order ? customerMap.get(order.customerId) : undefined;
     const customerState = customer?.state || homeState;

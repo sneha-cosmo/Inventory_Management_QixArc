@@ -9,14 +9,15 @@ import {
   ShieldCheck, 
   ArrowUpRight, 
   ArrowDownRight,
-  FileCheck2
+  FileCheck2,
+  AlertTriangle
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { InventoryItem, Customer, SalesOrder, Invoice, PurchaseOrder, Supplier } from '../types';
+import { InventoryItem, Customer, SalesOrder, Invoice, PurchaseOrder, Supplier, Staff } from '../types';
 import { Language, LOCALES } from '../locales';
 import {
   buildGstr1SlabBreakdown,
@@ -25,6 +26,9 @@ import {
   getInvoiceEffectiveLines,
   GST_ACCOUNTANT_CONFIRMATION_NOTE
 } from '../rules/gstRates';
+import { guardAction } from '../rules/permissions';
+import { resolveOfficialGstUqc, validateGstin, validateHsnCode } from '../rules/tax';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 interface EasyTaxFilingPanelProps {
   inventory: InventoryItem[];
@@ -34,6 +38,7 @@ interface EasyTaxFilingPanelProps {
   purchaseOrders: PurchaseOrder[];
   suppliers: Supplier[];
   language: Language;
+  currentUser?: Staff;
   addAuditLog: (action: string, model: string, id: string, notes: string) => void;
 }
 
@@ -45,8 +50,10 @@ export default function EasyTaxFilingPanel({
   purchaseOrders,
   suppliers,
   language,
+  currentUser,
   addAuditLog
 }: EasyTaxFilingPanelProps) {
+  const simulateFilingGate = useActionGate(currentUser, 'simulateGstFiling', language);
   const [selectedPeriod, setSelectedPeriod] = useState<string>(() => Clock.getCurrentYearMonth());
   const [activeSubTab, setActiveSubTab] = useState<'b2b' | 'b2c' | 'hsn' | 'itc' | 'summary'>('summary');
   const [searchQuery, setSearchQuery] = useState('');
@@ -195,13 +202,37 @@ export default function EasyTaxFilingPanel({
     []
   );
 
+  const localAuditSummary = useMemo(() => {
+    const b2bRows = salesInvoiceCalculations.filter(c => c.isB2B);
+    const invalidB2bGstins = b2bRows.filter(c => !validateGstin(c.gstin).valid);
+    const missingOrShortHsn = hsnSummary.filter(h => !validateHsnCode(h.hsnCode, 4).valid);
+    const missingStateInvoices = salesInvoiceCalculations.filter(c => !c.customerState || !c.customerState.trim());
+    const checksPassed =
+      (invalidB2bGstins.length === 0 ? 1 : 0) +
+      (missingOrShortHsn.length === 0 ? 1 : 0) +
+      (missingStateInvoices.length === 0 ? 1 : 0);
+    return {
+      b2bTotal: b2bRows.length,
+      invalidB2bGstinsCount: invalidB2bGstins.length,
+      gstinOk: invalidB2bGstins.length === 0,
+      hsnTotal: hsnSummary.length,
+      invalidHsnCount: missingOrShortHsn.length,
+      hsnOk: missingOrShortHsn.length === 0,
+      placeOfSupplyOk: missingStateInvoices.length === 0,
+      checksPassed,
+      totalChecks: 3,
+      passPct: Math.round((checksPassed / 3) * 100)
+    };
+  }, [salesInvoiceCalculations, hsnSummary]);
+
   // Download GSTR-1 JSON Payload
   const handleDownloadJson = () => {
     const payload = {
-      gstin: "27AAAAA0000A1Z5",
+      _simulationNotice: "SIMULATED GSTR-1 DRAFT — NOT VERIFIED BY OR SUBMITTED TO GSTN PORTAL. Confirm with your accountant before filing.",
+      gstin: "27AAAAA0000A1Z2", // Demo GSTIN (valid mod-36 check digit)
       fp: selectedPeriod.replace('-', ''),
-      version: "GSTR1_3.0",
-      hash: "SHA256_VERIFIED",
+      version: "GSTR1_3.0_DRAFT",
+      draftHashStatus: "LOCAL_DRAFT_UNVERIFIED",
       b2b: salesInvoiceCalculations.filter(i => i.isB2B).map(row => {
         const lines = getInvoiceEffectiveLines(row.invoice, row.order, inventoryMap, row.isIntraState);
         const byRate = new Map<number, { txval: number; iamt: number; camt: number; samt: number }>();
@@ -264,7 +295,7 @@ export default function EasyTaxFilingPanel({
           num: idx + 1,
           hsn_sc: h.hsnCode,
           desc: h.description,
-          uqc: h.uqc,
+          uqc: resolveOfficialGstUqc(h.uqc),
           qty: h.totalQty,
           val: Number(h.totalValue.toFixed(2)),
           txval: Number(h.taxableValue.toFixed(2)),
@@ -280,7 +311,7 @@ export default function EasyTaxFilingPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `GSTR1_${selectedPeriod}_27AAAAA0000A1Z5.json`;
+    a.download = `GSTR1_${selectedPeriod}_27AAAAA0000A1Z2.json`;
     a.click();
     URL.revokeObjectURL(url);
 
@@ -333,14 +364,17 @@ export default function EasyTaxFilingPanel({
 
   // Simulate Filing
   const handleSimulateFiling = () => {
+    if (!guardAction({ user: currentUser, action: 'simulateGstFiling', addAuditLog, language })) {
+      return;
+    }
     setFilingStatus('filed');
     addAuditLog(
-      'File GSTR-1', 
+      'Simulate GSTR-1 Filing', 
       'TaxReturn', 
       selectedPeriod, 
-      `GSTR-1 Return submitted for ${selectedPeriod}. Output Tax: ₹${totals.outputTax.toFixed(2)}, Net Payable: ₹${totals.netPayable.toFixed(2)}. ARN: AA271026001928K generated.`
+      `SIMULATED GSTR-1 filing log recorded for ${selectedPeriod} (no real GSTN submission). Output Tax: ₹${totals.outputTax.toFixed(2)}, Net Payable: ₹${totals.netPayable.toFixed(2)}.`
     );
-    setShowSuccessNotification("GSTR-1 successfully submitted! Digital ARN: AA271026001928K recorded.");
+    setShowSuccessNotification("Simulated GSTR-1 filing logged locally (not submitted to GSTN portal).");
     setTimeout(() => setShowSuccessNotification(null), 5000);
   };
 
@@ -407,8 +441,9 @@ export default function EasyTaxFilingPanel({
           <Button 
             onClick={handleSimulateFiling}
             size="sm"
-            disabled={filingStatus === 'filed'}
-            className="text-xs font-bold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+            disabled={filingStatus === 'filed' || !simulateFilingGate.allowed}
+            title={!simulateFilingGate.allowed ? simulateFilingGate.reason : undefined}
+            className="text-xs font-bold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
             {filingStatus === 'filed' ? "Simulated Filing Logged" : "Simulate Filing Log"}
@@ -660,37 +695,88 @@ export default function EasyTaxFilingPanel({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-start gap-2.5 p-2.5 bg-emerald-50 rounded-xl border border-emerald-100">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div
+                className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${
+                  localAuditSummary.gstinOk
+                    ? 'bg-emerald-50 border-emerald-100'
+                    : 'bg-amber-50 border-amber-200'
+                }`}
+              >
+                {localAuditSummary.gstinOk ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
                 <div>
-                  <p className="text-xs font-semibold text-emerald-900">GSTIN Formatting Verified</p>
-                  <p className="text-[11px] text-emerald-700">All registered B2B clients have 15-character formatted GSTINs.</p>
+                  <p className={`text-xs font-semibold ${localAuditSummary.gstinOk ? 'text-emerald-900' : 'text-amber-900'}`}>
+                    {localAuditSummary.gstinOk ? 'B2B GSTIN Format Check Passed' : 'B2B GSTIN Format Attention Needed'}
+                  </p>
+                  <p className={`text-[11px] ${localAuditSummary.gstinOk ? 'text-emerald-700' : 'text-amber-800'}`}>
+                    {localAuditSummary.gstinOk
+                      ? `${localAuditSummary.b2bTotal} registered B2B invoice(s) match 15-character GSTIN format.`
+                      : `${localAuditSummary.invalidB2bGstinsCount} of ${localAuditSummary.b2bTotal} B2B invoice(s) have invalid GSTIN formatting.`}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-2.5 p-2.5 bg-emerald-50 rounded-xl border border-emerald-100">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div
+                className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${
+                  localAuditSummary.hsnOk
+                    ? 'bg-emerald-50 border-emerald-100'
+                    : 'bg-amber-50 border-amber-200'
+                }`}
+              >
+                {localAuditSummary.hsnOk ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
                 <div>
-                  <p className="text-xs font-semibold text-emerald-900">HSN Codes Present</p>
-                  <p className="text-[11px] text-emerald-700">All manufactured items mapped to 4-to-8 digit Chapter 62 tariff codes.</p>
+                  <p className={`text-xs font-semibold ${localAuditSummary.hsnOk ? 'text-emerald-900' : 'text-amber-900'}`}>
+                    {localAuditSummary.hsnOk ? 'HSN Codes Present' : 'HSN Codes Incomplete'}
+                  </p>
+                  <p className={`text-[11px] ${localAuditSummary.hsnOk ? 'text-emerald-700' : 'text-amber-800'}`}>
+                    {localAuditSummary.hsnOk
+                      ? `${localAuditSummary.hsnTotal} HSN summary line(s) carry at least 4-digit codes.`
+                      : `${localAuditSummary.invalidHsnCount} HSN line(s) have missing or short HSN codes.`}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-2.5 p-2.5 bg-emerald-50 rounded-xl border border-emerald-100">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div
+                className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${
+                  localAuditSummary.placeOfSupplyOk
+                    ? 'bg-emerald-50 border-emerald-100'
+                    : 'bg-amber-50 border-amber-200'
+                }`}
+              >
+                {localAuditSummary.placeOfSupplyOk ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
                 <div>
-                  <p className="text-xs font-semibold text-emerald-900">Place of Supply Rules Met</p>
-                  <p className="text-[11px] text-emerald-700">Intra-state (CGST+SGST) vs Inter-state (IGST) split correctly tagged.</p>
+                  <p className={`text-xs font-semibold ${localAuditSummary.placeOfSupplyOk ? 'text-emerald-900' : 'text-amber-900'}`}>
+                    Place of Supply Split
+                  </p>
+                  <p className={`text-[11px] ${localAuditSummary.placeOfSupplyOk ? 'text-emerald-700' : 'text-amber-800'}`}>
+                    Intra-state (CGST+SGST) vs Inter-state (IGST) derived from customer state.
+                  </p>
                 </div>
               </div>
 
               <div className="pt-2 border-t border-slate-100">
                 <div className="flex justify-between items-center text-xs text-slate-500 mb-1">
                   <span>Local Structure Checks:</span>
-                  <span className="font-bold text-emerald-600">Checks Passed</span>
+                  <span className={`font-bold ${localAuditSummary.checksPassed === localAuditSummary.totalChecks ? 'text-emerald-600' : 'text-amber-700'}`}>
+                    {localAuditSummary.checksPassed}/{localAuditSummary.totalChecks} Passed
+                  </span>
                 </div>
                 <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <div className="bg-emerald-500 h-full w-full rounded-full" />
+                  <div
+                    className={`h-full rounded-full ${localAuditSummary.checksPassed === localAuditSummary.totalChecks ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                    style={{ width: `${localAuditSummary.passPct}%` }}
+                  />
                 </div>
               </div>
 
@@ -775,9 +861,15 @@ export default function EasyTaxFilingPanel({
                           ₹{c.totalAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                         </TableCell>
                         <TableCell className="text-center">
-                          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
-                            Verified
-                          </Badge>
+                          {validateGstin(c.gstin).valid ? (
+                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">
+                              Format OK
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px]">
+                              Check GSTIN
+                            </Badge>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}

@@ -35,8 +35,10 @@ import {
   Legend,
   BarChart
 } from 'recharts';
-import { InventoryItem } from '../types';
+import { InventoryItem, Staff } from '../types';
 import { Language } from '../locales';
+import { guardAction, AuditLogWriter } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 
 export interface ProductionHistoryRecord {
   id: string;
@@ -69,6 +71,8 @@ export interface ReorderHistoryRecord {
 interface ProductionReorderHistoryPanelProps {
   inventory: InventoryItem[];
   language?: Language;
+  currentUser?: Staff;
+  addAuditLog?: AuditLogWriter;
   adaptiveSettings: Record<string, number>;
   onApplyAdaptiveSettings: (settings: Record<string, number>) => void;
 }
@@ -139,10 +143,19 @@ export const DEFAULT_REORDER_HISTORY: ReorderHistoryRecord[] = generateDefaultRe
 
 export default function ProductionReorderHistoryPanel({
   inventory,
-  language: _language = 'en',
+  language = 'en',
+  currentUser,
+  addAuditLog,
   adaptiveSettings,
   onApplyAdaptiveSettings
 }: ProductionReorderHistoryPanelProps) {
+  const resetLogsGate = useActionGate(currentUser, 'resetProductionLogs', language);
+  const logProdGate = useActionGate(currentUser, 'logProductionRun', language);
+  const deleteProdGate = useActionGate(currentUser, 'deleteProductionRecord', language);
+  const logReorderGate = useActionGate(currentUser, 'logReorderFeedback', language);
+  const deleteReorderGate = useActionGate(currentUser, 'deleteReorderRecord', language);
+  const adaptiveGate = useActionGate(currentUser, 'toggleAdaptiveMultipliers', language);
+
   // Local active panel division ('production' or 'predictions' or 'closed_loop')
   const [activeTab, setActiveTab] = useState<'production' | 'predictions' | 'adaptive'>('production');
 
@@ -188,16 +201,23 @@ export default function ProductionReorderHistoryPanel({
 
   // Reset utilities
   const handleResetData = () => {
+    if (!guardAction({ user: currentUser, action: 'resetProductionLogs', addAuditLog, language })) {
+      return;
+    }
     if (window.confirm('Are you sure you want to restore the history logs database back to its factory default prefilled historical points?')) {
       setProductionHistory(DEFAULT_PRODUCTION_HISTORY);
       setReorderHistory(DEFAULT_REORDER_HISTORY);
       onApplyAdaptiveSettings({});
+      addAuditLog?.('Factory Reset Logs', 'ProductionHistory', 'ALL', 'Restored production and reorder history logs to factory defaults.');
     }
   };
 
   // Add Production Run Handler
   const handleAddProductionRun = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'logProductionRun', addAuditLog, language })) {
+      return;
+    }
     const item = inventory.find(i => i.id === prodItemId);
     if (!item) return;
 
@@ -244,6 +264,9 @@ export default function ProductionReorderHistoryPanel({
   // Add Reorder Prediction Feedback handler
   const handleAddReorderRecord = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'logReorderFeedback', addAuditLog, language })) {
+      return;
+    }
     const item = inventory.find(i => i.id === predictItemId);
     if (!item) return;
 
@@ -273,6 +296,7 @@ export default function ProductionReorderHistoryPanel({
     };
 
     setReorderHistory([newRecord, ...reorderHistory]);
+    addAuditLog?.('Log Reorder Feedback', 'ReorderHistory', newRecord.id, `Logged reorder accuracy feedback for ${item.name}`);
     setShowAddPredict(false);
 
     // Clear fields
@@ -283,11 +307,19 @@ export default function ProductionReorderHistoryPanel({
   };
 
   const handleDeleteProductionRun = (id: string) => {
+    if (!guardAction({ user: currentUser, action: 'deleteProductionRecord', addAuditLog, language })) {
+      return;
+    }
     setProductionHistory(productionHistory.filter(r => r.id !== id));
+    addAuditLog?.('Delete Production Record', 'ProductionHistory', id, `Deleted production costing run ${id}`);
   };
 
   const handleDeleteReorderRecord = (id: string) => {
+    if (!guardAction({ user: currentUser, action: 'deleteReorderRecord', addAuditLog, language })) {
+      return;
+    }
     setReorderHistory(reorderHistory.filter(r => r.id !== id));
+    addAuditLog?.('Delete Reorder Record', 'ReorderHistory', id, `Deleted reorder accuracy record ${id}`);
   };
 
 
@@ -506,6 +538,9 @@ export default function ProductionReorderHistoryPanel({
   }, [adaptiveSettings]);
 
   const toggleAdaptiveSettings = () => {
+    if (!guardAction({ user: currentUser, action: 'toggleAdaptiveMultipliers', addAuditLog, language })) {
+      return;
+    }
     if (activeAdaptiveModifiersCount > 0) {
       // Clear settings
       onApplyAdaptiveSettings({});
@@ -544,9 +579,11 @@ export default function ProductionReorderHistoryPanel({
         <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
           <Button 
             onClick={handleResetData}
+            disabled={!resetLogsGate.allowed}
+            title={!resetLogsGate.allowed ? resetLogsGate.reason : undefined}
             variant="outline" 
             size="xs"
-            className="text-[10px] h-8.5 font-bold text-slate-500 border-slate-200 hover:bg-slate-55 rounded-xl cursor-pointer"
+            className="text-[10px] h-8.5 font-bold text-slate-500 border-slate-200 hover:bg-slate-55 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RotateCcw size={12} className="mr-1" /> Factory Reset Logs
           </Button>
@@ -737,8 +774,10 @@ export default function ProductionReorderHistoryPanel({
                     <span>Manual Log System</span>
                     <Button 
                       onClick={() => setShowAddProd(!showAddProd)}
+                      disabled={!logProdGate.allowed}
+                      title={!logProdGate.allowed ? logProdGate.reason : undefined}
                       size="xs" 
-                      className="px-2 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-lg border border-indigo-100 cursor-pointer"
+                      className="px-2 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-lg border border-indigo-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Plus size={10} className="mr-0.5" /> {showAddProd ? 'Close Form' : 'Log Production'}
                     </Button>
@@ -827,7 +866,7 @@ export default function ProductionReorderHistoryPanel({
                         </div>
                       </div>
 
-                      <Button type="submit" size="xs" className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer">
+                      <Button type="submit" size="xs" disabled={!logProdGate.allowed} title={!logProdGate.allowed ? logProdGate.reason : undefined} className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                         Save Costing Run
                       </Button>
                     </form>
@@ -895,10 +934,11 @@ export default function ProductionReorderHistoryPanel({
                         <TableCell className="text-center pr-6">
                           <Button 
                             onClick={() => handleDeleteProductionRun(item.id)}
+                            disabled={!deleteProdGate.allowed}
                             variant="outline" 
                             size="xs"
-                            className="p-1 h-7 text-red-500 border-red-100 hover:bg-red-50 rounded-lg cursor-pointer"
-                            title="Delete historic record"
+                            className="p-1 h-7 text-red-500 border-red-100 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={!deleteProdGate.allowed ? deleteProdGate.reason : 'Delete historic record'}
                           >
                             <Trash2 size={12} />
                           </Button>
@@ -1051,8 +1091,10 @@ export default function ProductionReorderHistoryPanel({
                     <span>Add Predict Record</span>
                     <Button 
                       onClick={() => setShowAddPredict(!showAddPredict)}
+                      disabled={!logReorderGate.allowed}
+                      title={!logReorderGate.allowed ? logReorderGate.reason : undefined}
                       size="xs" 
-                      className="px-2 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-lg border border-indigo-100 cursor-pointer"
+                      className="px-2 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-lg border border-indigo-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <Plus size={10} className="mr-0.5" /> {showAddPredict ? 'Close Form' : 'Log Feedback'}
                     </Button>
@@ -1114,7 +1156,7 @@ export default function ProductionReorderHistoryPanel({
                         />
                       </div>
 
-                      <Button type="submit" size="xs" className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer">
+                      <Button type="submit" size="xs" disabled={!logReorderGate.allowed} title={!logReorderGate.allowed ? logReorderGate.reason : undefined} className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                         Save Accuracy Audit
                       </Button>
                     </form>
@@ -1184,9 +1226,11 @@ export default function ProductionReorderHistoryPanel({
                         <TableCell className="text-center pr-6">
                           <Button 
                             onClick={() => handleDeleteReorderRecord(record.id)}
+                            disabled={!deleteReorderGate.allowed}
+                            title={!deleteReorderGate.allowed ? deleteReorderGate.reason : 'Delete reorder record'}
                             variant="outline" 
                             size="xs"
-                            className="p-1 h-7 text-red-500 border-red-100 hover:bg-red-50 rounded-lg cursor-pointer"
+                            className="p-1 h-7 text-red-500 border-red-100 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Trash2 size={12} />
                           </Button>
@@ -1224,7 +1268,9 @@ export default function ProductionReorderHistoryPanel({
             <div className="z-10 flex flex-col items-stretch sm:items-end flex-shrink-0 w-full sm:w-auto gap-2">
               <Button 
                 onClick={toggleAdaptiveSettings}
-                className={`h-11 px-5 font-black text-xs uppercase cursor-pointer rounded-2xl transition hover:opacity-90 flex items-center justify-center gap-2 ${
+                disabled={!adaptiveGate.allowed}
+                title={!adaptiveGate.allowed ? adaptiveGate.reason : undefined}
+                className={`h-11 px-5 font-black text-xs uppercase cursor-pointer rounded-2xl transition hover:opacity-90 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ${
                   activeAdaptiveModifiersCount > 0 
                     ? 'bg-red-650 hover:bg-red-700 text-white border border-red-700' 
                     : 'bg-teal-500 hover:bg-teal-600 text-slate-900 font-sans border-t border-teal-400'

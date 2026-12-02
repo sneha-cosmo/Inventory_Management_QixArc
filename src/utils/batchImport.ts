@@ -41,8 +41,6 @@ export function calculateExpiryStatus(expiryDateStr: string, referenceDate: Date
   badgeClass: string;
 } {
   const expiryTime = Clock.parse(expiryDateStr);
-  const refTime = referenceDate.getTime();
-  
   if (isNaN(expiryTime)) {
     return {
       diffDays: 0,
@@ -53,8 +51,7 @@ export function calculateExpiryStatus(expiryDateStr: string, referenceDate: Date
     };
   }
 
-  const diffTime = expiryTime - refTime;
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const diffDays = Clock.diffInDays(expiryDateStr, referenceDate);
 
   if (diffDays <= 0) {
     const statusLabel = `Expired (${Math.abs(diffDays)}d ago)`;

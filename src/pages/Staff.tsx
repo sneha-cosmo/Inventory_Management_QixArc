@@ -6,6 +6,7 @@ import { Language } from '../locales';
 
 export default function StaffPage({
   canManageStaff,
+  currentUser,
   staff,
   onUpdateStaff,
   onAddStaff,
@@ -14,8 +15,9 @@ export default function StaffPage({
   onSimulateSwitchUser
 }: {
   canManageStaff: boolean;
+  currentUser?: Staff;
   staff: Staff[];
-  onUpdateStaff: React.Dispatch<React.SetStateAction<Staff[]>>;
+  onUpdateStaff: (updatedStaff: Staff[]) => void;
   onAddStaff: (newS: Staff) => void;
   addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
   language: Language;
@@ -41,6 +43,7 @@ export default function StaffPage({
   return (
     <RoleStaffManagementPanel
       staff={staff}
+      currentUser={currentUser}
       onUpdateStaff={onUpdateStaff}
       onAddStaff={onAddStaff}
       addAuditLog={addAuditLog}

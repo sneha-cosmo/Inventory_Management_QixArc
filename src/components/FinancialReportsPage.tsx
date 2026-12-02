@@ -34,8 +34,9 @@ import {
   AreaChart,
   Area
 } from 'recharts';
-import { InventoryItem, ProductionOrder, PurchaseOrder, SalesOrder, Customer, VarianceAnalysis, Batch, Category } from '../types';
+import { InventoryItem, ProductionOrder, PurchaseOrder, SalesOrder, Customer, VarianceAnalysis, Batch, Category, Staff } from '../types';
 import { Language } from '../locales';
+import { AuditLogWriter } from '../rules/permissions';
 import FifoValuationPanel from './FifoValuationPanel';
 import SalesForecastingPanel from './SalesForecastingPanel';
 import CategorySalesPanel from './CategorySalesPanel';
@@ -52,6 +53,8 @@ interface FinancialReportsPageProps {
   batches: Batch[];
   categories: Category[];
   language?: Language;
+  currentUser?: Staff;
+  addAuditLog?: AuditLogWriter;
   adaptiveSettings?: Record<string, number>;
   onApplyAdaptiveSettings?: (settings: Record<string, number>) => void;
 }
@@ -66,6 +69,8 @@ export default function FinancialReportsPage({
   categories,
   batches,
   language = 'en',
+  currentUser,
+  addAuditLog,
   adaptiveSettings = {},
   onApplyAdaptiveSettings = () => {}
 }: FinancialReportsPageProps) {
@@ -1110,6 +1115,8 @@ export default function FinancialReportsPage({
         <ProductionReorderHistoryPanel 
           inventory={inventory}
           language={language}
+          currentUser={currentUser}
+          addAuditLog={addAuditLog}
           adaptiveSettings={adaptiveSettings}
           onApplyAdaptiveSettings={onApplyAdaptiveSettings}
         />

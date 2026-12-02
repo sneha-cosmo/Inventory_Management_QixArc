@@ -40,8 +40,10 @@ import {
 import { InventoryItem, Warehouse, StockLevel, StockTransfer, BranchSyncStatus, EwayBill, Staff } from '../types';
 import { Language } from '../locales';
 import { Clock } from '../rules/clock';
+import { ewayBillCountdown, transferTransitStatus } from '../rules/derived';
 import { determineEwbApplicability, createDeliveryChallanForTransfer } from '../rules/ewayBill';
-import { getRoleDefaultSwitches } from '../rules/permissions';
+import { getRoleDefaultSwitches, guardAction, AuditLogWriter } from '../rules/permissions';
+import { useActionGate } from '../hooks/useInventoryStore';
 import EwayBillPanel, { EwayBillGeneratePayload, EwayBillVehicleUpdatePayload, EwayBillCancelPayload } from './EwayBillPanel';
 import DeliveryChallanModal from './DeliveryChallanModal';
 
@@ -57,12 +59,15 @@ interface BranchSyncTransferPageProps {
   onSyncBranch: (warehouseId: string) => void;
   onSyncAllBranches: () => void;
   checkPermission: (perm: string) => boolean;
+  addAuditLog?: AuditLogWriter;
   ewayBills?: EwayBill[];
   currentUser?: Staff;
   language?: Language;
   onGenerateEwb?: (transfer: StockTransfer, payload: EwayBillGeneratePayload) => Promise<void>;
   onUpdateEwbVehicle?: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
   onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
+  now?: Date;
+  stuckTransferDays?: number;
 }
 
 export default function BranchSyncTransferPage({
@@ -76,14 +81,23 @@ export default function BranchSyncTransferPage({
   onUpdateTransferStatus,
   onSyncBranch,
   onSyncAllBranches,
-  checkPermission,
+  checkPermission: _checkPermission,
+  addAuditLog,
   ewayBills = [],
   currentUser,
   language = 'en',
   onGenerateEwb,
   onUpdateEwbVehicle,
-  onCancelEwb
+  onCancelEwb,
+  now,
+  stuckTransferDays = 3
 }: BranchSyncTransferPageProps) {
+  const effectiveNow = now ?? Clock.getCurrentDate();
+  const syncAllGate = useActionGate(currentUser, 'syncAllBranches', language);
+  const syncBranchGate = useActionGate(currentUser, 'syncBranch', language);
+  const createWarehouseGate = useActionGate(currentUser, 'createWarehouse', language);
+  const createTransferGate = useActionGate(currentUser, 'createStockTransfer', language);
+  const updateTransferGate = useActionGate(currentUser, 'updateTransferStatus', language);
   const [activeSubTab, setActiveSubTab] = useState<'transfers' | 'matrix' | 'sync'>('transfers');
   const [activeTransferForEwb, setActiveTransferForEwb] = useState<StockTransfer | null>(null);
   const [activeTransferForChallan, setActiveTransferForChallan] = useState<StockTransfer | null>(null);
@@ -115,13 +129,12 @@ export default function BranchSyncTransferPage({
 
   // Multi-branch Sync Simulation
   const handlePerformSyncAll = () => {
-    if (!checkPermission('editInventory')) {
-      alert("🔒 Security notification: Your role doesn't authorize starting global multi-node synchronization cycles. Contact the regional coordinator.");
+    if (!guardAction({ user: currentUser, action: 'syncAllBranches', addAuditLog, language })) {
       return;
     }
     setSyncingAll(true);
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Initiating Global synchronized reconciliation cycle...`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Running in-memory branch sync preview...`,
       ...prev
     ]);
 
@@ -129,51 +142,58 @@ export default function BranchSyncTransferPage({
       onSyncAllBranches();
       setSyncingAll(false);
       setSyncLogs(prev => [
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Global Sync complete: Synchronized catalog schemas, verified hash keys, updated regional storage profiles. Inter-depot parity is 100%.`,
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] 📍 Mumbai: Latency 38ms | Status: ACTIVE`,
-        `[${Clock.getCurrentDate().toLocaleTimeString()}] 📍 Pune: Latency 45ms | Status: ACTIVE`,
+        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Simulated in-memory sync complete (demo mode — no remote server or cloud connection).`,
         ...prev
       ]);
-      alert("🌀 Deep parity synchronization complete! Remote regional branches are successfully synced with local headquarters.");
+      alert("Simulated in-memory multi-branch sync complete (demo mode — no remote server connection).");
     }, 1800);
   };
 
   const handlePerformSyncSingle = (whId: string, whName: string) => {
+    if (!guardAction({ user: currentUser, action: 'syncBranch', addAuditLog, language })) {
+      return;
+    }
     onSyncBranch(whId);
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] ⚡ Reconnecting branch cluster [${whName}] - validating local transaction buffer...`,
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Parity established for [${whName}]. Transaction ledger successfully verified with central hub.`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Updating local sync timestamp for [${whName}] (in-memory demo mode)...`,
       ...prev
     ]);
-    alert(`🌀 Regional branch [${whName}] sync complete! Local on-hand changes pushed to regional API.`);
+    alert(`Simulated in-memory branch sync complete for [${whName}] (demo mode — no external API call).`);
   };
 
   // Create Custom Warehouse / Node Registration
   const [openNewBranchDialog, setOpenNewBranchDialog] = useState(false);
-  const [newBranchForm, setNewBranchForm] = useState({ name: '', location: '' });
+  const [newBranchForm, setNewBranchForm] = useState({ name: '', location: '', city: '' });
 
   const handleCreateBranch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'createWarehouse', addAuditLog, language })) {
+      return;
+    }
     if (!newBranchForm.name || !newBranchForm.location) return;
 
     onAddWarehouse({
       id: `wh-${Clock.getCurrentDate().getTime()}`,
       name: newBranchForm.name,
-      location: newBranchForm.location
+      location: newBranchForm.location,
+      city: newBranchForm.city.trim() || newBranchForm.location.trim()
     });
 
     setOpenNewBranchDialog(false);
-    setNewBranchForm({ name: '', location: '' });
+    setNewBranchForm({ name: '', location: '', city: '' });
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] 🏢 Registered new node: "${newBranchForm.name}" at location "${newBranchForm.location}". Intraday sync initialized.`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Added local warehouse node "${newBranchForm.name}" (${newBranchForm.location}) in simulation mode.`,
       ...prev
     ]);
-    alert(`🏢 New branch node successfully provisioned. Regional connection set to 'Pending Sync'.`);
+    alert(`New warehouse node added to local session (simulation mode).`);
   };
 
   // Handle Transfer Submit
   const handleTransferSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!guardAction({ user: currentUser, action: 'createStockTransfer', addAuditLog, language })) {
+      return;
+    }
     const qtyNum = Number(newTransfer.quantity);
     if (!newTransfer.itemId || !newTransfer.sourceWarehouseId || !newTransfer.destWarehouseId || qtyNum <= 0) {
       alert("⚠️ Valid physical details required: please choose items and enter a positive quantity.");
@@ -233,7 +253,7 @@ export default function BranchSyncTransferPage({
     });
 
     setSyncLogs(prev => [
-      `[${Clock.getCurrentDate().toLocaleTimeString()}] 📤 Created transfer request ${serialNum} for ${qtyNum}x of ${itemName}. Standing in verification queue.`,
+      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] 📤 Created transfer request ${serialNum} for ${qtyNum}x of ${itemName}. Standing in verification queue.`,
       ...prev
     ]);
     alert(`📤 Stock transfer initiated! Shipment created in "Pending" status under ${serialNum}. Click "Dispatch" to release cargo.`);
@@ -397,8 +417,9 @@ export default function BranchSyncTransferPage({
 
           <Button 
             onClick={handlePerformSyncAll}
-            disabled={syncingAll}
-            className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold h-9 px-3.5 shadow-sm"
+            disabled={syncingAll || !syncAllGate.allowed}
+            title={!syncAllGate.allowed ? syncAllGate.reason : undefined}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold h-9 px-3.5 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCcw className={`w-3.5 h-3.5 mr-1.5 ${syncingAll ? 'animate-spin' : ''}`} /> Sync Nodes
           </Button>
@@ -474,8 +495,8 @@ export default function BranchSyncTransferPage({
             </div>
 
             {/* Dialog Trigger to dispatch new transfer */}
-            <Dialog open={openTransferDialog} onOpenChange={setOpenTransferDialog}>
-              <DialogTrigger render={<Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs py-1.5 px-3 h-9 shadow-sm" />}>
+            <Dialog open={openTransferDialog} onOpenChange={(open) => { if (open && !createTransferGate.allowed) return; setOpenTransferDialog(open); }}>
+              <DialogTrigger render={<Button disabled={!createTransferGate.allowed} title={!createTransferGate.allowed ? createTransferGate.reason : undefined} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs py-1.5 px-3 h-9 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed" />}>
                 <Plus size={16} className="mr-1.5" /> Create Stock Transfer
               </DialogTrigger>
               <DialogContent className="max-w-md bg-white">
@@ -742,27 +763,13 @@ export default function BranchSyncTransferPage({
                               {trf.status.toUpperCase()}
                             </Badge>
 
-                            {/* In-Transit Validity Link & Expiry Indicator */}
+                            {/* In-Transit Delay & E-Way Bill Validity Indicator */}
                             {trf.status === 'transit' && (() => {
+                              const transitMeta = transferTransitStatus(trf, effectiveNow, stuckTransferDays);
                               const ewb = ewayBills.find(b => b.documentRefId === trf.id && b.status === 'ACT');
-                              if (ewb) {
-                                const now = Clock.getCurrentDate().getTime();
-                                const exp = Clock.parse(ewb.validUpto);
-                                const diffHours = (exp - now) / (1000 * 60 * 60);
-                                const isPast = diffHours <= 0;
-                                if (isPast) {
-                                  return (
-                                    <span className="text-[9px] font-black text-rose-600 block mt-1 animate-pulse">
-                                      ⚠️ EXPIRED in Transit
-                                    </span>
-                                  );
-                                }
-                                return (
-                                  <span className="text-[9px] font-mono text-amber-700 font-bold block mt-0.5">
-                                    Expires in {Math.ceil(diffHours)}h
-                                  </span>
-                                );
-                              } else {
+                              const ewbMeta = ewb ? ewayBillCountdown(ewb, effectiveNow) : null;
+                              let ewbMissing = false;
+                              if (!ewb) {
                                 const sourceWh = warehouses.find(w => w.id === trf.sourceWarehouseId);
                                 const destWh = warehouses.find(w => w.id === trf.destWarehouseId);
                                 const app = determineEwbApplicability({
@@ -773,15 +780,32 @@ export default function BranchSyncTransferPage({
                                   toGstin: destWh?.gstin,
                                   consignmentValue: trf.quantity * 100
                                 });
-                                if (app.requirement === 'Required') {
-                                  return (
-                                    <span className="text-[9px] font-bold text-amber-600 block mt-0.5">
+                                ewbMissing = app.requirement === 'Required';
+                              }
+                              return (
+                                <div className="space-y-0.5 mt-1">
+                                  {transitMeta.isDelayed && (
+                                    <span className="inline-block text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                                      In transit {transitMeta.daysInTransit}d (delayed)
+                                    </span>
+                                  )}
+                                  {ewbMeta ? (
+                                    ewbMeta.isExpired ? (
+                                      <span className="text-[9px] font-black text-rose-600 block animate-pulse">
+                                        ⚠️ EXPIRED in Transit
+                                      </span>
+                                    ) : (
+                                      <span className="text-[9px] font-mono text-amber-700 font-bold block">
+                                        {ewbMeta.label}
+                                      </span>
+                                    )
+                                  ) : ewbMissing ? (
+                                    <span className="text-[9px] font-bold text-amber-600 block">
                                       EWB Missing
                                     </span>
-                                  );
-                                }
-                                return null;
-                              }
+                                  ) : null}
+                                </div>
+                              );
                             })()}
                           </TableCell>
                           <TableCell className="py-2 text-right pr-6">
@@ -808,8 +832,11 @@ export default function BranchSyncTransferPage({
                                 <>
                                   <Button 
                                     size="xs" 
-                                    className="h-7 text-[10px] font-black bg-amber-500 hover:bg-amber-600 text-white rounded-lg flex items-center gap-1"
+                                    disabled={!updateTransferGate.allowed}
+                                    title={!updateTransferGate.allowed ? updateTransferGate.reason : undefined}
+                                    className="h-7 text-[10px] font-black bg-amber-500 hover:bg-amber-600 text-white rounded-lg flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                                     onClick={() => {
+                                      if (!guardAction({ user: currentUser, action: 'updateTransferStatus', addAuditLog, language })) return;
                                       const sourceWh = warehouses.find(w => w.id === trf.sourceWarehouseId);
                                       const destWh = warehouses.find(w => w.id === trf.destWarehouseId);
                                       const app = determineEwbApplicability({
@@ -827,7 +854,7 @@ export default function BranchSyncTransferPage({
 
                                       onUpdateTransferStatus(trf.id, 'transit');
                                       setSyncLogs(prev => [
-                                        `[${Clock.getCurrentDate().toLocaleTimeString()}] 🚚 Dispatched cargo truck. Transfer ${trf.trackingNumber} status is now IN TRANSIT.`,
+                                        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] 🚚 Dispatched cargo truck. Transfer ${trf.trackingNumber} status is now IN TRANSIT.`,
                                         ...prev
                                       ]);
                                     }}
@@ -837,11 +864,14 @@ export default function BranchSyncTransferPage({
                                   <Button 
                                     size="xs" 
                                     variant="outline" 
-                                    className="h-7 text-[10px] text-rose-600 border-rose-200 hover:bg-rose-50 h-7 rounded-lg"
+                                    disabled={!updateTransferGate.allowed}
+                                    title={!updateTransferGate.allowed ? updateTransferGate.reason : undefined}
+                                    className="h-7 text-[10px] text-rose-600 border-rose-200 hover:bg-rose-50 h-7 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                                     onClick={() => {
+                                      if (!guardAction({ user: currentUser, action: 'updateTransferStatus', addAuditLog, language })) return;
                                       onUpdateTransferStatus(trf.id, 'cancelled');
                                       setSyncLogs(prev => [
-                                        `[${Clock.getCurrentDate().toLocaleTimeString()}] ❌ Cancelled pending transfer request ${trf.trackingNumber}.`,
+                                        `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] ❌ Cancelled pending transfer request ${trf.trackingNumber}.`,
                                         ...prev
                                       ]);
                                     }}
@@ -854,11 +884,14 @@ export default function BranchSyncTransferPage({
                               {trf.status === 'transit' && (
                                 <Button 
                                   size="xs" 
-                                  className="h-7 text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1"
+                                  disabled={!updateTransferGate.allowed}
+                                  title={!updateTransferGate.allowed ? updateTransferGate.reason : undefined}
+                                  className="h-7 text-[10px] font-black bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                                   onClick={() => {
+                                    if (!guardAction({ user: currentUser, action: 'updateTransferStatus', addAuditLog, language })) return;
                                     onUpdateTransferStatus(trf.id, 'received');
                                     setSyncLogs(prev => [
-                                      `[${Clock.getCurrentDate().toLocaleTimeString()}] ✅ Verified receipt for transfer ${trf.trackingNumber}. Destination stock increased, ledger updated.`,
+                                      `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] ✅ Verified receipt for transfer ${trf.trackingNumber}. Destination stock increased, ledger updated.`,
                                       ...prev
                                     ]);
                                   }}
@@ -1014,8 +1047,8 @@ export default function BranchSyncTransferPage({
                   <p className="text-xs text-slate-400 mt-0.5">Physical regional factories, branches, and retail depots currently coupled to central ERP databases.</p>
                 </div>
 
-                <Dialog open={openNewBranchDialog} onOpenChange={setOpenNewBranchDialog}>
-                  <DialogTrigger render={<Button className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs py-1.5 px-3 h-8 shadow-xs" />}>
+                <Dialog open={openNewBranchDialog} onOpenChange={(open) => { if (open && !createWarehouseGate.allowed) return; setOpenNewBranchDialog(open); }}>
+                  <DialogTrigger render={<Button disabled={!createWarehouseGate.allowed} title={!createWarehouseGate.allowed ? createWarehouseGate.reason : undefined} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs py-1.5 px-3 h-8 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed" />}>
                     <Plus className="w-3.5 h-3.5 mr-1" /> Register Regional Node
                   </DialogTrigger>
                   <DialogContent className="max-w-md bg-white">
@@ -1051,6 +1084,17 @@ export default function BranchSyncTransferPage({
                             required
                           />
                         </div>
+
+                        <div className="space-y-1.5">
+                          <Label className="font-bold text-slate-700">City (for E-Invoice Loc)</Label>
+                          <Input 
+                            placeholder="E.g., New Delhi" 
+                            className="h-9 rounded-xl border-slate-200 text-xs"
+                            value={newBranchForm.city}
+                            onChange={e => setNewBranchForm({ ...newBranchForm, city: e.target.value })}
+                            required
+                          />
+                        </div>
                       </div>
 
                       <DialogFooter>
@@ -1066,7 +1110,7 @@ export default function BranchSyncTransferPage({
                 {warehouses.map(wh => {
                   const statusObj = syncStatuses.find(s => s.warehouseId === wh.id) || {
                     warehouseId: wh.id,
-                    lastSyncedAt: Clock.getCurrentDate().toLocaleDateString(),
+                    lastSyncedAt: Clock.formatDisplayDate(effectiveNow),
                     syncStatus: 'synced',
                     unresolvedChangesCount: 0,
                     latencyMs: 42
@@ -1130,10 +1174,12 @@ export default function BranchSyncTransferPage({
                           <Button 
                             variant="outline" 
                             size="xs" 
-                            className="h-7 text-[10px] font-bold border-indigo-200 text-indigo-600 hover:bg-indigo-50"
+                            disabled={!syncBranchGate.allowed}
+                            title={!syncBranchGate.allowed ? syncBranchGate.reason : undefined}
+                            className="h-7 text-[10px] font-bold border-indigo-200 text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 disabled:cursor-not-allowed"
                             onClick={() => handlePerformSyncSingle(wh.id, wh.name)}
                           >
-                            <RefreshCcw className="w-3 h-3 mr-1" /> Recontile
+                            <RefreshCcw className="w-3 h-3 mr-1" /> Reconcile
                           </Button>
                         </div>
                       </CardContent>
@@ -1243,6 +1289,7 @@ export default function BranchSyncTransferPage({
                 vehicleNumber={trf.vehicleNumber}
                 approxDistanceKm={trf.approxDistanceKm || 150}
                 existingEwb={existingEwb}
+                now={effectiveNow}
                 currentUser={currentUser || { id: 'usr-1', name: 'User', role: 'admin', email: 'user@company.com', permissions: getRoleDefaultSwitches('admin') }}
                 language={language}
                 onGenerate={(payload) => onGenerateEwb ? onGenerateEwb(trf, payload) : Promise.resolve()}

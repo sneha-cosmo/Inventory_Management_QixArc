@@ -73,10 +73,10 @@ VITE_GST_PROVIDER=mock
 ### Sales Orders & Invoicing:
 1. In the **Sales Orders** page, orders reside in `pending` until physically dispatched.
 2. While `pending`, viewing the order's generated invoice opens the **E-Way Bill Panel**:
-   - Displays statutory readiness checks (HSN code length, valid PIN codes, warehouse & customer addresses, transport mode, vehicle plate format).
-   - Shows applicability determination (e.g., *Mandatory: Inter-state consignment > ₹50,000*).
+   - Displays statutory readiness checks (15-character GSTIN format **and official mod-36 check character**, HSN code length, valid PIN codes, warehouse & customer addresses, transport mode, vehicle plate format).
+   - Shows applicability determination (e.g., *Mandatory: Inter-state consignment > ₹50,000*) and live validity countdown (`ewayBillCountdown` refreshed by `useNow()`).
    - Generates a simulated EWB or Delivery Challan.
-   - Provides a watermarked print preview modal (`SANDBOX - NOT A REAL E-WAY BILL`).
+   - Prints via a dedicated hidden iframe (`src/utils/printElement.ts`) with an **Open printable page** fallback while preserving the **"SANDBOX - NOT A REAL E-WAY BILL"** watermark on paper (`docs/print-checklist.md`).
 3. When clicking **"Mark Shipped"**, if an E-Way Bill is **Required** and missing, a non-blocking confirmation warning alerts the operator before proceeding.
 
 ### Branch Sync & Stock Transfers:

@@ -17,8 +17,8 @@ function collectSourceFiles(dir: string): string[] {
   return results;
 }
 
-describe('GST & Accounting Wording Honesty Audit', () => {
-  it('defines GSTR-1 STRUCTURE and not-certified notice in both English and Tamil', () => {
+describe('GST, E-Invoice & Accounting Wording Honesty Audit', () => {
+  it('defines honest GST, Tally, and E-Invoice simulation disclaimers in both English and Tamil', () => {
     expect(LOCALES.en.gstr1Structure).toBe('GSTR-1 STRUCTURE');
     expect(LOCALES.ta.gstr1Structure).toBeTruthy();
     expect(LOCALES.ta.gstr1Structure).not.toBe(LOCALES.en.gstr1Structure);
@@ -31,9 +31,17 @@ describe('GST & Accounting Wording Honesty Audit', () => {
 
     expect(LOCALES.en.tallyXmlExportSimulated).toBe('TALLY XML EXPORT (SIMULATED)');
     expect(LOCALES.ta.tallyXmlExportSimulated).toBeTruthy();
+
+    expect(LOCALES.en.einvoiceSimulatedBadge).toBe('SIMULATED IRN (LOCAL SHA-256)');
+    expect(LOCALES.ta.einvoiceSimulatedBadge).toBeTruthy();
+    expect(LOCALES.ta.einvoiceSimulatedBadge).not.toBe(LOCALES.en.einvoiceSimulatedBadge);
+
+    expect(LOCALES.en.einvoiceNotSignedLabel).toBe('SIMULATED — NOT NIC SIGNED');
+    expect(LOCALES.ta.einvoiceNotSignedLabel).toBeTruthy();
+    expect(LOCALES.ta.einvoiceNotSignedLabel).not.toBe(LOCALES.en.einvoiceNotSignedLabel);
   });
 
-  it('contains no compliance or live-gateway overclaim badges in src/', () => {
+  it('contains no compliance, IRP signature, or live-gateway overclaim phrases in src/', () => {
     const srcFiles = collectSourceFiles(path.resolve(process.cwd(), 'src'));
     const bannedPhrases = [
       'GSTR-1 COMPLIANT',
@@ -43,7 +51,15 @@ describe('GST & Accounting Wording Honesty Audit', () => {
       'Tax & Audit Compliant',
       'GAAP & Ind AS 2 Compliant',
       'IRP and GST-compliant computer generated invoice',
-      'cryptographically signed at the NIC portal'
+      'cryptographically signed at the NIC portal',
+      'IRP SIGNED',
+      'E-Invoice / IRN Active',
+      'GSTR portal block',
+      'TallyPrime gateway',
+      'Tally Gateway live log-trace',
+      'pushed to regional API',
+      'SHA256_VERIFIED',
+      'GOVERNMENT OF INDIA / STATE TAX DEPARTMENT'
     ];
 
     const violations: string[] = [];
