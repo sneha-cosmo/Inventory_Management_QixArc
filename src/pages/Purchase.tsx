@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Truck, CheckCircle2 } from 'lucide-react';
+import { Plus, Truck, CheckCircle2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -40,7 +40,9 @@ export default function PurchasePage({
   preloadedPOItem,
   onClearPreloadedPO,
   currentUser,
-  now
+  now,
+  searchQuery = '',
+  onClearSearch
 }: {
   purchaseOrders: PurchaseOrder[];
   suppliers: Supplier[];
@@ -54,6 +56,8 @@ export default function PurchasePage({
   onClearPreloadedPO?: () => void;
   currentUser?: Staff;
   now?: Date;
+  searchQuery?: string;
+  onClearSearch?: () => void;
 }) {
   const effectiveNow = now ?? AppClock.getCurrentDate();
   const [openPO, setOpenPO] = useState(false);
@@ -146,9 +150,47 @@ export default function PurchasePage({
     setReceivingPO(null);
   };
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredPurchaseOrders = normalizedSearch
+    ? purchaseOrders.filter(po => {
+        if (po.id.toLowerCase().includes(normalizedSearch)) return true;
+        const supplierName = suppliers.find(s => s.id === po.supplierId)?.name || '';
+        if (supplierName.toLowerCase().includes(normalizedSearch)) return true;
+        return po.items.some(line => {
+          const itemObj = inventory.find(i => i.id === line.itemId);
+          return Boolean(
+            itemObj &&
+              (itemObj.name.toLowerCase().includes(normalizedSearch) ||
+                itemObj.sku.toLowerCase().includes(normalizedSearch))
+          );
+        });
+      })
+    : purchaseOrders;
+
   return (
     <div className="space-y-6">
-      <div className="flex justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          {searchQuery && (
+            <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl">
+              <span className="text-sm font-medium text-indigo-700">
+                {language === 'ta' ? 'வடிகட்டப்பட்டது:' : 'Filtering by:'}{' '}
+                <span className="font-bold">{searchQuery}</span>
+              </span>
+              {onClearSearch && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  aria-label="Clear search filter"
+                  className="text-indigo-500 hover:text-indigo-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex justify-end gap-3 ml-auto">
         {canManageSuppliers ? (
           <Button variant="outline" onClick={() => setOpenSup(true)} className="rounded-xl font-bold">
             {language === 'ta' ? 'முன்னோடி சப்ளையர்கள்' : 'Manage Suppliers'}
@@ -178,6 +220,7 @@ export default function PurchasePage({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       <Card className="shadow-sm border-gray-200">
@@ -195,9 +238,10 @@ export default function PurchasePage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {purchaseOrders.map(po => {
+              {filteredPurchaseOrders.map(po => {
                 const isComplete = po.status === 'received';
                 const isPartial = po.status === 'partially_received';
+                const isDraft = po.status === 'draft';
                 const lateness = purchaseOrderLateness(po, effectiveNow);
                 return (
                   <TableRow key={po.id}>
@@ -215,6 +259,7 @@ export default function PurchasePage({
                         <Badge className={
                           isComplete ? 'bg-emerald-100 text-emerald-800' :
                           isPartial ? 'bg-blue-100 text-blue-800' :
+                          isDraft ? 'bg-slate-100 text-slate-700 capitalize' :
                           'bg-amber-100 text-amber-700 capitalize'
                         }>
                           {po.status === 'partially_received' ? 'Partially Received' : po.status}

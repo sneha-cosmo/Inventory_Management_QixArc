@@ -178,7 +178,26 @@ export const LOCALES = {
     sandboxEwbShortDisclaimer: "Sandbox E-Way Bill. Simulated preview, not certified for filing.",
     customerStatementShortDisclaimer: "Customer statement preview. Not a certified statutory ledger.",
     downloadStatementTxt: "Download statement (.txt)",
-    closeDialog: "Close"
+    closeDialog: "Close",
+
+    // Draft PO from Reorder Alert
+    draftPoButton: "Create draft PO",
+    draftPoTitle: "Create Draft Purchase Order",
+    draftPoDescription: "Review suggested supplier, cover days, quantity, and rate before saving a draft PO.",
+    draftPoSupplier: "Supplier",
+    draftPoChooseSupplier: "-- Choose a supplier --",
+    draftPoCoverDays: "Extra days of cover",
+    draftPoQuantity: "Quantity",
+    draftPoRate: "Rate (₹)",
+    draftPoCreate: "Create draft PO",
+    draftPoCurrentStock: "Current stock",
+    draftPoReorderLevel: "Reorder level",
+    draftPoOnOrder: "On-order quantity",
+    draftPoEstimatedTotal: "Estimated total",
+    draftPoBlockedDraftExists: "A draft PO already exists for this item.",
+    draftPoBlockedCoveredByOpenPo: "Open purchase orders already cover the reorder need.",
+    draftPoBlockedNotBelowReorder: "Item stock is currently above its reorder level.",
+    draftPoCreated: "Draft PO created"
   },
   ta: {
     // Navigation
@@ -357,7 +376,26 @@ export const LOCALES = {
     sandboxEwbShortDisclaimer: "மாதிரி மின்-வழி சீட்டு. சோதனை முன்னோட்டம், தாக்கலுக்கு சான்றளிக்கப்படவில்லை.",
     customerStatementShortDisclaimer: "வாடிக்கையாளர் அறிக்கை முன்னோட்டம். சான்றளிக்கப்பட்ட சட்டப்பூர்வ கணக்கேடு அல்ல.",
     downloadStatementTxt: "அறிக்கையைப் பதிவிறக்கு (.txt)",
-    closeDialog: "மூடு"
+    closeDialog: "மூடு",
+
+    // Draft PO from Reorder Alert
+    draftPoButton: "வரைவு கொள்முதல் ஆணையை உருவாக்கு",
+    draftPoTitle: "வரைவு கொள்முதல் ஆணையை உருவாக்கு",
+    draftPoDescription: "வரைவு கொள்முதல் ஆணையைச் சேமிப்பதற்கு முன் பரிந்துரைக்கப்பட்ட வழங்குநர், இருப்பு நாட்கள், அளவு மற்றும் விலையைச் சரிபார்க்கவும்.",
+    draftPoSupplier: "வழங்குநர்",
+    draftPoChooseSupplier: "-- வழங்குநரைத் தேர்ந்தெடுக்கவும் --",
+    draftPoCoverDays: "கூடுதல் இருப்பு நாட்கள்",
+    draftPoQuantity: "அளவு",
+    draftPoRate: "விலை (₹)",
+    draftPoCreate: "வரைவு PO உருவாக்கு",
+    draftPoCurrentStock: "தற்போதைய இருப்பு",
+    draftPoReorderLevel: "மறுஆர்டர் வரம்பு",
+    draftPoOnOrder: "ஆர்டரில் உள்ள அளவு",
+    draftPoEstimatedTotal: "மதிப்பிடப்பட்ட மொத்தம்",
+    draftPoBlockedDraftExists: "இந்த பொருளுக்கு ஏற்கனவே வரைவு கொள்முதல் ஆணை உள்ளது.",
+    draftPoBlockedCoveredByOpenPo: "திறந்த கொள்முதல் ஆணைகள் ஏற்கனவே மறுஆர்டர் தேவையை பூர்த்தி செய்கின்றன.",
+    draftPoBlockedNotBelowReorder: "பொருளின் இருப்பு தற்போது மறுஆர்டர் வரம்பிற்கு மேலாக உள்ளது.",
+    draftPoCreated: "வரைவு கொள்முதல் ஆணை உருவாக்கப்பட்டது"
   }
 };
 

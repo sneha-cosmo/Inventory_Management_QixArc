@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -16,18 +16,21 @@ import {
   ArrowLeftRight,
   Clock,
   Users,
-  FlaskConical
+  FlaskConical,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 import { INITIAL_STAFF, INITIAL_AUDIT_LOGS } from './constants';
 import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
+import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
 import { NavButton } from './components/shared/NavButton';
 import { ScannerDialog } from './components/shared/ScannerDialog';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
+import { DraftPoDialog } from './components/DraftPoDialog';
 
 const DashboardPage = lazy(() => import('./pages/Dashboard'));
 const AnalyticsPage = lazy(() => import('./pages/Analytics'));
@@ -108,6 +111,37 @@ export default function App() {
   } = store;
 
   const t = LOCALES[language];
+  const [draftPoItem, setDraftPoItem] = useState<InventoryItem | null>(null);
+  const [draftPoToast, setDraftPoToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!draftPoToast) return;
+    const timer = setTimeout(() => {
+      setDraftPoToast(null);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [draftPoToast]);
+
+  const handleConfirmDraftPo = (
+    itemId: string,
+    supplierId: string,
+    quantity: number,
+    rate: number
+  ): string | null => {
+    const newPoId = store.handleCreateDraftPoFromAlert(itemId, supplierId, quantity, rate);
+    if (newPoId) {
+      setDraftPoItem(null);
+      setDraftPoToast(`${t.draftPoCreated}: ${newPoId}`);
+      store.handleNotificationActionNavigate({
+        label: t.draftPoButton,
+        actionType: 'reorder_po',
+        targetTab: 'purchase',
+        searchQuery: newPoId,
+        entityId: newPoId
+      });
+    }
+    return newPoId;
+  };
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#1A1A1A] font-sans">
@@ -354,6 +388,9 @@ export default function App() {
               language={language}
               onOpenSettings={() => setIsNotificationSettingsOpen(true)}
               onActionNavigate={store.handleNotificationActionNavigate}
+              inventory={inventory}
+              purchaseOrders={purchaseOrders}
+              onRequestDraftPo={setDraftPoItem}
             />
 
             <ScannerDialog
@@ -390,6 +427,9 @@ export default function App() {
                   varianceAnalysis={varianceAnalysis}
                   totalStats={totalStats}
                   language={language}
+                  purchaseOrders={purchaseOrders}
+                  currentUser={currentUser}
+                  onRequestDraftPo={setDraftPoItem}
                 />
               )}
 
@@ -480,6 +520,8 @@ export default function App() {
                   preloadedPOItem={preloadedPOItem}
                   onClearPreloadedPO={() => setPreloadedPOItem(null)}
                   now={now}
+                  searchQuery={searchQuery}
+                  onClearSearch={() => setSearchQuery('')}
                 />
               )}
 
@@ -634,6 +676,35 @@ export default function App() {
         currentUser={currentUser}
         language={language}
       />
+
+      {/* One-Click Draft PO Dialog */}
+      <DraftPoDialog
+        item={draftPoItem}
+        suppliers={suppliers}
+        purchaseOrders={purchaseOrders}
+        language={language}
+        onClose={() => setDraftPoItem(null)}
+        onCreateDraftPo={handleConfirmDraftPo}
+      />
+
+      {/* Draft PO Confirmation Toast */}
+      {draftPoToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto z-[70] mx-auto sm:mx-0 max-w-md flex items-center justify-between gap-2 rounded-xl bg-slate-900 text-white px-3.5 py-2.5 text-xs shadow-2xl border border-slate-700"
+        >
+          <span className="truncate font-medium">{draftPoToast}</span>
+          <button
+            type="button"
+            aria-label={t.dismiss}
+            onClick={() => setDraftPoToast(null)}
+            className="p-1 text-slate-300 hover:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-slate-400"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

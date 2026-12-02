@@ -526,6 +526,7 @@ export const ACTION_PERMISSION_MAP = {
   bulkImportBatches: { permissions: ['manageBatches'], label: 'Bulk Import Batches' },
   initiateBatchRecall: { permissions: ['executeRecall'], label: 'Initiate Batch Recall' },
   createPurchaseOrder: { permissions: ['createPO'], label: 'Generate Purchase Order' },
+  createDraftPoFromAlert: { permissions: ['createPO'], label: 'Create Draft PO from Reorder Alert' },
   createSupplier: { permissions: ['manageSuppliers'], label: 'Create Supplier' },
   receivePurchaseOrder: { permissions: ['receivePO'], label: 'Receive Goods on PO' },
   createSalesOrder: { permissions: ['createSO'], label: 'Create Sales Order' },

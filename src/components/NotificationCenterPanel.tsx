@@ -5,14 +5,18 @@ import {
   NotificationSeverity,
   UserNotificationState
 } from '../utils/notificationCenter';
-import { Staff } from '../types';
+import { InventoryItem, PurchaseOrder, Staff } from '../types';
 import { LOCALES, Language } from '../locales';
 import { Clock as DomainClock } from '../rules/clock';
+import { useActionGate } from '../hooks/useInventoryStore';
+import { draftPoBlockReason } from '../rules/reorderPo';
+import { getDraftPoBlockTooltip } from './DraftPoDialog';
 import {
   Bell,
   CheckCheck,
   Clock,
   ExternalLink,
+  FilePlus2,
   Filter,
   MoreVertical,
   Package,
@@ -31,6 +35,9 @@ interface NotificationCenterPanelProps {
   language: Language;
   onOpenSettings: () => void;
   onActionNavigate: (action: AppNotification['action']) => void;
+  inventory?: InventoryItem[];
+  purchaseOrders?: PurchaseOrder[];
+  onRequestDraftPo?: (item: InventoryItem) => void;
 }
 
 export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = ({
@@ -40,9 +47,13 @@ export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = (
   currentUser,
   language,
   onOpenSettings,
-  onActionNavigate
+  onActionNavigate,
+  inventory = [],
+  purchaseOrders = [],
+  onRequestDraftPo
 }) => {
   const t = LOCALES[language] || LOCALES.en;
+  const draftPoGate = useActionGate(currentUser, 'createDraftPoFromAlert', language);
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | NotificationCategory>('all');
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
@@ -399,6 +410,52 @@ export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = (
                             <span>{notif.action.label}</span>
                             <ExternalLink size={12} />
                           </button>
+
+                          {(notif.type === 'low_stock' || notif.type === 'out_of_stock') && onRequestDraftPo && (() => {
+                            const matchedItem = inventory.find(i => i.id === notif.entityId);
+                            if (!matchedItem) return null;
+                            const blockReason = draftPoBlockReason(matchedItem, purchaseOrders);
+                            const canClick = draftPoGate.allowed && blockReason === null;
+                            const disabledTooltip = !draftPoGate.allowed
+                              ? draftPoGate.reason
+                              : blockReason
+                                ? getDraftPoBlockTooltip(blockReason, language)
+                                : '';
+
+                            if (canClick) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsOpen(false);
+                                    onRequestDraftPo(matchedItem);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                >
+                                  <FilePlus2 size={12} />
+                                  <span>{t.draftPoButton}</span>
+                                </button>
+                              );
+                            }
+
+                            return (
+                              <div className="relative group inline-block" title={disabledTooltip}>
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-bold cursor-not-allowed opacity-70"
+                                >
+                                  <FilePlus2 size={12} />
+                                  <span>{t.draftPoButton}</span>
+                                </button>
+                                {disabledTooltip && (
+                                  <div className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-56 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                                    {disabledTooltip}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {!isRead ? (
                             <button

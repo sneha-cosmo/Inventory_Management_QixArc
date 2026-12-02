@@ -8,7 +8,8 @@ import {
   Truck,
   ShieldCheck,
   BarChart3,
-  Package
+  Package,
+  FilePlus2
 } from 'lucide-react';
 import {
   BarChart,
@@ -20,11 +21,15 @@ import {
   ResponsiveContainer,
   Legend
 } from 'recharts';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatCard } from '../components/shared/StatCard';
-import { InventoryItem, ReorderPrediction, VarianceAnalysis } from '../types';
+import { InventoryItem, PurchaseOrder, ReorderPrediction, Staff, VarianceAnalysis } from '../types';
 import { LOCALES, Language } from '../locales';
 import { formatCurrency } from '../rules/valuation';
+import { useActionGate } from '../hooks/useInventoryStore';
+import { draftPoBlockReason } from '../rules/reorderPo';
+import { getDraftPoBlockTooltip } from '../components/DraftPoDialog';
 
 export interface DashboardPageProps {
   inventory: InventoryItem[];
@@ -40,6 +45,9 @@ export interface DashboardPageProps {
     netProfit: number;
   };
   language: Language;
+  purchaseOrders?: PurchaseOrder[];
+  currentUser?: Staff;
+  onRequestDraftPo?: (item: InventoryItem) => void;
 }
 
 export default function DashboardPage({
@@ -47,9 +55,13 @@ export default function DashboardPage({
   reorderPredictions,
   varianceAnalysis,
   totalStats,
-  language
+  language,
+  purchaseOrders = [],
+  currentUser,
+  onRequestDraftPo
 }: DashboardPageProps) {
   const t = LOCALES[language];
+  const draftPoGate = useActionGate(currentUser, 'createDraftPoFromAlert', language);
 
   return (
     <div className="space-y-6">
@@ -155,21 +167,64 @@ export default function DashboardPage({
               reorderPredictions.filter(p => p.needsReorder).map(p => {
                 const item = inventory.find(i => i.id === p.itemId);
                 const isCritical = item && item.currentStock < item.minStock;
+                const blockReason = item ? draftPoBlockReason(item, purchaseOrders) : 'not_below_reorder';
+                const canClick = Boolean(item && onRequestDraftPo && draftPoGate.allowed && blockReason === null);
+                const disabledTooltip = !draftPoGate.allowed
+                  ? draftPoGate.reason
+                  : blockReason
+                    ? getDraftPoBlockTooltip(blockReason, language)
+                    : '';
+
                 return (
                   <div
                     key={p.itemId}
-                    className={`p-4 rounded-xl border flex justify-between items-center ${
+                    className={`p-4 rounded-xl border space-y-3 ${
                       isCritical ? 'bg-red-50 border-red-100' : 'bg-orange-50 border-orange-100'
                     }`}
                   >
-                    <div>
-                      <p className={`font-semibold ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>{p.itemName}</p>
-                      <p className={`text-xs ${isCritical ? 'text-red-700' : 'text-orange-700'}`}>Stock: {p.currentStock} | Level: {p.reorderLevel}</p>
+                    <div className="flex justify-between items-center gap-2">
+                      <div className="min-w-0">
+                        <p className={`font-semibold truncate ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>{p.itemName}</p>
+                        <p className={`text-xs ${isCritical ? 'text-red-700' : 'text-orange-700'}`}>Stock: {p.currentStock} | Level: {p.reorderLevel}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-xs font-bold uppercase ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>Reorder</p>
+                        <p className={`text-lg font-bold ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>{p.reorderQuantity}</p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className={`text-xs font-bold uppercase ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>Reorder</p>
-                      <p className={`text-lg font-bold ${isCritical ? 'text-red-900' : 'text-orange-900'}`}>{p.reorderQuantity}</p>
-                    </div>
+
+                    {item && onRequestDraftPo && (
+                      <div className="flex justify-end">
+                        {canClick ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => onRequestDraftPo(item)}
+                            className="h-9 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold gap-1.5"
+                          >
+                            <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{t.draftPoButton}</span>
+                          </Button>
+                        ) : (
+                          <div className="relative group inline-block" title={disabledTooltip}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled
+                              className="h-9 px-3 rounded-xl bg-indigo-600 opacity-50 cursor-not-allowed text-white text-xs font-bold gap-1.5"
+                            >
+                              <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.draftPoButton}</span>
+                            </Button>
+                            {disabledTooltip && (
+                              <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                                {disabledTooltip}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })

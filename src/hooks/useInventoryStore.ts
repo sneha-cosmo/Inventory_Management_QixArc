@@ -80,6 +80,7 @@ import {
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
 import { applyAutoDeliveryRule } from '../rules/derived';
+import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
 import { useNow } from './useNow';
 
 /**
@@ -305,6 +306,8 @@ export function useInventoryStore() {
           itemId: String(action.metadata.itemId),
           quantity: Number(action.metadata.recommendedQty) || 100
         });
+      } else if (action.searchQuery) {
+        setSearchQuery(action.searchQuery);
       }
     } else if (action.actionType === 'item_details' || action.actionType === 'stock_adjustment') {
       setActiveTab(action.targetTab || 'inventory_mgmt');
@@ -989,6 +992,45 @@ export function useInventoryStore() {
     addAuditLog('Create Purchase Order', 'PurchaseOrder', po.id, `PO created for supplier ${suppliers.find(s => s.id === po.supplierId)?.name}`);
   };
 
+  const handleCreateDraftPoFromAlert = (
+    itemId: string,
+    supplierId: string,
+    quantity: number,
+    rate: number
+  ): string | null => {
+    if (!checkActionGate('createDraftPoFromAlert')) return null;
+    if (!isValidDraftPoInput(supplierId, quantity, rate)) return null;
+
+    const item = inventory.find(i => i.id === itemId);
+    const supplier = suppliers.find(s => s.id === supplierId);
+    if (!item || !supplier) return null;
+
+    if (draftPoBlockReason(item, purchaseOrders) !== null) return null;
+
+    const baseId = `PO-${AppClock.getCurrentDate().getTime()}`;
+    const newId = purchaseOrders.some(po => po.id === baseId)
+      ? `${baseId}-${purchaseOrders.length + 1}`
+      : baseId;
+
+    const newPo: PurchaseOrder = {
+      id: newId,
+      supplierId: supplier.id,
+      date: AppClock.getCurrentDateString(),
+      status: 'draft',
+      items: [{ itemId: item.id, quantity, rate, receivedQuantity: 0 }],
+      totalAmount: quantity * rate
+    };
+
+    setPurchaseOrders(prev => [newPo, ...prev]);
+    addAuditLog(
+      'Draft PO created from reorder alert',
+      'PurchaseOrder',
+      newPo.id,
+      `Draft PO ${newPo.id} created for ${item.name} (${item.sku}): ${quantity} ${item.unit} @ ₹${rate} from ${supplier.name} (Total: ₹${newPo.totalAmount.toLocaleString()}).`
+    );
+    return newPo.id;
+  };
+
   const handleAddSupplier = (s: Supplier) => {
     if (!checkActionGate('createSupplier')) return;
     setSuppliers([...suppliers, s]);
@@ -1447,6 +1489,7 @@ export function useInventoryStore() {
     handleAddBatch,
     handleRecallBatch,
     handleAddPO,
+    handleCreateDraftPoFromAlert,
     handleAddSupplier,
     handleReceivePO,
     handleUpdateSOStatus,
