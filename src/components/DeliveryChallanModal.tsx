@@ -1,36 +1,42 @@
 import React, { useRef } from 'react';
-import { Printer, FileText, AlertTriangle, ExternalLink } from 'lucide-react';
+import { FileText, AlertTriangle } from 'lucide-react';
 import { 
   Dialog, 
   DialogContent, 
   DialogDescription, 
-  DialogFooter, 
   DialogHeader, 
   DialogTitle 
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { DeliveryChallan, EwayBill } from '../types';
+import { LOCALES, Language } from '../locales';
 import { Clock } from '../rules/clock';
 import { openPrintablePage, printElement } from '../utils/printElement';
+import { downloadDeliveryChallanPdf } from '../utils/documentPdf';
+import { DocumentActions } from './shared/DocumentActions';
 
 interface DeliveryChallanModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   challan: DeliveryChallan;
   ewayBill?: EwayBill | null;
+  language?: Language;
 }
 
 export default function DeliveryChallanModal({
   open,
   onOpenChange,
   challan,
-  ewayBill
+  ewayBill,
+  language = 'en'
 }: DeliveryChallanModalProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const t = LOCALES[language];
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[90vh] p-0 flex flex-col overflow-hidden">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 min-w-0">
         <DialogHeader>
           <div className="flex justify-between items-center pr-6">
             <DialogTitle className="text-base font-black text-slate-900 flex items-center gap-2">
@@ -148,28 +154,17 @@ export default function DeliveryChallanModal({
           </div>
         </div>
         </div>
+        </div>
 
-        <DialogFooter data-no-print className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => openPrintablePage(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
-          >
-            <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-            Open printable page
-          </Button>
-          <Button
-            size="sm"
-            className="bg-indigo-600 text-white font-bold"
-            onClick={() => void printElement(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
-          >
-            <Printer className="w-4 h-4 mr-1.5" />
-            Print Challan
-          </Button>
-        </DialogFooter>
+        <DocumentActions
+          disclaimer={t.draftChallanShortDisclaimer}
+          language={language}
+          onDownloadPdf={async () => {
+            await downloadDeliveryChallanPdf(challan, ewayBill);
+          }}
+          onPrint={() => printElement(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
+          onOpenPrintablePage={() => openPrintablePage(printRef.current, { title: `Delivery Challan ${challan.challanNumber}` })}
+        />
       </DialogContent>
     </Dialog>
   );

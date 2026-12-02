@@ -2,6 +2,9 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Clock as DomainClock } from '../rules/clock';
 import { invoiceView, summarizeCustomerAging } from '../rules/derived';
 import { openPrintablePage, printElement } from '../utils/printElement';
+import { downloadCustomerStatementPdf } from '../utils/documentPdf';
+import { LOCALES, Language } from '../locales';
+import { DocumentActions } from './shared/DocumentActions';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -22,10 +25,7 @@ import {
   ShoppingBag, 
   CreditCard,
   Search,
-  AlertCircle,
-  Download,
-  Printer,
-  ExternalLink
+  AlertCircle
 } from 'lucide-react';
 import { 
   ResponsiveContainer, 
@@ -44,6 +44,7 @@ interface CustomerHistoryDialogProps {
   salesOrders: SalesOrder[];
   inventory: InventoryItem[];
   now?: Date;
+  language?: Language;
   trigger: React.ReactNode;
 }
 
@@ -54,8 +55,10 @@ export default function CustomerHistoryDialog({
   salesOrders,
   inventory,
   now,
+  language = 'en',
   trigger
 }: CustomerHistoryDialogProps) {
+  const t = LOCALES[language];
   const effectiveNow = now ?? DomainClock.getCurrentDate();
   const printRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -275,6 +278,16 @@ export default function CustomerHistoryDialog({
     document.body.removeChild(link);
   };
 
+  const handleDownloadStatementPdf = async () => {
+    await downloadCustomerStatementPdf({
+      customer,
+      invoices,
+      payments,
+      salesOrders,
+      now: effectiveNow
+    });
+  };
+
   return (
     <div className="inline-block w-full">
       <div onClick={() => setOpen(true)} className="cursor-pointer">
@@ -282,12 +295,12 @@ export default function CustomerHistoryDialog({
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 md:p-6 overflow-hidden">
-          <div ref={printRef} className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
-            
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-hidden">
+          <div className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
+            <div ref={printRef} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header section */}
-            <div className="p-6 bg-[#FAFAFC] border-b border-gray-150 rounded-t-3xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-              <div className="space-y-1.5">
+            <div className="p-4 sm:p-6 bg-[#FAFAFC] border-b border-gray-150 rounded-t-3xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
+              <div className="space-y-1.5 min-w-0">
                 <div className="flex items-center gap-2">
                   <Badge className="bg-indigo-55 bg-indigo-600 text-white font-extrabold text-[10px] tracking-wider uppercase py-0.5 px-2">CUSTOMER ACCOUNT</Badge>
                   {summary.overdueCount > 0 && (
@@ -296,10 +309,10 @@ export default function CustomerHistoryDialog({
                     </Badge>
                   )}
                 </div>
-                <h2 className="text-xl font-black text-slate-900 tracking-tight">{customer.name}</h2>
+                <h2 className="text-xl font-black text-slate-900 tracking-tight truncate">{customer.name}</h2>
                 
                 {/* Contact strip */}
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-slate-500">
                   <span className="flex items-center gap-1.5 font-medium">
                     <Mail size={12} className="text-indigo-600" /> {customer.email}
                   </span>
@@ -319,41 +332,19 @@ export default function CustomerHistoryDialog({
                 </div>
               </div>
 
-              <div data-no-print className="flex flex-wrap gap-2 w-full md:w-auto">
+              <div data-no-print className="flex items-center gap-2 shrink-0">
                 <Button 
-                  onClick={handleDownloadLedger}
-                  variant="outline" 
-                  size="xs" 
-                  className="h-9 text-xs font-bold border-gray-200 text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-1.5"
-                >
-                  <Download size={13} /> Statement (.txt)
-                </Button>
-                <Button
-                  onClick={() => openPrintablePage(printRef.current, { title: `Customer Statement - ${customer.name}` })}
-                  variant="outline"
-                  size="xs"
-                  className="h-9 text-xs font-bold border-gray-200 text-slate-700 hover:bg-slate-50 rounded-xl flex items-center gap-1.5"
-                >
-                  <ExternalLink size={13} /> Open printable page
-                </Button>
-                <Button
-                  onClick={() => void printElement(printRef.current, { title: `Customer Statement - ${customer.name}` })}
-                  size="xs"
-                  className="h-9 px-3.5 text-xs bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 flex items-center gap-1.5"
-                >
-                  <Printer size={13} /> Print Statement
-                </Button>
-                <Button 
+                  type="button"
                   onClick={() => setOpen(false)}
-                  className="h-9 px-4 text-xs bg-slate-900 text-white font-extrabold rounded-xl hover:bg-slate-800"
+                  className="h-10 px-4 text-xs bg-slate-900 text-white font-extrabold rounded-xl hover:bg-slate-800"
                 >
-                  Close
+                  {t.closeDialog}
                 </Button>
               </div>
             </div>
 
             {/* Content area */}
-            <div className="grid grid-cols-1 lg:grid-cols-4 overflow-hidden flex-1 select-none">
+            <div className="grid grid-cols-1 lg:grid-cols-4 overflow-y-auto overflow-x-hidden lg:overflow-hidden flex-1 min-h-0 select-none">
               
               {/* Left Sidebar: Detailed Financial Profile and Visual KPI Metrics */}
               <div className="lg:col-span-1 p-5 border-r border-gray-150 bg-slate-50/50 space-y-5 overflow-y-auto">
@@ -665,11 +656,27 @@ export default function CustomerHistoryDialog({
               
             </div>
 
-            <div className="px-6 py-2.5 border-t border-gray-150 bg-[#FAFAFC] rounded-b-3xl flex justify-between items-center text-[10px] text-slate-500">
+            <div className="hidden print:flex px-6 py-2.5 border-t border-gray-150 bg-[#FAFAFC] justify-between items-center text-[10px] text-slate-500">
               <span>Printed On: {DomainClock.formatDisplayDateTime(effectiveNow)} ({DomainClock.getBusinessTimezone()})</span>
               <span className="italic">Customer statement preview — not a certified statutory accounting ledger.</span>
             </div>
+            </div>
 
+            <DocumentActions
+              disclaimer={t.customerStatementShortDisclaimer}
+              language={language}
+              onDownloadPdf={handleDownloadStatementPdf}
+              onPrint={() => printElement(printRef.current, { title: `Customer Statement - ${customer.name}` })}
+              onOpenPrintablePage={() => openPrintablePage(printRef.current, { title: `Customer Statement - ${customer.name}` })}
+              extraMoreItems={[
+                {
+                  id: 'download-txt',
+                  label: t.downloadStatementTxt,
+                  onSelect: handleDownloadLedger,
+                  icon: 'download'
+                }
+              ]}
+            />
           </div>
         </div>
       )}

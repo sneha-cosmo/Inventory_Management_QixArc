@@ -1329,6 +1329,7 @@ export default function BranchSyncTransferPage({
             onOpenChange={(open) => !open && setActiveTransferForChallan(null)}
             challan={challan}
             ewayBill={ewb}
+            language={language}
           />
         );
       })()}

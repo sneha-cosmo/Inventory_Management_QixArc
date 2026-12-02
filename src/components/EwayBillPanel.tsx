@@ -7,8 +7,7 @@ import {
   RefreshCw, 
   Info, 
   ShieldAlert, 
-  Edit3,
-  ExternalLink
+  Edit3
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -39,8 +38,10 @@ import {
 import { Clock } from '../rules/clock';
 import { ewayBillCountdown } from '../rules/derived';
 import { useActionGate } from '../hooks/useInventoryStore';
-import { Language, tText } from '../locales';
+import { LOCALES, Language, tText } from '../locales';
 import { openPrintablePage, printElement } from '../utils/printElement';
+import { downloadEwayBillPdf } from '../utils/documentPdf';
+import { DocumentActions } from './shared/DocumentActions';
 
 export interface EwayBillGeneratePayload {
   transMode: EwayBillTransportMode;
@@ -673,7 +674,8 @@ export default function EwayBillPanel({
       {/* PRINT / PREVIEW MODAL */}
       {existingEwb && (
         <Dialog open={openPrintModal} onOpenChange={setOpenPrintModal}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[90vh] p-0 flex flex-col overflow-hidden">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4 min-w-0">
             <DialogHeader>
               <div className="flex justify-between items-center pr-6">
                 <DialogTitle className="text-base font-black">
@@ -799,28 +801,17 @@ export default function EwayBillPanel({
                 <span className="italic">SIMULATED PREVIEW — Not certified or issued by NIC</span>
               </div>
             </div>
+            </div>
 
-            <DialogFooter data-no-print className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => setOpenPrintModal(false)}>
-                Close
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openPrintablePage(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
-              >
-                <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-                Open printable page
-              </Button>
-              <Button
-                size="sm"
-                className="bg-indigo-600 text-white font-bold"
-                onClick={() => void printElement(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
-              >
-                <Printer className="w-4 h-4 mr-1.5" />
-                Print / Save PDF
-              </Button>
-            </DialogFooter>
+            <DocumentActions
+              disclaimer={LOCALES[language].sandboxEwbShortDisclaimer}
+              language={language}
+              onDownloadPdf={async () => {
+                await downloadEwayBillPdf(existingEwb);
+              }}
+              onPrint={() => printElement(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
+              onOpenPrintablePage={() => openPrintablePage(printRef.current, { title: `E-Way Bill ${existingEwb.ewbNo}` })}
+            />
           </DialogContent>
         </Dialog>
       )}

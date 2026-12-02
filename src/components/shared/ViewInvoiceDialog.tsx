@@ -2,11 +2,8 @@ import React, { useRef } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Download,
-  ExternalLink,
   Info,
   Package,
-  Printer,
   QrCode,
   RefreshCcw,
   XCircle
@@ -17,7 +14,6 @@ import { Separator } from '@/components/ui/separator';
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogTrigger
 } from '@/components/ui/dialog';
 import {
@@ -60,6 +56,8 @@ import {
 } from '../../rules/einvoice';
 import { useActionGate } from '../../hooks/useInventoryStore';
 import { openPrintablePage, printElement } from '../../utils/printElement';
+import { downloadInvoicePdf } from '../../utils/documentPdf';
+import { DocumentActions, ExportDraftMenu } from './DocumentActions';
 
 export function ViewInvoiceDialog({
   invoice,
@@ -171,6 +169,19 @@ export function ViewInvoiceDialog({
     triggerJsonDownload(sidecar, getNicSimulationSidecarFileName(invoice.id));
   };
 
+  const handleDownloadPdf = async () => {
+    await downloadInvoicePdf({
+      invoice,
+      order,
+      customer,
+      inventory,
+      payments,
+      warehouses,
+      taxSettings,
+      now: effectiveNow
+    });
+  };
+
   const irnMatrix = invoice.irnGenerated && invoice.irn ? buildSimulatedIrnMatrix(invoice.irn, 9) : null;
   const irnButtonDisabledReason = !irnGate.allowed
     ? irnGate.reason
@@ -181,8 +192,9 @@ export function ViewInvoiceDialog({
   return (
     <Dialog>
       <DialogTrigger render={trigger} />
-      <DialogContent className="sm:max-w-[750px] bg-white border-0 shadow-2xl p-0">
-        <div ref={printRef} className="p-8 space-y-6 max-h-[90vh] overflow-y-auto print:p-0 print:max-h-none">
+      <DialogContent className="sm:max-w-[750px] bg-white border-0 shadow-2xl p-0 flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+        <div ref={printRef} className="p-4 sm:p-8 space-y-6 print:p-0">
           {/* Header */}
           <div className="flex justify-between items-start">
             <div className="space-y-1">
@@ -266,28 +278,12 @@ export function ViewInvoiceDialog({
                     Local deterministic SHA-256 simulation (FY {readiness.financialYear}) — not submitted to or
                     cryptographically signed by the NIC IRP.
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5" data-no-print>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownloadNicJson}
-                      className="h-7 text-[11px] border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-lg"
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1.5" />
-                      {t.downloadNicJsonDraft}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownloadSimulationSidecar}
-                      className="h-7 text-[11px] border-amber-200 text-amber-800 hover:bg-amber-50 rounded-lg"
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1.5" />
-                      Simulation Sidecar
-                    </Button>
-                  </div>
+                  <ExportDraftMenu
+                    visible={Boolean(invoice.irnGenerated)}
+                    language={language}
+                    onDownloadNicJson={handleDownloadNicJson}
+                    onDownloadSimulationSidecar={handleDownloadSimulationSidecar}
+                  />
                 </div>
               </div>
             </div>
@@ -330,16 +326,6 @@ export function ViewInvoiceDialog({
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleDownloadNicJson}
-                      className="h-8 text-[11px] border-slate-300 bg-white text-slate-700 hover:bg-slate-50 rounded-xl"
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1" />
-                      NIC JSON
-                    </Button>
                     {!irnButtonDisabledReason ? (
                       <Button
                         type="button"
@@ -676,47 +662,19 @@ export function ViewInvoiceDialog({
               </div>
             )}
 
-          <DialogFooter className="pt-4 border-t border-gray-100 sm:justify-between items-center">
-            <p className="text-[10px] text-gray-500 italic">
-              Computer-generated draft invoice ({t.notCertifiedNotice}).
-            </p>
-            <div data-no-print className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-xl border-gray-200 h-9 text-xs"
-                onClick={handleDownloadNicJson}
-              >
-                <Download className="w-4 h-4 mr-1.5" /> {t.downloadNicJsonDraft}
-              </Button>
-              {invoice.irnGenerated && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="rounded-xl border-amber-200 text-amber-800 hover:bg-amber-50 h-9 text-xs"
-                  onClick={handleDownloadSimulationSidecar}
-                >
-                  <Download className="w-4 h-4 mr-1.5" /> Simulation Sidecar
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                className="rounded-xl border-gray-200 h-9 text-xs"
-                onClick={() => openPrintablePage(printRef.current, { title: `Invoice ${invoice.id}` })}
-              >
-                <ExternalLink className="w-3.5 h-3.5 mr-1.5" /> Open printable page
-              </Button>
-              <Button
-                type="button"
-                className="bg-indigo-600 text-white rounded-xl shadow-lg shadow-indigo-100 h-9 text-xs"
-                onClick={() => void printElement(printRef.current, { title: `Invoice ${invoice.id}` })}
-              >
-                <Printer className="w-4 h-4 mr-1.5" /> Print
-              </Button>
-            </div>
-          </DialogFooter>
+          <p className="hidden print:block pt-4 border-t border-gray-100 text-[10px] text-gray-500 italic">
+            Computer-generated draft invoice ({t.notCertifiedNotice}).
+          </p>
         </div>
+        </div>
+
+        <DocumentActions
+          disclaimer={t.draftInvoiceShortDisclaimer}
+          language={language}
+          onDownloadPdf={handleDownloadPdf}
+          onPrint={() => printElement(printRef.current, { title: `Invoice ${invoice.id}` })}
+          onOpenPrintablePage={() => openPrintablePage(printRef.current, { title: `Invoice ${invoice.id}` })}
+        />
       </DialogContent>
     </Dialog>
   );

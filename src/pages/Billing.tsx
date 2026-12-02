@@ -582,6 +582,7 @@ export default function BillingPage({
                         salesOrders={salesOrders}
                         inventory={inventory}
                         now={effectiveNow}
+                        language={language}
                         trigger={
                           <Button variant="outline" className="w-full text-xs h-8">View Purchase History & Ledger</Button>
                         }

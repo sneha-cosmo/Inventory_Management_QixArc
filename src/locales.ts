@@ -161,7 +161,24 @@ export const LOCALES = {
     einvoiceNotSignedLabel: "SIMULATED — NOT NIC SIGNED",
     einvoiceReadinessTitle: "E-Invoice (IRN) Readiness — Simulation",
     simulateEinvoiceIrn: "Simulate E-Invoice IRN",
-    downloadNicJsonDraft: "Download NIC v1.1 JSON (Draft)"
+    downloadNicJsonDraft: "Download NIC v1.1 JSON (Draft)",
+
+    // Document Actions & Export Controls
+    downloadPdf: "Download PDF",
+    generatingPdf: "Generating PDF...",
+    printDocument: "Print",
+    moreActions: "More actions",
+    openPrintablePage: "Open printable page",
+    exportDraft: "Export draft",
+    simulationSidecar: "Simulation Sidecar",
+    printUnavailableInPreview: "Printing is unavailable in this embedded preview",
+    printBlockedToast: "Printing is blocked in this embedded preview.",
+    draftInvoiceShortDisclaimer: "Draft invoice. Self-calculation tool, not certified for filing.",
+    draftChallanShortDisclaimer: "Draft challan. Self-calculation tool, not certified for filing.",
+    sandboxEwbShortDisclaimer: "Sandbox E-Way Bill. Simulated preview, not certified for filing.",
+    customerStatementShortDisclaimer: "Customer statement preview. Not a certified statutory ledger.",
+    downloadStatementTxt: "Download statement (.txt)",
+    closeDialog: "Close"
   },
   ta: {
     // Navigation
@@ -323,7 +340,24 @@ export const LOCALES = {
     einvoiceNotSignedLabel: "மாதிரி — NIC கையொப்பம் இல்லை",
     einvoiceReadinessTitle: "மின்னணு விலைப்பட்டியல் (IRN) தயார்நிலை — மாதிரி",
     simulateEinvoiceIrn: "மாதிரி E-Invoice IRN உருவாக்கு",
-    downloadNicJsonDraft: "NIC v1.1 JSON பதிவிறக்கு (வரைவு)"
+    downloadNicJsonDraft: "NIC v1.1 JSON பதிவிறக்கு (வரைவு)",
+
+    // Document Actions & Export Controls
+    downloadPdf: "PDF பதிவிறக்கு",
+    generatingPdf: "PDF உருவாக்குகிறது...",
+    printDocument: "அச்சிடு",
+    moreActions: "மேலும் செயல்கள்",
+    openPrintablePage: "அச்சிடத்தக்க பக்கத்தைத் திற",
+    exportDraft: "வரைவை ஏற்றுமதி செய்",
+    simulationSidecar: "மாதிரி துணை கோப்பு",
+    printUnavailableInPreview: "இந்த உட்பொதிக்கப்பட்ட முன்னோட்டத்தில் அச்சிடுதல் கிடைக்கவில்லை",
+    printBlockedToast: "இந்த உட்பொதிக்கப்பட்ட முன்னோட்டத்தில் அச்சிடுதல் தடுக்கப்பட்டுள்ளது.",
+    draftInvoiceShortDisclaimer: "வரைவு விலைப்பட்டியல். சுய கணக்கீட்டு கருவி, தாக்கலுக்கு சான்றளிக்கப்படவில்லை.",
+    draftChallanShortDisclaimer: "வரைவு சலான். சுய கணக்கீட்டு கருவி, தாக்கலுக்கு சான்றளிக்கப்படவில்லை.",
+    sandboxEwbShortDisclaimer: "மாதிரி மின்-வழி சீட்டு. சோதனை முன்னோட்டம், தாக்கலுக்கு சான்றளிக்கப்படவில்லை.",
+    customerStatementShortDisclaimer: "வாடிக்கையாளர் அறிக்கை முன்னோட்டம். சான்றளிக்கப்பட்ட சட்டப்பூர்வ கணக்கேடு அல்ல.",
+    downloadStatementTxt: "அறிக்கையைப் பதிவிறக்கு (.txt)",
+    closeDialog: "மூடு"
   }
 };
 
