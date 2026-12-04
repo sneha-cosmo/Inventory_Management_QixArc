@@ -58,17 +58,21 @@ import { useActionGate } from '../../hooks/useInventoryStore';
 import { openPrintablePage, printElement } from '../../utils/printElement';
 import { downloadInvoicePdf } from '../../utils/documentPdf';
 import { DocumentActions, ExportDraftMenu } from './DocumentActions';
+import { WhatsAppReminderButton } from './WhatsAppReminderButton';
 
 export function ViewInvoiceDialog({
   invoice,
   order,
   customer,
   inventory,
+  invoices,
+  salesOrders,
   payments = [],
   now,
   deliveryFollowUpDays = 7,
   trigger,
   onGenerateIRN,
+  onOpenPaymentReminder,
   warehouses,
   ewayBills = [],
   currentUser,
@@ -83,11 +87,14 @@ export function ViewInvoiceDialog({
   order?: SalesOrder;
   customer?: Customer;
   inventory: InventoryItem[];
+  invoices?: Invoice[];
+  salesOrders?: SalesOrder[];
   payments?: Payment[];
   now?: Date;
   deliveryFollowUpDays?: number;
   trigger: React.ReactElement;
   onGenerateIRN?: (invoiceId: string) => void;
+  onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   warehouses?: Warehouse[];
   ewayBills?: EwayBill[];
   currentUser?: Staff;
@@ -667,6 +674,28 @@ export function ViewInvoiceDialog({
           </p>
         </div>
         </div>
+
+        {invoice.orderType === 'sales' && invView.status === 'overdue' && invView.balance > 0 && customer && (
+          <div
+            data-no-print
+            className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100 print:hidden"
+          >
+            <p className="text-xs text-slate-600">{t.whatsappReminderHint}</p>
+            <WhatsAppReminderButton
+              customerId={customer.id}
+              invoiceIds={[invoice.id]}
+              customer={customer}
+              invoices={invoices ?? [invoice]}
+              salesOrders={salesOrders ?? [order]}
+              payments={payments}
+              now={effectiveNow}
+              currentUser={currentUser}
+              language={language}
+              businessName={sellerLegalName}
+              onOpenPaymentReminder={onOpenPaymentReminder}
+            />
+          </div>
+        )}
 
         <DocumentActions
           disclaimer={t.draftInvoiceShortDisclaimer}

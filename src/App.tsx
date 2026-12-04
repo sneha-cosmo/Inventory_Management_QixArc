@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -16,7 +16,9 @@ import {
   ArrowLeftRight,
   Clock,
   Users,
-  FlaskConical
+  FlaskConical,
+  Database,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -25,30 +27,41 @@ import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
 import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
+import { BackupSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
+import {
+  SnapshotStorage,
+  createDefaultSnapshotStorage
+} from './persistence/snapshotStorage';
 import { NavButton } from './components/shared/NavButton';
 import { ScannerDialog } from './components/shared/ScannerDialog';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { DraftPoDialog } from './components/DraftPoDialog';
 import { ToastHost } from './components/shared/ToastHost';
+import { PageErrorBoundary } from './components/shared/PageErrorBoundary';
 import { notify } from './utils/toastBus';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const DashboardPage = lazy(() => import('./pages/Dashboard'));
-const AnalyticsPage = lazy(() => import('./pages/Analytics'));
-const ItemMasterPage = lazy(() => import('./pages/ItemMaster'));
-const WarehousesPage = lazy(() => import('./pages/Warehouses'));
-const BranchSyncPage = lazy(() => import('./pages/BranchSync'));
-const AdjustmentsPage = lazy(() => import('./pages/Adjustments'));
-const BatchesPage = lazy(() => import('./pages/Batches'));
-const DeadStockPage = lazy(() => import('./pages/DeadStock'));
-const PurchasePage = lazy(() => import('./pages/Purchase'));
-const SalesPage = lazy(() => import('./pages/Sales'));
-const BillingPage = lazy(() => import('./pages/Billing'));
-const PlanningPage = lazy(() => import('./pages/Planning'));
-const ConsumptionPage = lazy(() => import('./pages/Consumption'));
-const StaffPage = lazy(() => import('./pages/Staff'));
-const AuditLogsPage = lazy(() => import('./pages/AuditLogs'));
-const SelfTestPage = lazy(() => import('./pages/SelfTest'));
+const DashboardPage = lazyWithRetry(() => import('./pages/Dashboard'));
+const AnalyticsPage = lazyWithRetry(() => import('./pages/Analytics'));
+const ItemMasterPage = lazyWithRetry(() => import('./pages/ItemMaster'));
+const WarehousesPage = lazyWithRetry(() => import('./pages/Warehouses'));
+const BranchSyncPage = lazyWithRetry(() => import('./pages/BranchSync'));
+const AdjustmentsPage = lazyWithRetry(() => import('./pages/Adjustments'));
+const BatchesPage = lazyWithRetry(() => import('./pages/Batches'));
+const DeadStockPage = lazyWithRetry(() => import('./pages/DeadStock'));
+const PurchasePage = lazyWithRetry(() => import('./pages/Purchase'));
+const SalesPage = lazyWithRetry(() => import('./pages/Sales'));
+const BillingPage = lazyWithRetry(() => import('./pages/Billing'));
+const PlanningPage = lazyWithRetry(() => import('./pages/Planning'));
+const ConsumptionPage = lazyWithRetry(() => import('./pages/Consumption'));
+const StaffPage = lazyWithRetry(() => import('./pages/Staff'));
+const AuditLogsPage = lazyWithRetry(() => import('./pages/AuditLogs'));
+const SelfTestPage = lazyWithRetry(() => import('./pages/SelfTest'));
+const DataBackupPage = lazyWithRetry(() => import('./pages/DataBackup'));
+const LazyAddItemDialog = lazyWithRetry(() =>
+  import('./components/shared/AddItemDialog').then(m => ({ default: m.AddItemDialog }))
+);
 
 export { INITIAL_STAFF, INITIAL_AUDIT_LOGS };
 
@@ -60,8 +73,103 @@ function PageLoadingFallback() {
   );
 }
 
+interface HydratedBootState {
+  ready: boolean;
+  initialSnapshot: BackupSnapshot | null;
+  storageAvailable: boolean;
+  hasPrevious: boolean;
+}
+
 export default function App() {
-  const store = useInventoryStore();
+  const storageRef = useRef<SnapshotStorage | null>(null);
+  if (storageRef.current === null) {
+    storageRef.current = createDefaultSnapshotStorage();
+  }
+  const bootPromiseRef = useRef<Promise<HydratedBootState> | null>(null);
+  const [boot, setBoot] = useState<HydratedBootState>({
+    ready: false,
+    initialSnapshot: null,
+    storageAvailable: storageRef.current.kind === 'indexeddb',
+    hasPrevious: false
+  });
+
+  useEffect(() => {
+    const storage = storageRef.current!;
+    if (bootPromiseRef.current === null) {
+      bootPromiseRef.current = (async (): Promise<HydratedBootState> => {
+        try {
+          const available = await storage.isAvailable();
+          if (!available) {
+            return { ready: true, initialSnapshot: null, storageAvailable: false, hasPrevious: false };
+          }
+          const rawLoaded = await storage.load('current');
+          const hasPrev = await storage.has('previous');
+          let validSnapshot: BackupSnapshot | null = null;
+          if (rawLoaded) {
+            const checked = validateSnapshot(migrateSnapshot(rawLoaded));
+            if (checked.valid) {
+              validSnapshot = checked.snapshot;
+            }
+          }
+          return {
+            ready: true,
+            initialSnapshot: validSnapshot,
+            storageAvailable: storage.kind === 'indexeddb',
+            hasPrevious: hasPrev
+          };
+        } catch {
+          return { ready: true, initialSnapshot: null, storageAvailable: false, hasPrevious: false };
+        }
+      })();
+    }
+
+    let cancelled = false;
+    void bootPromiseRef.current.then(result => {
+      if (!cancelled) {
+        setBoot(result);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!boot.ready) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FA] text-[#1A1A1A] font-sans flex items-center justify-center">
+        <PageLoadingFallback />
+      </div>
+    );
+  }
+
+  return (
+    <AppInner
+      initialSnapshot={boot.initialSnapshot}
+      storage={storageRef.current}
+      initialStorageAvailable={boot.storageAvailable}
+      initialHasPrevious={boot.hasPrevious}
+    />
+  );
+}
+
+function AppInner({
+  initialSnapshot,
+  storage,
+  initialStorageAvailable,
+  initialHasPrevious
+}: {
+  initialSnapshot: BackupSnapshot | null;
+  storage: SnapshotStorage;
+  initialStorageAvailable: boolean;
+  initialHasPrevious: boolean;
+}) {
+  const store = useInventoryStore({
+    initialSnapshot,
+    storage,
+    initialStorageAvailable,
+    initialHasPrevious
+  });
   const {
     inventory,
     orders,
@@ -108,11 +216,13 @@ export default function App() {
     totalStats,
     addAuditLog,
     checkPermission,
-    now
+    now,
+    persistence
   } = store;
 
   const t = LOCALES[language];
   const [draftPoItem, setDraftPoItem] = useState<InventoryItem | null>(null);
+  const [newItemBarcode, setNewItemBarcode] = useState<string | null>(null);
 
   const handleConfirmDraftPo = (
     itemId: string,
@@ -263,12 +373,20 @@ export default function App() {
             label={t.auditLogs}
           />
           {currentUser.role === 'admin' && (
-            <NavButton
-              active={activeTab === 'self_test'}
-              onClick={() => handleTabChange('self_test')}
-              icon={<FlaskConical size={18} />}
-              label="Rules Self-Test"
-            />
+            <>
+              <NavButton
+                active={activeTab === 'data_backup'}
+                onClick={() => handleTabChange('data_backup')}
+                icon={<Database size={18} />}
+                label={t.dataBackupNav}
+              />
+              <NavButton
+                active={activeTab === 'self_test'}
+                onClick={() => handleTabChange('self_test')}
+                icon={<FlaskConical size={18} />}
+                label="Rules Self-Test"
+              />
+            </>
           )}
         </nav>
 
@@ -302,6 +420,7 @@ export default function App() {
               {activeTab === 'staff' && t.staffRolePermissions}
               {activeTab === 'audit' && t.systemAuditLogs}
               {activeTab === 'dead_damaged' && t.deadStockDamagedGoods}
+              {activeTab === 'data_backup' && t.dataBackupNav}
               {activeTab === 'self_test' && 'Rules Diagnostic Self-Test (/self-test)'}
             </h2>
             <p className="text-gray-500 mt-1">
@@ -319,6 +438,7 @@ export default function App() {
               {activeTab === 'staff' && t.configurePermissions}
               {activeTab === 'audit' && t.reviewAllSystem}
               {activeTab === 'dead_damaged' && t.agedObsoleteStock}
+              {activeTab === 'data_backup' && t.dataBackupSubtitle}
               {activeTab === 'self_test' && 'Live verification of business formulas, FIFO valuation, GST calculations, and safety rules'}
             </p>
           </div>
@@ -391,6 +511,9 @@ export default function App() {
 
             <ScannerDialog
               inventory={inventory}
+              language={language}
+              currentUser={currentUser}
+              onAddNewItem={(barcode) => setNewItemBarcode(barcode)}
               onScan={(item) => {
                 setActiveTab('inventory_mgmt');
                 setSearchQuery(item.sku);
@@ -407,6 +530,58 @@ export default function App() {
           </div>
         </header>
 
+        {/* Non-blocking Multi-Tab Conflict Banner */}
+        {persistence.multiTabConflict && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 shadow-xs"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>{t['backup.multiTabBanner']}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 cursor-pointer"
+            >
+              {t['backup.reloadButton']}
+            </button>
+          </div>
+        )}
+
+        {/* Non-blocking One-Time Storage Unavailable Warning Banner */}
+        {persistence.storageWarning && (
+          <div
+            role="status"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 shadow-xs"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{t['backup.storageUnavailableBanner']}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {currentUser.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('data_backup')}
+                  className="rounded-xl border border-rose-300 bg-white px-3 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                >
+                  {t['backup.downloadButton']}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={persistence.dismissStorageWarning}
+                aria-label={t['toast.dismiss']}
+                className="p-1 text-rose-600 hover:text-rose-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
@@ -415,7 +590,8 @@ export default function App() {
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
           >
-            <Suspense fallback={<PageLoadingFallback />}>
+            <PageErrorBoundary resetKey={activeTab} language={language}>
+              <Suspense fallback={<PageLoadingFallback />}>
               {activeTab === 'overview' && (
                 <DashboardPage
                   inventory={inventory}
@@ -538,6 +714,8 @@ export default function App() {
                   taxSettings={taxSettings}
                   onUpdateSOStatus={store.handleUpdateSOStatus}
                   onGenerateIRN={store.handleGenerateIRN}
+                  onOpenPaymentReminder={store.handleOpenPaymentReminder}
+                  onAddNewItem={(barcode) => setNewItemBarcode(barcode)}
                   addAuditLog={addAuditLog}
                   language={language}
                   onAddSO={store.handleAddSO}
@@ -568,6 +746,7 @@ export default function App() {
                   language={language}
                   currentUser={currentUser}
                   onAddPayment={store.handleAddPayment}
+                  onOpenPaymentReminder={store.handleOpenPaymentReminder}
                   onAddCustomer={store.handleAddCustomer}
                   addAuditLog={addAuditLog}
                   checkPermission={(perm) => checkPermission(perm as PermissionKey)}
@@ -652,13 +831,33 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'data_backup' && (
+                <DataBackupPage
+                  currentUser={currentUser}
+                  language={language}
+                  storageAvailable={persistence.storageAvailable}
+                  storageKind={persistence.storageKind}
+                  lastSavedAt={persistence.lastSavedAt}
+                  lastSavedBytes={persistence.lastSavedBytes}
+                  revision={persistence.revision}
+                  hasPreviousSnapshot={persistence.hasPreviousSnapshot}
+                  getCurrentSnapshot={persistence.getCurrentSnapshot}
+                  onDownloadBackup={store.handleDownloadBackup}
+                  onMergeBackup={store.handleMergeBackup}
+                  onUndoMerge={store.handleUndoMerge}
+                  onClearSavedData={store.handleClearSavedData}
+                  onNavigateHome={() => handleTabChange('overview')}
+                />
+              )}
+
               {activeTab === 'self_test' && (
                 <SelfTestPage
                   currentUser={currentUser}
                   onNavigateHome={() => handleTabChange('overview')}
                 />
               )}
-            </Suspense>
+              </Suspense>
+            </PageErrorBoundary>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -682,6 +881,27 @@ export default function App() {
         onClose={() => setDraftPoItem(null)}
         onCreateDraftPo={handleConfirmDraftPo}
       />
+
+      {/* Permission-gated Add Item Dialog pre-filled from unknown barcode scans */}
+      {newItemBarcode !== null && (
+        <Suspense fallback={null}>
+          <LazyAddItemDialog
+            hideTrigger
+            externalOpen
+            onExternalOpenChange={(isOpen) => {
+              if (!isOpen) setNewItemBarcode(null);
+            }}
+            initialBarcode={newItemBarcode}
+            onAdd={(item) => {
+              store.handleAddItem(item);
+              setNewItemBarcode(null);
+            }}
+            categories={categories}
+            currentUser={currentUser}
+            language={language}
+          />
+        </Suspense>
+      )}
 
       {/* Global Toast Host */}
       <ToastHost language={language} />

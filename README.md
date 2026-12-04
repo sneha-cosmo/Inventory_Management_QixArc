@@ -28,15 +28,16 @@ A client-side React single-page application built with TypeScript, Vite, Tailwin
 
 ## Known Limitations
 
-- **In-Memory Data Only (Browser Storage Scope)**: Nearly all application state (inventory, batches, production orders, purchase orders, sales orders, invoices, payments, customers, suppliers, warehouses, stock levels, transfers, adjustments, staff, audit logs, E-Way bills, notifications, and language) is stored in React memory and resets to seed data on page refresh. The browser persists **only three `localStorage` keys**:
+- **In-Memory Data Only (Browser Storage Scope)**: Nearly all application state (inventory, batches, production orders, purchase orders, sales orders, invoices, payments, customers, suppliers, warehouses, stock levels, transfers, adjustments, staff, audit logs, E-Way bills, notifications, scan history, and language) is stored in React memory and resets to seed data on page refresh. The browser persists **only four `localStorage` keys**:
   - `inventory_production_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
   - `inventory_reorder_history` (`src/components/ProductionReorderHistoryPanel.tsx`)
   - `inventory_billing_tables` (`src/components/SplitMergePanel.tsx`)
+  - `inventory_scan_sound` (`src/components/shared/ScannerDialog.tsx` — mute/unmute scan beep)
 - **No Sign-In or Server Authentication**: There is no login flow, user account backend, or server-side authorization. The role switcher and RBAC checks are a **client-side demonstration** only.
 - **Mock E-Way Bill Provider**: E-Way Bill generation, Part-B vehicle updates, and cancellations run against an in-browser mock (`MockEwayBillProvider`) marked `SANDBOX - NOT A REAL E-WAY BILL`. The `/api/ewb/*` server endpoints described in `docs/ewaybill.md` are **not implemented (design only)**.
 - **Uncertified GST & Tally Screens**: GST screens (`GSTR-1 STRUCTURE`), simulated IRNs, and Tally XML exports are **self-calculation tools and are not certified for official statutory filing** or connected to NIC/GSTN/Tally servers.
 - **Statutory GST Rates (Confirm With Your Accountant)**: Effective 22 September 2025, `src/rules/gstRates.ts` enforces the current statutory slabs (`0%, 0.25%, 1.5%, 3%, 5%, 18%, 40%`), while pre-22 September 2025 documents retain historical slabs (`12%, 28%`). Existing items with `12%` or `28%` are flagged with an **"Outdated rate - review"** badge rather than changed automatically because the correct rate depends on the goods. **Confirm rates with your accountant.**
-- **Simulated Hardware & External Channels**: Barcode camera scanning, multi-branch cloud sync, and batch recall workflows run in simulation mode. External notification channels (Email, SMS, WhatsApp, Web Push) are not implemented.
+- **Simulated Branch Sync & External Channels**: Multi-branch cloud sync and batch recall workflows run in simulation mode. Automated server-side notification delivery (Email, SMS, WhatsApp API, Web Push) is not implemented (WhatsApp payment reminders open user-triggered `wa.me` links).
 
 ---
 
@@ -103,3 +104,21 @@ Allows Admins and Inventory Managers to register manufacturing and expiry dates 
 Continuously evaluates stock shortages, batch expirations, overdue invoices, and transit delays in-memory:
 - **Deduplication, Auto-Removal, Open PO Suppression, Escalation, and Per-User State** (stored in React memory for the current session).
 - **Configurable thresholds** (Near-Expiry Days default 30, Critical-Expiry Days default 7, Stuck Transfer Days default 3) audited on save.
+
+---
+
+## Real Barcode Scanning (Camera + Hardware Keyboard Wedge)
+Fully client-side barcode scanning in `ScannerDialog` (header **Finder** and **Sales → Scan to Sell**) plus global hardware scanner support on the Sales page (`src/hooks/useWedgeScanner.ts`):
+- **Supported Browsers & Decoding Engines**:
+  - **Native `BarcodeDetector` (zero extra bundle):** Chrome / Edge on Android, macOS, and ChromeOS (formats: `ean_13`, `ean_8`, `upc_a`, `upc_e`, `code_128`, `code_39`, `qr_code`).
+  - **Lazy ZXing Fallback (`@zxing/browser`):** Automatically loaded via dynamic `import()` as a separate `vendor-zxing` chunk on Safari (iOS/macOS), Firefox, and desktop Chrome/Edge builds without native `BarcodeDetector`.
+  - **Privacy & Hardware Lifecycle:** Video frames are decoded strictly in-browser and never stored or transmitted. All `MediaStream` tracks and timers stop automatically when the dialog closes, unmounts, or the browser tab is hidden.
+- **HTTPS Requirement for Camera Access**:
+  - Browsers only expose `navigator.mediaDevices.getUserMedia` in secure contexts (`https://` or `http://localhost`).
+  - For testing on a phone over a local LAN, run `npm run dev:https` (enables `@vitejs/plugin-basic-ssl` with a self-signed dev certificate without altering the standard `npm run dev` script).
+  - Manual entry and USB/Bluetooth scanners remain usable in every non-camera state (HTTP, denied permission, missing camera, busy camera, unsupported browser).
+- **USB / Bluetooth Keyboard-Wedge Scanners**:
+  - Hardware HID scanners emit characters in rapid bursts (`< 50 ms` between keys) terminated by `Enter`.
+  - `useWedgeScanner` buffers fast bursts while ignoring normal human typing, and runs globally on the **Sales** page (adding/incrementing scanned items directly into a draft Sales Order) as well as inside `ScannerDialog`.
+  - Leading AIM symbology prefixes (e.g. `]E0`), control characters (`CR`/`LF`/`Tab`), case differences in SKUs, and UPC-A ↔ leading-zero EAN-13 equivalences are normalized automatically (`src/rules/scanParsing.ts`).
+

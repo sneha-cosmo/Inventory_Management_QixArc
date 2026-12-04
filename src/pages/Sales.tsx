@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { ScannerDialog } from '../components/shared/ScannerDialog';
+import { ScannerDialog, ScannedCartEntry } from '../components/shared/ScannerDialog';
 import { ViewInvoiceDialog } from '../components/shared/ViewInvoiceDialog';
 import {
   EwayBillCancelPayload,
@@ -46,6 +46,8 @@ import { determineEwbApplicability, DEFAULT_EWAY_BILL_SETTINGS } from '../rules/
 import { guardAction, AuditLogWriter } from '../rules/permissions';
 import { TaxSettings } from '../rules/tax';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { useWedgeScanner } from '../hooks/useWedgeScanner';
+import { resolveItem } from '../rules/scanParsing';
 import { notify } from '../utils/toastBus';
 
 export default function SalesPage({
@@ -54,6 +56,8 @@ export default function SalesPage({
   customers,
   invoices,
   onGenerateIRN,
+  onOpenPaymentReminder,
+  onAddNewItem,
   onAddSO,
   addAuditLog,
   language = 'en',
@@ -78,6 +82,8 @@ export default function SalesPage({
   now?: Date;
   deliveryFollowUpDays?: number;
   onGenerateIRN: (invoiceId: string) => void;
+  onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
+  onAddNewItem?: (barcode: string) => void;
   onAddSO: (so: SalesOrder) => void;
   addAuditLog?: AuditLogWriter;
   language?: Language;
@@ -95,11 +101,16 @@ export default function SalesPage({
   const [open, setOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [formData, setFormData] = useState({ customerId: '', itemId: '', quantity: '', rate: '' });
+  const [scannedCart, setScannedCart] = useState<Array<{ itemId: string; quantity: number; rate: number }>>([]);
 
   const selectedItem = inventory.find(i => i.id === formData.itemId);
   const availableStock = selectedItem ? selectedItem.currentStock : 0;
   const requestedQty = Number(formData.quantity) || 0;
   const isOverStock = formData.itemId ? requestedQty > availableStock : false;
+  const isCartOverStock = scannedCart.some(line => {
+    const invItem = inventory.find(i => i.id === line.itemId);
+    return !invItem || line.quantity > invItem.currentStock || invItem.currentStock <= 0;
+  });
 
   const filteredSalesOrders = useMemo(() => {
     return salesOrders.filter(so => {
@@ -134,24 +145,37 @@ export default function SalesPage({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!guardAction({ user: currentUser, action: 'createSalesOrder', addAuditLog, language })) return;
-    if (!formData.itemId || !formData.customerId) return;
+    if (!formData.customerId) return;
 
-    const validation = validateSaleQuantity(availableStock, requestedQty);
-    if (!validation.valid) {
-      notify({
-        variant: 'error',
-        messageKey: 'toast.sales.saleBlocked',
-        params: {
-          error: validation.error || 'Requested quantity exceeds stock',
-          available: availableStock,
-          unit: selectedItem?.unit || 'units'
-        }
-      });
-      return;
+    const orderItems =
+      scannedCart.length > 0
+        ? scannedCart
+        : formData.itemId
+          ? [{ itemId: formData.itemId, quantity: requestedQty, rate: Number(formData.rate) }]
+          : [];
+
+    if (orderItems.length === 0) return;
+
+    for (const line of orderItems) {
+      const invItem = inventory.find(i => i.id === line.itemId);
+      const stock = invItem ? invItem.currentStock : 0;
+      const validation = validateSaleQuantity(stock, line.quantity);
+      if (!validation.valid) {
+        notify({
+          variant: 'error',
+          messageKey: 'toast.sales.saleBlocked',
+          params: {
+            error: validation.error || 'Requested quantity exceeds stock',
+            available: stock,
+            unit: invItem?.unit || 'units'
+          }
+        });
+        return;
+      }
     }
 
     const customer = customers.find(c => c.id === formData.customerId);
-    const total = requestedQty * Number(formData.rate);
+    const total = orderItems.reduce((sum, l) => sum + l.quantity * l.rate, 0);
     const soId = `SO-${AppClock.getCurrentDate().getTime()}`;
     onAddSO({
       id: soId,
@@ -159,22 +183,91 @@ export default function SalesPage({
       customerName: customer?.name || 'Walk-in Customer',
       date: AppClock.getCurrentDateString(),
       status: 'pending',
-      items: [{ itemId: formData.itemId, quantity: requestedQty, rate: Number(formData.rate) }],
+      items: orderItems,
       totalAmount: total
     });
     setOpen(false);
+    setScannedCart([]);
     setFormData({ customerId: '', itemId: '', quantity: '', rate: '' });
+  };
+
+  const addItemToScannedCart = (scannedItem: InventoryItem): number => {
+    let nextQty = 1;
+    setScannedCart(prev => {
+      const existing = prev.find(line => line.itemId === scannedItem.id);
+      if (existing) {
+        nextQty = existing.quantity + 1;
+        return prev.map(line =>
+          line.itemId === scannedItem.id ? { ...line, quantity: line.quantity + 1 } : line
+        );
+      }
+      return [...prev, { itemId: scannedItem.id, quantity: 1, rate: 100 }];
+    });
+    return nextQty;
   };
 
   const handleBarcodeScan = (scannedItem: InventoryItem) => {
     if (!guardAction({ user: currentUser, action: 'scanToSell', addAuditLog, language })) return;
-    setFormData({
-      ...formData,
+    setFormData(prev => ({
+      ...prev,
       itemId: scannedItem.id,
-      rate: '100'
+      quantity: prev.itemId === scannedItem.id ? String((Number(prev.quantity) || 0) + 1) : '1',
+      rate: prev.rate || '100'
+    }));
+    setOpen(true);
+  };
+
+  const handleApplyContinuousCart = (entries: ScannedCartEntry[]) => {
+    if (!guardAction({ user: currentUser, action: 'scanToSell', addAuditLog, language })) return;
+    if (entries.length === 0) return;
+    setScannedCart(prev => {
+      const next = [...prev];
+      for (const entry of entries) {
+        const idx = next.findIndex(line => line.itemId === entry.item.id);
+        if (idx >= 0) {
+          next[idx] = { ...next[idx], quantity: next[idx].quantity + entry.quantity };
+        } else {
+          next.push({ itemId: entry.item.id, quantity: entry.quantity, rate: 100 });
+        }
+      }
+      return next;
     });
     setOpen(true);
   };
+
+  // Global USB / Bluetooth keyboard-wedge support on Sales page without opening ScannerDialog
+  useWedgeScanner({
+    enabled: scanToSellGate.allowed,
+    onScan: rawCode => {
+      const resolved = resolveItem(rawCode, inventory);
+      if ('item' in resolved) {
+        if (!guardAction({ user: currentUser, action: 'scanToSell', addAuditLog, language })) return;
+        const qty = addItemToScannedCart(resolved.item);
+        setOpen(true);
+        notify({
+          variant: 'success',
+          messageKey: 'toast.scanner.wedgeAdded',
+          params: { itemName: resolved.item.name, qty }
+        });
+        return;
+      }
+      if ('ambiguous' in resolved) {
+        notify({
+          variant: 'warning',
+          messageKey: 'toast.scanner.wedgeAmbiguous',
+          params: { code: rawCode.trim() }
+        });
+        return;
+      }
+      if (resolved.normalizedCode) {
+        notify({
+          variant: 'warning',
+          messageKey: 'toast.scanner.wedgeNotFound',
+          params: { code: resolved.normalizedCode }
+        });
+      }
+    }
+  });
 
   return (
     <div className="space-y-6">
@@ -183,6 +276,11 @@ export default function SalesPage({
           <ScannerDialog
             inventory={inventory}
             onScan={handleBarcodeScan}
+            language={language}
+            currentUser={currentUser}
+            allowContinuousToggle
+            onAddNewItem={onAddNewItem}
+            onApplyCart={handleApplyContinuousCart}
             trigger={<Button variant="outline" className="rounded-xl border-dashed border-2 hover:border-indigo-400 hover:bg-indigo-50 font-bold"><Scan className="mr-2 h-4 w-4" /> {language === 'ta' ? 'விற்பனை செய்ய ஸ்கேன் செய்க' : 'Scan to Sell'}</Button>}
           />
         ) : (
@@ -354,10 +452,13 @@ export default function SalesPage({
                             order={so}
                             customer={cust}
                             inventory={inventory}
+                            invoices={invoices}
+                            salesOrders={salesOrders}
                             payments={payments}
                             now={effectiveNow}
                             deliveryFollowUpDays={deliveryFollowUpDays}
                             onGenerateIRN={onGenerateIRN}
+                            onOpenPaymentReminder={onOpenPaymentReminder}
                             warehouses={warehouses}
                             ewayBills={ewayBills}
                             currentUser={currentUser}
@@ -398,56 +499,141 @@ export default function SalesPage({
                   ))}
                 </select>
               </div>
-              <div className="space-y-2">
-                <Label>Item</Label>
-                <select className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm" value={formData.itemId} onChange={e => setFormData({ ...formData, itemId: e.target.value })} required>
-                  <option value="">-- Select Item --</option>
-                  {inventory.map(i => <option key={i.id} value={i.id}>{i.name} (Stock: {i.currentStock} {i.unit})</option>)}
-                </select>
-              </div>
-
-              {selectedItem && (
-                <div className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">
-                  <span className="text-slate-600 font-medium">Available On-Hand Stock:</span>
-                  <Badge className={availableStock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}>
-                    {availableStock} {selectedItem.unit}
-                  </Badge>
+              {scannedCart.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <Label>Scanned Items ({scannedCart.reduce((s, l) => s + l.quantity, 0)})</Label>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setScannedCart([])}
+                      className="text-xs text-slate-500 hover:text-rose-600"
+                    >
+                      Switch to single item
+                    </Button>
+                  </div>
+                  <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                    {scannedCart.map(line => {
+                      const invItem = inventory.find(i => i.id === line.itemId);
+                      const stock = invItem?.currentStock ?? 0;
+                      const exceeds = line.quantity > stock;
+                      return (
+                        <div
+                          key={line.itemId}
+                          className={`p-2.5 rounded-xl border text-xs space-y-2 ${
+                            exceeds ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 truncate">
+                              {invItem?.name || line.itemId}
+                            </span>
+                            <span className="text-[10px] text-slate-500 shrink-0">
+                              Stock: {stock} {invItem?.unit}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 items-center">
+                            <Input
+                              type="number"
+                              min="1"
+                              value={line.quantity}
+                              onChange={e => {
+                                const qty = Math.max(1, Number(e.target.value) || 1);
+                                setScannedCart(prev =>
+                                  prev.map(l => (l.itemId === line.itemId ? { ...l, quantity: qty } : l))
+                                );
+                              }}
+                              aria-label="Quantity"
+                              className="h-8 text-xs"
+                            />
+                            <Input
+                              type="number"
+                              min="0"
+                              value={line.rate}
+                              onChange={e => {
+                                const rate = Math.max(0, Number(e.target.value) || 0);
+                                setScannedCart(prev =>
+                                  prev.map(l => (l.itemId === line.itemId ? { ...l, rate } : l))
+                                );
+                              }}
+                              aria-label="Rate"
+                              className="h-8 text-xs"
+                            />
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={() =>
+                                setScannedCart(prev => prev.filter(l => l.itemId !== line.itemId))
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label>Item</Label>
+                    <select className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm" value={formData.itemId} onChange={e => setFormData({ ...formData, itemId: e.target.value })} required>
+                      <option value="">-- Select Item --</option>
+                      {inventory.map(i => <option key={i.id} value={i.id}>{i.name} (Stock: {i.currentStock} {i.unit})</option>)}
+                    </select>
+                  </div>
+
+                  {selectedItem && (
+                    <div className="flex items-center justify-between p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                      <span className="text-slate-600 font-medium">Available On-Hand Stock:</span>
+                      <Badge className={availableStock > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}>
+                        {availableStock} {selectedItem.unit}
+                      </Badge>
+                    </div>
+                  )}
+
+                  {isOverStock && (
+                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold">
+                      ⚠️ Requested quantity ({requestedQty}) exceeds available stock ({availableStock} {selectedItem?.unit}). Overselling is prohibited.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Quantity</Label>
+                      <Input
+                        type="number"
+                        min="1"
+                        max={availableStock > 0 ? availableStock : undefined}
+                        value={formData.quantity}
+                        onChange={e => setFormData({ ...formData, quantity: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Rate (₹)</Label>
+                      <Input
+                        type="number"
+                        value={formData.rate}
+                        onChange={e => setFormData({ ...formData, rate: e.target.value })}
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
               )}
-
-              {isOverStock && (
-                <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold">
-                  ⚠️ Requested quantity ({requestedQty}) exceeds available stock ({availableStock} {selectedItem?.unit}). Overselling is prohibited.
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Quantity</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    max={availableStock > 0 ? availableStock : undefined}
-                    value={formData.quantity}
-                    onChange={e => setFormData({ ...formData, quantity: e.target.value })}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Rate (₹)</Label>
-                  <Input
-                    type="number"
-                    value={formData.rate}
-                    onChange={e => setFormData({ ...formData, rate: e.target.value })}
-                    required
-                  />
-                </div>
-              </div>
             </div>
             <DialogFooter>
               <Button
                 type="submit"
-                disabled={isOverStock || availableStock <= 0}
+                disabled={
+                  scannedCart.length > 0
+                    ? isCartOverStock
+                    : isOverStock || availableStock <= 0
+                }
                 className="w-full bg-indigo-600 text-white font-bold disabled:opacity-50"
               >
                 Create SO & Invoice

@@ -23,7 +23,7 @@ describe('Bulk Import Acceptance Tests', () => {
       id: 'item-1',
       name: 'Fabric (Cotton)',
       sku: 'FAB-COT-001',
-      barcode: '5012345678901',
+      barcode: '5012345678900',
       categoryId: 'cat-1',
       unit: 'kg',
       currentStock: 500,

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   Warehouse,
   Supplier,
@@ -23,6 +23,7 @@ import {
   EwayBillSettings
 } from '../types';
 import {
+  createSeedData,
   INITIAL_INVENTORY,
   INITIAL_ORDERS,
   INITIAL_WAREHOUSES,
@@ -80,9 +81,104 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
-import { applyAutoDeliveryRule } from '../rules/derived';
+import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
+import {
+  formatReminderInr,
+  prepareCustomerPaymentReminder
+} from '../rules/paymentReminder';
 import { useNow } from './useNow';
+import {
+  BACKUP_LOCAL_STORAGE_KEYS,
+  BackupSnapshot,
+  MergePlan,
+  PersistedStoreData,
+  applyMergePlan,
+  buildDefaultStockLevels,
+  buildSnapshot,
+  ensureUniqueId,
+  estimateSnapshotBytes,
+  nextSequenceId,
+  planMerge,
+  serializeSnapshot
+} from '../persistence/snapshot';
+import {
+  SnapshotStorage,
+  createDefaultSnapshotStorage
+} from '../persistence/snapshotStorage';
+
+export interface UseInventoryStoreOptions {
+  initialSnapshot?: BackupSnapshot | null;
+  storage?: SnapshotStorage;
+  initialStorageAvailable?: boolean;
+  initialHasPrevious?: boolean;
+}
+
+export interface DownloadBackupResult {
+  snapshot: BackupSnapshot;
+  json: string;
+  filename: string;
+}
+
+export type MergeBackupResult =
+  | { ok: true; plan: MergePlan; addedCount: number }
+  | {
+      ok: false;
+      reason: 'denied' | 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed';
+      plan?: MergePlan;
+    };
+
+export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' };
+
+export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' };
+
+function resolveDefaultAdminId(staffList: Staff[]): string {
+  const primary = staffList.find(s => s.id === 'STF-001' && s.role === 'admin');
+  if (primary) return primary.id;
+  const firstAdmin = staffList.find(s => s.role === 'admin');
+  if (firstAdmin) return firstAdmin.id;
+  return staffList[0]?.id || 'STF-001';
+}
+
+function readBackupLocalStorage(): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof window === 'undefined') return out;
+  try {
+    for (const key of BACKUP_LOCAL_STORAGE_KEYS) {
+      const value = window.localStorage.getItem(key);
+      if (typeof value === 'string') {
+        out[key] = value;
+      }
+    }
+  } catch {
+    // Ignore restricted storage access
+  }
+  return out;
+}
+
+function writeBackupLocalStorage(map: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    for (const key of BACKUP_LOCAL_STORAGE_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(map, key) && typeof map[key] === 'string') {
+        window.localStorage.setItem(key, map[key]);
+      }
+    }
+  } catch {
+    // Ignore restricted storage access
+  }
+}
+
+function clearBackupLocalStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    for (const key of BACKUP_LOCAL_STORAGE_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore restricted storage access
+  }
+}
 
 /**
  * Unified React hook for UI control gating.
@@ -100,27 +196,47 @@ export function useActionGate(
   );
 }
 
-export function useInventoryStore() {
-  const [inventory, setInventory] = useState<InventoryItem[]>(INITIAL_INVENTORY);
-  const [orders, setOrders] = useState<ProductionOrder[]>(INITIAL_ORDERS);
-  const [adaptiveSettings, setAdaptiveSettings] = useState<Record<string, number>>({});
-  const [warehouses, setWarehouses] = useState<Warehouse[]>(INITIAL_WAREHOUSES);
-  const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
-  const [suppliers, setSuppliers] = useState<Supplier[]>(INITIAL_SUPPLIERS);
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [invoices, setInvoices] = useState<Invoice[]>(INITIAL_INVOICES);
-  const [payments, setPayments] = useState<Payment[]>(INITIAL_PAYMENTS);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(INITIAL_PURCHASE_ORDERS);
-  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>(INITIAL_SALES_ORDERS);
-  const [adjustments, setAdjustments] = useState<InventoryAdjustment[]>(INITIAL_ADJUSTMENTS);
-  const [batches, setBatches] = useState<Batch[]>(INITIAL_BATCHES);
-  const [staff, setStaff] = useState<Staff[]>(INITIAL_STAFF);
-  const [currentStaffId, setCurrentStaffId] = useState<string>('STF-001');
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+export function useInventoryStore(options?: UseInventoryStoreOptions) {
+  const initData = options?.initialSnapshot?.data;
+  const storageRef = useRef<SnapshotStorage>(options?.storage ?? createDefaultSnapshotStorage());
 
-  const [ewayBills, setEwayBills] = useState<EwayBill[]>(INITIAL_EWAY_BILLS);
-  const [ewbSettings] = useState<EwayBillSettings>(DEFAULT_EWAY_BILL_SETTINGS);
-  const [taxSettings] = useState<TaxSettings>(DEFAULT_TAX_SETTINGS);
+  const [inventory, setInventory] = useState<InventoryItem[]>(() => initData?.inventory ?? INITIAL_INVENTORY);
+  const [orders, setOrders] = useState<ProductionOrder[]>(() => initData?.orders ?? INITIAL_ORDERS);
+  const [adaptiveSettings, setAdaptiveSettings] = useState<Record<string, number>>(
+    () => initData?.adaptiveSettings ?? {}
+  );
+  const [warehouses, setWarehouses] = useState<Warehouse[]>(() => initData?.warehouses ?? INITIAL_WAREHOUSES);
+  const [categories, setCategories] = useState<Category[]>(() => initData?.categories ?? INITIAL_CATEGORIES);
+  const [suppliers, setSuppliers] = useState<Supplier[]>(() => initData?.suppliers ?? INITIAL_SUPPLIERS);
+  const [customers, setCustomers] = useState<Customer[]>(() => initData?.customers ?? INITIAL_CUSTOMERS);
+  const [invoices, setInvoices] = useState<Invoice[]>(() => initData?.invoices ?? INITIAL_INVOICES);
+  const [payments, setPayments] = useState<Payment[]>(() => initData?.payments ?? INITIAL_PAYMENTS);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(
+    () => initData?.purchaseOrders ?? INITIAL_PURCHASE_ORDERS
+  );
+  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>(
+    () => initData?.salesOrders ?? INITIAL_SALES_ORDERS
+  );
+  const [adjustments, setAdjustments] = useState<InventoryAdjustment[]>(
+    () => initData?.adjustments ?? INITIAL_ADJUSTMENTS
+  );
+  const [batches, setBatches] = useState<Batch[]>(() => initData?.batches ?? INITIAL_BATCHES);
+  const [staff, setStaff] = useState<Staff[]>(() =>
+    initData?.staff && initData.staff.length > 0 ? initData.staff : INITIAL_STAFF
+  );
+  // Active staff switcher is never persisted; always default to first admin on startup
+  const [currentStaffId, setCurrentStaffId] = useState<string>(() =>
+    resolveDefaultAdminId(initData?.staff && initData.staff.length > 0 ? initData.staff : INITIAL_STAFF)
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => initData?.auditLogs ?? INITIAL_AUDIT_LOGS);
+
+  const [ewayBills, setEwayBills] = useState<EwayBill[]>(() => initData?.ewayBills ?? INITIAL_EWAY_BILLS);
+  const [ewbSettings, setEwbSettings] = useState<EwayBillSettings>(
+    () => initData?.ewbSettings ?? DEFAULT_EWAY_BILL_SETTINGS
+  );
+  const [taxSettings, setTaxSettings] = useState<TaxSettings>(
+    () => initData?.taxSettings ?? DEFAULT_TAX_SETTINGS
+  );
   const ewayBillProvider = useMemo(() => createEwayBillProvider(), []);
 
   const isInitialSelfTest =
@@ -159,30 +275,240 @@ export function useInventoryStore() {
 
   const [language, setLanguage] = useState<Language>('en');
 
-  const [stockLevels, setStockLevels] = useState<StockLevel[]>(() => {
-    const initial: StockLevel[] = [];
-    INITIAL_INVENTORY.forEach(item => {
-      const q1 = Math.round(item.currentStock * 0.6);
-      const q2 = item.currentStock - q1;
-      initial.push({ itemId: item.id, warehouseId: 'wh-1', quantity: q1 });
-      initial.push({ itemId: item.id, warehouseId: 'wh-2', quantity: q2 });
-    });
-    return initial;
-  });
+  const [stockLevels, setStockLevels] = useState<StockLevel[]>(() =>
+    initData?.stockLevels ? initData.stockLevels : buildDefaultStockLevels(INITIAL_INVENTORY)
+  );
 
-  const [transfers, setTransfers] = useState<StockTransfer[]>(INITIAL_TRANSFERS);
-  const [syncStatuses, setSyncStatuses] = useState<BranchSyncStatus[]>(INITIAL_SYNC_STATUSES);
+  const [transfers, setTransfers] = useState<StockTransfer[]>(() => initData?.transfers ?? INITIAL_TRANSFERS);
+  const [syncStatuses, setSyncStatuses] = useState<BranchSyncStatus[]>(
+    () => initData?.syncStatuses ?? INITIAL_SYNC_STATUSES
+  );
 
   const currentUser = useMemo(() => {
-    return staff.find(s => s.id === currentStaffId) || staff[0];
+    return staff.find(s => s.id === currentStaffId) || staff.find(s => s.role === 'admin') || staff[0];
   }, [staff, currentStaffId]);
 
   const now = useNow();
-  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
+    () => initData?.notificationSettings ?? DEFAULT_NOTIFICATION_SETTINGS
+  );
   const [isNotificationSettingsOpen, setIsNotificationSettingsOpen] = useState(false);
-  const [userNotificationStates, setUserNotificationStates] = useState<Record<string, UserNotificationState>>({});
+  const [userNotificationStates, setUserNotificationStates] = useState<Record<string, UserNotificationState>>(
+    () => initData?.userNotificationStates ?? {}
+  );
   const [preloadedPOItem, setPreloadedPOItem] = useState<{ itemId: string; quantity: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Persistence status & multi-tab tracking
+  const revisionRef = useRef<number>(options?.initialSnapshot?.revision ?? 0);
+  const [currentRevision, setCurrentRevision] = useState<number>(options?.initialSnapshot?.revision ?? 0);
+  const [storageAvailable, setStorageAvailable] = useState<boolean>(
+    options?.initialStorageAvailable ?? storageRef.current.kind === 'indexeddb'
+  );
+  const [storageWarning, setStorageWarning] = useState<boolean>(
+    options?.initialStorageAvailable === false
+  );
+  const storageWarningShownRef = useRef<boolean>(options?.initialStorageAvailable === false);
+  const [multiTabConflict, setMultiTabConflict] = useState<boolean>(false);
+  const [hasPreviousSnapshot, setHasPreviousSnapshot] = useState<boolean>(
+    options?.initialHasPrevious ?? false
+  );
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(
+    options?.initialSnapshot?.createdAt ?? null
+  );
+  const [lastSavedBytes, setLastSavedBytes] = useState<number>(() =>
+    options?.initialSnapshot ? estimateSnapshotBytes(options.initialSnapshot) : 0
+  );
+
+  const businessData = useMemo<PersistedStoreData>(
+    () => ({
+      inventory,
+      orders,
+      warehouses,
+      categories,
+      suppliers,
+      customers,
+      invoices,
+      payments,
+      purchaseOrders,
+      salesOrders,
+      adjustments,
+      batches,
+      staff,
+      auditLogs,
+      ewayBills,
+      stockLevels,
+      transfers,
+      syncStatuses,
+      adaptiveSettings,
+      notificationSettings,
+      taxSettings,
+      ewbSettings,
+      userNotificationStates
+    }),
+    [
+      inventory,
+      orders,
+      warehouses,
+      categories,
+      suppliers,
+      customers,
+      invoices,
+      payments,
+      purchaseOrders,
+      salesOrders,
+      adjustments,
+      batches,
+      staff,
+      auditLogs,
+      ewayBills,
+      stockLevels,
+      transfers,
+      syncStatuses,
+      adaptiveSettings,
+      notificationSettings,
+      taxSettings,
+      ewbSettings,
+      userNotificationStates
+    ]
+  );
+
+  const businessDataRef = useRef<PersistedStoreData>(businessData);
+  businessDataRef.current = businessData;
+
+  const lastSavedPayloadRef = useRef<string | null>(null);
+  const pendingSaveRef = useRef<boolean>(false);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isSavingRef = useRef<boolean>(false);
+  const skipNextAutoSaveRef = useRef<boolean>(false);
+
+  const getCurrentSnapshot = useCallback((): BackupSnapshot => {
+    return buildSnapshot({
+      data: businessData,
+      createdAt: AppClock.getCurrentDate().toISOString(),
+      revision: currentRevision,
+      localStorage: readBackupLocalStorage()
+    });
+  }, [businessData, currentRevision]);
+
+  const persistCurrentState = useCallback(
+    async (explicitData?: PersistedStoreData, explicitLs?: Record<string, string>) => {
+      if (isSavingRef.current) return;
+      const storage = storageRef.current;
+      isSavingRef.current = true;
+      pendingSaveRef.current = false;
+
+      try {
+        const stored = await storage.load('current');
+        if (stored && stored.revision > revisionRef.current) {
+          setMultiTabConflict(true);
+          return;
+        }
+
+        const nextRev = revisionRef.current + 1;
+        const dataToSave = explicitData ?? businessDataRef.current;
+        const lsToSave = explicitLs ?? readBackupLocalStorage();
+        const snapshot = buildSnapshot({
+          data: dataToSave,
+          createdAt: AppClock.getCurrentDate().toISOString(),
+          revision: nextRev,
+          localStorage: lsToSave
+        });
+
+        await storage.save(snapshot, 'current');
+        revisionRef.current = nextRev;
+        setCurrentRevision(nextRev);
+        setLastSavedAt(snapshot.createdAt);
+        setLastSavedBytes(estimateSnapshotBytes(snapshot));
+        setStorageAvailable(true);
+        lastSavedPayloadRef.current = JSON.stringify(dataToSave);
+      } catch {
+        setStorageAvailable(false);
+        if (!storageWarningShownRef.current) {
+          storageWarningShownRef.current = true;
+          setStorageWarning(true);
+        }
+      } finally {
+        isSavingRef.current = false;
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const serialized = JSON.stringify(businessData);
+
+    // On initial mount (including React StrictMode double-invoke), record baseline without writing
+    if (lastSavedPayloadRef.current === null) {
+      lastSavedPayloadRef.current = serialized;
+      return;
+    }
+
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      lastSavedPayloadRef.current = serialized;
+      return;
+    }
+
+    if (serialized === lastSavedPayloadRef.current) {
+      return;
+    }
+
+    if (multiTabConflict) {
+      return;
+    }
+
+    pendingSaveRef.current = true;
+    if (saveTimerRef.current !== null) {
+      clearTimeout(saveTimerRef.current);
+    }
+
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistCurrentState();
+    }, 500);
+
+    return () => {
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [businessData, multiTabConflict, persistCurrentState]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const flushIfPending = () => {
+      if (!pendingSaveRef.current || multiTabConflict) return;
+      if (saveTimerRef.current !== null) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      void persistCurrentState();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushIfPending();
+      }
+    };
+
+    const onPageHide = () => {
+      flushIfPending();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [multiTabConflict, persistCurrentState]);
+
+  const dismissStorageWarning = useCallback(() => {
+    setStorageWarning(false);
+  }, []);
 
   useEffect(() => {
     if (notificationSettings.businessTimezone) {
@@ -993,8 +1319,15 @@ export function useInventoryStore() {
 
   const handleAddPO = (po: PurchaseOrder) => {
     if (!checkActionGate('createPurchaseOrder')) return;
-    setPurchaseOrders([po, ...purchaseOrders]);
-    addAuditLog('Create Purchase Order', 'PurchaseOrder', po.id, `PO created for supplier ${suppliers.find(s => s.id === po.supplierId)?.name}`);
+    const safeId = ensureUniqueId(
+      po.id,
+      purchaseOrders.map(p => p.id),
+      'PO-',
+      AppClock.getCurrentDate().getTime()
+    );
+    const safePo: PurchaseOrder = safeId === po.id ? po : { ...po, id: safeId };
+    setPurchaseOrders([safePo, ...purchaseOrders]);
+    addAuditLog('Create Purchase Order', 'PurchaseOrder', safePo.id, `PO created for supplier ${suppliers.find(s => s.id === safePo.supplierId)?.name}`);
   };
 
   const handleCreateDraftPoFromAlert = (
@@ -1013,9 +1346,12 @@ export function useInventoryStore() {
     if (draftPoBlockReason(item, purchaseOrders) !== null) return null;
 
     const baseId = `PO-${AppClock.getCurrentDate().getTime()}`;
-    const newId = purchaseOrders.some(po => po.id === baseId)
-      ? `${baseId}-${purchaseOrders.length + 1}`
-      : baseId;
+    const newId = ensureUniqueId(
+      baseId,
+      purchaseOrders.map(po => po.id),
+      'PO-',
+      AppClock.getCurrentDate().getTime()
+    );
 
     const newPo: PurchaseOrder = {
       id: newId,
@@ -1092,7 +1428,7 @@ export function useInventoryStore() {
     const expDate = expiryDate || AppClock.getCurrentDateString();
     setBatches(prevBatches => [
       {
-        id: `BAT-${AppClock.getCurrentDate().getTime()}`,
+        id: nextSequenceId('BAT-', prevBatches.map(b => b.id), AppClock.getCurrentDate().getTime()),
         itemId: item.itemId,
         batchNumber: lotNum,
         manufactureDate: AppClock.getCurrentDateString(),
@@ -1148,14 +1484,26 @@ export function useInventoryStore() {
 
     const customer = customers.find(c => c.id === so.customerId);
     const isIntraState = !customer || !customer.state || customer.state.toLowerCase() === 'maharashtra';
-    const invoiceId = `INV-${so.id.split('-')[1] || Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
+    const safeSoId = ensureUniqueId(
+      so.id,
+      salesOrders.map(existing => existing.id),
+      'SO-',
+      AppClock.getCurrentDate().getTime()
+    );
+    const normalizedSo: SalesOrder = safeSoId === so.id ? so : { ...so, id: safeSoId };
+    const rawInvoiceId = `INV-${normalizedSo.id.split('-')[1] || Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
+    const invoiceId = ensureUniqueId(
+      rawInvoiceId,
+      invoices.map(existing => existing.id),
+      'INV-'
+    );
     const invoiceResult = createInvoiceFromSalesOrder({
       id: invoiceId,
-      salesOrder: so,
+      salesOrder: normalizedSo,
       customer,
       inventory,
-      invoiceDate: so.date,
-      dueDate: AppClock.offsetDaysString(14, so.date)
+      invoiceDate: normalizedSo.date,
+      dueDate: AppClock.offsetDaysString(14, normalizedSo.date)
     });
 
     if (!invoiceResult.valid || !invoiceResult.invoice) {
@@ -1172,14 +1520,14 @@ export function useInventoryStore() {
     const finalInvoiceTotal = newInvoice.totalAmount;
 
     const updatedSo: SalesOrder = {
-      ...so,
+      ...normalizedSo,
       totalAmount: finalInvoiceTotal
     };
 
     setSalesOrders([updatedSo, ...salesOrders]);
     const updatedBatches = [...batches];
     let fifoDeductionLogDetails = '';
-    so.items.forEach(soldItem => {
+    normalizedSo.items.forEach(soldItem => {
       let quantityToDeduct = soldItem.quantity;
       const itemObj = inventory.find(i => i.id === soldItem.itemId);
 
@@ -1216,7 +1564,7 @@ export function useInventoryStore() {
 
     setInventory(
       inventory.map(item => {
-        const soldItem = so.items.find(si => si.itemId === item.id);
+        const soldItem = normalizedSo.items.find(si => si.itemId === item.id);
         return soldItem ? { ...item, currentStock: Math.max(0, item.currentStock - soldItem.quantity) } : item;
       })
     );
@@ -1226,24 +1574,64 @@ export function useInventoryStore() {
     addAuditLog(
       'Create Sales Order',
       'SalesOrder',
-      so.id,
-      `SO created for customer ${so.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${fifoDeductionLogDetails}`
+      normalizedSo.id,
+      `SO created for customer ${normalizedSo.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${fifoDeductionLogDetails}`
     );
   };
 
   const handleAddPayment = (p: Payment) => {
     if (!checkActionGate('recordPayment')) return;
-    setPayments([p, ...payments]);
+    const safeId = ensureUniqueId(p.id, payments.map(existing => existing.id), 'PAY-', AppClock.getCurrentDate().getTime());
+    const safePayment: Payment = safeId === p.id ? p : { ...p, id: safeId };
+    setPayments([safePayment, ...payments]);
     setInvoices(
       invoices.map(inv => {
-        if (inv.id === p.invoiceId) {
-          const newPaidAmount = inv.paidAmount + p.amount;
+        if (inv.id === safePayment.invoiceId) {
+          const newPaidAmount = inv.paidAmount + safePayment.amount;
           return { ...inv, paidAmount: newPaidAmount };
         }
         return inv;
       })
     );
-    addAuditLog('Record Payment', 'Payment', p.id, `Payment of ₹${p.amount} received for invoice ${p.invoiceId}`);
+    addAuditLog('Record Payment', 'Payment', safePayment.id, `Payment of ₹${safePayment.amount} received for invoice ${safePayment.invoiceId}`);
+  };
+
+  const handleOpenPaymentReminder = (
+    customerId: string,
+    invoiceIds: string[]
+  ): { url: string } | null => {
+    if (!checkActionGate('openPaymentReminder')) return null;
+    const customer = customers.find(c => c.id === customerId);
+    if (!customer) return null;
+
+    const businessName = warehouses[0]?.legalName || warehouses[0]?.name || 'InvPredict';
+    const viewById = new Map(
+      invoices.map(inv => [inv.id, invoiceView(inv, payments, now)] as const)
+    );
+    const prepared = prepareCustomerPaymentReminder({
+      customerId: customer.id,
+      customerName: customer.name,
+      customerContact: customer.contact,
+      invoiceIds,
+      invoices,
+      salesOrders,
+      getInvoiceView: id => viewById.get(id),
+      formatDueDate: dueDate => AppClock.formatDisplayDate(dueDate),
+      language,
+      businessName,
+      formatMoney: formatReminderInr
+    });
+
+    if (!prepared.url || prepared.overdueInvoiceIds.length === 0) return null;
+
+    addAuditLog(
+      'Payment reminder opened (WhatsApp)',
+      'Customer',
+      customer.id,
+      `Opened WhatsApp payment reminder for ${customer.name} covering ${prepared.overdueInvoiceIds.join(', ')} (Total due: ${formatReminderInr(prepared.totalBalance)}).`
+    );
+
+    return { url: prepared.url };
   };
 
   const handleAddCustomer = (c: Customer) => {
@@ -1425,6 +1813,233 @@ export function useInventoryStore() {
     addAuditLog('Global Branch Sync', 'Warehouse', 'ALL', 'Dispatched multi-branch sync requests to regional cloud buffers; all hubs report 100% database parity.');
   };
 
+  const applyPersistedState = (data: PersistedStoreData, includeProtected: boolean) => {
+    setInventory(data.inventory);
+    setOrders(data.orders);
+    setWarehouses(data.warehouses);
+    setCategories(data.categories);
+    setSuppliers(data.suppliers);
+    setCustomers(data.customers);
+    setInvoices(data.invoices);
+    setPayments(data.payments);
+    setPurchaseOrders(data.purchaseOrders);
+    setSalesOrders(data.salesOrders);
+    setAdjustments(data.adjustments);
+    setBatches(data.batches);
+    setAuditLogs(data.auditLogs);
+    setEwayBills(data.ewayBills);
+    setStockLevels(data.stockLevels);
+    setTransfers(data.transfers);
+    setSyncStatuses(data.syncStatuses);
+    if (includeProtected) {
+      setStaff(data.staff);
+      setAdaptiveSettings(data.adaptiveSettings);
+      setNotificationSettings(data.notificationSettings);
+      setTaxSettings(data.taxSettings);
+      setEwbSettings(data.ewbSettings);
+      setUserNotificationStates(data.userNotificationStates);
+    }
+  };
+
+  const handleDownloadBackup = (): DownloadBackupResult | null => {
+    if (!checkActionGate('downloadBackup')) return null;
+    const nowDate = AppClock.getCurrentDate();
+    const datePart = AppClock.getCurrentDateString();
+    const timePart = AppClock.formatDisplayTime(nowDate, {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).replace(/:/g, '');
+    const filename = `invpredict-backup-${datePart}-${timePart}.json`;
+
+    const snapshot = getCurrentSnapshot();
+    const json = serializeSnapshot(snapshot);
+    const countsSummary = [
+      `items=${snapshot.data.inventory.length}`,
+      `warehouses=${snapshot.data.warehouses.length}`,
+      `customers=${snapshot.data.customers.length}`,
+      `suppliers=${snapshot.data.suppliers.length}`,
+      `POs=${snapshot.data.purchaseOrders.length}`,
+      `SOs=${snapshot.data.salesOrders.length}`,
+      `invoices=${snapshot.data.invoices.length}`,
+      `payments=${snapshot.data.payments.length}`,
+      `batches=${snapshot.data.batches.length}`
+    ].join(', ');
+
+    addAuditLog(
+      'Backup downloaded',
+      'System',
+      filename,
+      `Downloaded JSON backup snapshot (${countsSummary}; schema v${snapshot.schemaVersion}).`
+    );
+
+    return { snapshot, json, filename };
+  };
+
+  const handleMergeBackup = async (
+    incomingSnapshot: BackupSnapshot,
+    mergeOptions?: { confirmedWithoutUndo?: boolean }
+  ): Promise<MergeBackupResult> => {
+    if (!checkActionGate('mergeBackup')) return { ok: false, reason: 'denied' };
+
+    const currentSnap = getCurrentSnapshot();
+    const plan = planMerge(currentSnap, incomingSnapshot);
+
+    if (plan.blockingErrors.length > 0) {
+      return { ok: false, reason: 'blocking_errors', plan };
+    }
+
+    const totalNew = plan.totalToAdd + plan.totalLocalStorageAdded;
+    if (totalNew === 0) {
+      return { ok: false, reason: 'nothing_to_add', plan };
+    }
+
+    let previousSaved = false;
+    try {
+      await storageRef.current.save(currentSnap, 'previous');
+      previousSaved = true;
+      setHasPreviousSnapshot(true);
+    } catch {
+      if (!mergeOptions?.confirmedWithoutUndo) {
+        return { ok: false, reason: 'previous_save_failed', plan };
+      }
+      setHasPreviousSnapshot(false);
+    }
+
+    const merged = applyMergePlan(currentSnap, plan);
+
+    const mergeAuditEntry = createAuditEvent({
+      action: 'Backup data added',
+      entityType: 'System',
+      entityId: incomingSnapshot.createdAt,
+      details: `Added ${plan.totalToAdd} store record(s) and ${plan.totalLocalStorageAdded} local history record(s) from backup (${incomingSnapshot.createdAt}). Conflicts skipped: ${plan.totalConflicts}; cascade skipped: ${plan.totalCascadeSkipped}; natural-key matches: ${plan.totalMatchedByNaturalKey}; stock levels kept current: ${plan.stockLevelsKeptCurrentCount}.${previousSaved ? ' Undo snapshot saved.' : ' Proceeded without undo snapshot.'}`,
+      operatorName: currentUser?.name,
+      operatorRole: currentUser?.role,
+      operatorId: currentUser?.id
+    });
+
+    const mergedWithAudit: PersistedStoreData = {
+      ...merged.data,
+      auditLogs: [mergeAuditEntry, ...merged.data.auditLogs]
+    };
+
+    skipNextAutoSaveRef.current = true;
+    applyPersistedState(mergedWithAudit, false);
+    writeBackupLocalStorage(merged.localStorage);
+
+    await persistCurrentState(mergedWithAudit, merged.localStorage);
+
+    return { ok: true, plan, addedCount: totalNew };
+  };
+
+  const handleUndoMerge = async (): Promise<UndoMergeResult> => {
+    if (!checkActionGate('undoMerge')) return { ok: false, reason: 'denied' };
+
+    let previous: BackupSnapshot | null = null;
+    try {
+      previous = await storageRef.current.load('previous');
+    } catch {
+      previous = null;
+    }
+
+    if (!previous) {
+      setHasPreviousSnapshot(false);
+      return { ok: false, reason: 'no_previous' };
+    }
+
+    const undoAuditEntry = createAuditEvent({
+      action: 'Merge undone',
+      entityType: 'System',
+      entityId: previous.createdAt,
+      details: `Reverted workspace to the pre-merge state captured at ${previous.createdAt}.`,
+      operatorName: currentUser?.name,
+      operatorRole: currentUser?.role,
+      operatorId: currentUser?.id
+    });
+
+    const restoredData: PersistedStoreData = {
+      ...previous.data,
+      auditLogs: [undoAuditEntry, ...previous.data.auditLogs]
+    };
+
+    skipNextAutoSaveRef.current = true;
+    applyPersistedState(restoredData, true);
+    writeBackupLocalStorage(previous.localStorage);
+
+    try {
+      await storageRef.current.clear('previous');
+    } catch {
+      // Ignore clear failure
+    }
+    setHasPreviousSnapshot(false);
+
+    await persistCurrentState(restoredData, previous.localStorage);
+    return { ok: true };
+  };
+
+  const handleClearSavedData = async (): Promise<ClearSavedDataResult> => {
+    if (!checkActionGate('clearSavedData')) return { ok: false, reason: 'denied' };
+
+    try {
+      await storageRef.current.clearAll();
+    } catch {
+      // Continue resetting in-memory state even if storage clear fails
+    }
+
+    clearBackupLocalStorage();
+
+    const seed = createSeedData();
+    const clearAuditEntry = createAuditEvent({
+      action: 'Saved data cleared',
+      entityType: 'System',
+      entityId: 'browser-storage',
+      details: 'Cleared browser-saved data and reset workspace to fresh sample data.',
+      operatorName: currentUser?.name,
+      operatorRole: currentUser?.role,
+      operatorId: currentUser?.id
+    });
+
+    const freshData: PersistedStoreData = {
+      inventory: seed.inventory,
+      orders: seed.orders,
+      warehouses: seed.warehouses,
+      categories: seed.categories,
+      suppliers: seed.suppliers,
+      customers: seed.customers,
+      invoices: seed.invoices,
+      payments: seed.payments,
+      purchaseOrders: seed.purchaseOrders,
+      salesOrders: seed.salesOrders,
+      adjustments: seed.adjustments,
+      batches: seed.batches,
+      staff: seed.staff,
+      auditLogs: [clearAuditEntry, ...seed.auditLogs],
+      ewayBills: seed.ewayBills,
+      stockLevels: buildDefaultStockLevels(seed.inventory),
+      transfers: seed.transfers,
+      syncStatuses: seed.syncStatuses,
+      adaptiveSettings: {},
+      notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
+      taxSettings: DEFAULT_TAX_SETTINGS,
+      ewbSettings: DEFAULT_EWAY_BILL_SETTINGS,
+      userNotificationStates: {}
+    };
+
+    skipNextAutoSaveRef.current = true;
+    revisionRef.current = 0;
+    setCurrentRevision(0);
+    setHasPreviousSnapshot(false);
+    setMultiTabConflict(false);
+    setLastSavedAt(null);
+    setLastSavedBytes(0);
+    setCurrentStaffId(resolveDefaultAdminId(seed.staff));
+    applyPersistedState(freshData, true);
+    lastSavedPayloadRef.current = JSON.stringify(freshData);
+
+    return { ok: true };
+  };
+
   return {
     // State
     inventory,
@@ -1469,6 +2084,19 @@ export function useInventoryStore() {
     setPreloadedPOItem,
     searchQuery,
     setSearchQuery,
+    // Persistence metadata
+    persistence: {
+      storageAvailable,
+      storageKind: storageRef.current.kind,
+      storageWarning,
+      dismissStorageWarning,
+      multiTabConflict,
+      lastSavedAt,
+      lastSavedBytes,
+      hasPreviousSnapshot,
+      revision: currentRevision,
+      getCurrentSnapshot
+    },
     // Derived
     now,
     reorderPredictions,
@@ -1506,6 +2134,7 @@ export function useInventoryStore() {
     handleUpdateSOStatus,
     handleAddSO,
     handleAddPayment,
+    handleOpenPaymentReminder,
     handleAddCustomer,
     handleAddStaff,
     handleUpdateStaff,
@@ -1515,6 +2144,10 @@ export function useInventoryStore() {
     handleAddTransfer,
     handleUpdateTransferStatus,
     handleSyncBranch,
-    handleSyncAllBranches
+    handleSyncAllBranches,
+    handleDownloadBackup,
+    handleMergeBackup,
+    handleUndoMerge,
+    handleClearSavedData
   };
 }

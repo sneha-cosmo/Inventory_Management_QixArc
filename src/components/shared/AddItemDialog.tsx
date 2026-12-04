@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Barcode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,25 +19,43 @@ import {
   getGstRateDropdownOptions,
   GST_ACCOUNTANT_CONFIRMATION_NOTE
 } from '../../rules/gstRates';
+import { generateEan13Barcode } from '../../utils/bulkImport';
 
 export function AddItemDialog({
   onAdd,
   categories,
   currentUser,
-  language = 'en'
+  language = 'en',
+  externalOpen,
+  onExternalOpenChange,
+  initialBarcode,
+  hideTrigger = false
 }: {
   onAdd: (item: InventoryItem) => void;
   categories: Category[];
   currentUser?: Staff;
   language?: Language;
+  externalOpen?: boolean;
+  onExternalOpenChange?: (open: boolean) => void;
+  initialBarcode?: string;
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = typeof externalOpen === 'boolean';
+  const open = isControlled ? externalOpen : internalOpen;
+  const setOpen = (val: boolean) => {
+    if (isControlled) {
+      onExternalOpenChange?.(val);
+    } else {
+      setInternalOpen(val);
+    }
+  };
   const canAdd = can(currentUser, 'editInventory');
   const tooltipText = getPermissionDeniedTooltip('editInventory', language);
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
-    barcode: '',
+    barcode: initialBarcode || '',
     categoryId: categories[0]?.id || '',
     currentStock: '',
     minStock: '',
@@ -49,6 +67,12 @@ export function AddItemDialog({
     hsnCode: '',
     gstRate: '18'
   });
+
+  useEffect(() => {
+    if (open && initialBarcode) {
+      setFormData(prev => ({ ...prev, barcode: initialBarcode }));
+    }
+  }, [open, initialBarcode]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,7 +114,7 @@ export function AddItemDialog({
 
   return (
     <Dialog open={open && canAdd} onOpenChange={(val) => { if (canAdd) setOpen(val); }}>
-      {canAdd ? (
+      {!hideTrigger && (canAdd ? (
         <DialogTrigger render={<Button className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl" />}>
           <>
             <Plus className="mr-2 h-4 w-4" /> Add New Item
@@ -108,7 +132,7 @@ export function AddItemDialog({
             {tooltipText}
           </div>
         </div>
-      )}
+      ))}
       <DialogContent className="sm:max-w-[600px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
@@ -129,7 +153,7 @@ export function AddItemDialog({
                 <Label>Barcode (EAN/UPC)</Label>
                 <div className="flex gap-2">
                   <Input placeholder="Barcode" value={formData.barcode} onChange={e => setFormData({ ...formData, barcode: e.target.value })} />
-                  <Button type="button" variant="outline" size="icon" title="Generate Barcode" onClick={() => setFormData({ ...formData, barcode: Math.floor(Math.random() * 1000000000000).toString() })}>
+                  <Button type="button" variant="outline" size="icon" title="Generate Barcode" onClick={() => setFormData({ ...formData, barcode: generateEan13Barcode() })}>
                     <Barcode size={16} />
                   </Button>
                 </div>

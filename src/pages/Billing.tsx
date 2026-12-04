@@ -25,6 +25,7 @@ import {
 import { StatCard } from '../components/shared/StatCard';
 import { SubTab } from '../components/shared/SubTab';
 import { ViewInvoiceDialog } from '../components/shared/ViewInvoiceDialog';
+import { WhatsAppReminderButton } from '../components/shared/WhatsAppReminderButton';
 import CustomerHistoryDialog from '../components/CustomerHistoryDialog';
 import EasyTaxFilingPanel from '../components/EasyTaxFilingPanel';
 import TallySyncPanel from '../components/TallySyncPanel';
@@ -266,6 +267,7 @@ export default function BillingPage({
   onCancelEwb,
   onGenerateIRN,
   onAddPayment,
+  onOpenPaymentReminder,
   onAddCustomer,
   addAuditLog,
   checkPermission,
@@ -292,6 +294,7 @@ export default function BillingPage({
   onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
   onGenerateIRN: (invoiceId: string) => void;
   onAddPayment: (p: Payment) => void;
+  onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   onAddCustomer: (c: Customer) => void;
   addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
   checkPermission: (perm: string) => boolean;
@@ -301,6 +304,7 @@ export default function BillingPage({
   deliveryFollowUpDays?: number;
 }) {
   const effectiveNow = now ?? AppClock.getCurrentDate();
+  const businessName = warehouses?.[0]?.legalName || warehouses?.[0]?.name || 'InvPredict';
   const [billingTab, setBillingTab] = useState('invoices');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string>('all');
   const [openPayment, setOpenPayment] = useState(false);
@@ -476,26 +480,46 @@ export default function BillingPage({
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            <ViewInvoiceDialog
-                              trigger={<Button variant="ghost" size="sm" className="text-indigo-600"><Printer className="w-4 h-4 mr-1" /> Print</Button>}
-                              invoice={inv}
-                              order={order}
-                              customer={customer}
-                              inventory={inventory}
-                              payments={payments}
-                              now={effectiveNow}
-                              deliveryFollowUpDays={deliveryFollowUpDays}
-                              onGenerateIRN={onGenerateIRN}
-                              warehouses={warehouses}
-                              ewayBills={ewayBills}
-                              currentUser={currentUser}
-                              language={language}
-                              ewbSettings={ewbSettings}
-                              taxSettings={taxSettings}
-                              onGenerateEwb={onGenerateEwb}
-                              onUpdateEwbVehicle={onUpdateEwbVehicle}
-                              onCancelEwb={onCancelEwb}
-                            />
+                            <div className="flex items-center justify-end gap-2 flex-wrap">
+                              {inv.orderType === 'sales' && view.status === 'overdue' && view.balance > 0 && customer && (
+                                <WhatsAppReminderButton
+                                  customerId={customer.id}
+                                  invoiceIds={[inv.id]}
+                                  customer={customer}
+                                  invoices={invoices}
+                                  salesOrders={salesOrders}
+                                  payments={payments}
+                                  now={effectiveNow}
+                                  currentUser={currentUser}
+                                  language={language}
+                                  businessName={businessName}
+                                  onOpenPaymentReminder={onOpenPaymentReminder}
+                                />
+                              )}
+                              <ViewInvoiceDialog
+                                trigger={<Button variant="ghost" size="sm" className="text-indigo-600"><Printer className="w-4 h-4 mr-1" /> Print</Button>}
+                                invoice={inv}
+                                order={order}
+                                customer={customer}
+                                inventory={inventory}
+                                invoices={invoices}
+                                salesOrders={salesOrders}
+                                payments={payments}
+                                now={effectiveNow}
+                                deliveryFollowUpDays={deliveryFollowUpDays}
+                                onGenerateIRN={onGenerateIRN}
+                                onOpenPaymentReminder={onOpenPaymentReminder}
+                                warehouses={warehouses}
+                                ewayBills={ewayBills}
+                                currentUser={currentUser}
+                                language={language}
+                                ewbSettings={ewbSettings}
+                                taxSettings={taxSettings}
+                                onGenerateEwb={onGenerateEwb}
+                                onUpdateEwbVehicle={onUpdateEwbVehicle}
+                                onCancelEwb={onCancelEwb}
+                              />
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -545,7 +569,20 @@ export default function BillingPage({
 
           {billingTab === 'customers' && (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {customers.map(c => (
+              {customers.map(c => {
+                const customerSalesInvoices = invoices.filter(inv => {
+                  if (inv.orderType !== 'sales') return false;
+                  const so = salesOrders.find(o => o.id === inv.orderId);
+                  return so?.customerId === c.id;
+                });
+                const overdueSalesInvoiceIds = customerSalesInvoices
+                  .filter(inv => {
+                    const v = invoiceView(inv, payments, effectiveNow);
+                    return v.status === 'overdue' && v.balance > 0;
+                  })
+                  .map(inv => inv.id);
+
+                return (
                 <Card key={c.id} className="shadow-sm border-gray-200">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-lg font-bold">{c.name}</CardTitle>
@@ -562,35 +599,51 @@ export default function BillingPage({
                       <div className="flex justify-between items-center">
                         <div>
                           <p className="text-[10px] text-gray-400 uppercase font-bold">Total Invoiced</p>
-                          <p className="font-bold">₹{invoices.filter(inv => {
-                            const so = salesOrders.find(o => o.id === inv.orderId);
-                            return so?.customerId === c.id;
-                          }).reduce((sum, inv) => sum + inv.totalAmount, 0).toLocaleString()}</p>
+                          <p className="font-bold">₹{customerSalesInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0).toLocaleString()}</p>
                         </div>
                         <div className="text-right">
                           <p className="text-[10px] text-gray-400 uppercase font-bold">Balance</p>
-                          <p className="font-bold text-red-600">₹{invoices.filter(inv => {
-                            const so = salesOrders.find(o => o.id === inv.orderId);
-                            return so?.customerId === c.id;
-                          }).reduce((sum, inv) => sum + invoiceView(inv, payments, effectiveNow).balance, 0).toLocaleString()}</p>
+                          <p className="font-bold text-red-600">₹{customerSalesInvoices.reduce((sum, inv) => sum + invoiceView(inv, payments, effectiveNow).balance, 0).toLocaleString()}</p>
                         </div>
                       </div>
-                      <CustomerHistoryDialog
-                        customer={c}
-                        invoices={invoices}
-                        payments={payments}
-                        salesOrders={salesOrders}
-                        inventory={inventory}
-                        now={effectiveNow}
-                        language={language}
-                        trigger={
-                          <Button variant="outline" className="w-full text-xs h-8">View Purchase History & Ledger</Button>
-                        }
-                      />
+                      <div className="space-y-2">
+                        {overdueSalesInvoiceIds.length > 0 && (
+                          <WhatsAppReminderButton
+                            customerId={c.id}
+                            invoiceIds={overdueSalesInvoiceIds}
+                            customer={c}
+                            invoices={invoices}
+                            salesOrders={salesOrders}
+                            payments={payments}
+                            now={effectiveNow}
+                            currentUser={currentUser}
+                            language={language}
+                            businessName={businessName}
+                            onOpenPaymentReminder={onOpenPaymentReminder}
+                            className="w-full"
+                          />
+                        )}
+                        <CustomerHistoryDialog
+                          customer={c}
+                          invoices={invoices}
+                          payments={payments}
+                          salesOrders={salesOrders}
+                          inventory={inventory}
+                          now={effectiveNow}
+                          language={language}
+                          currentUser={currentUser}
+                          businessName={businessName}
+                          onOpenPaymentReminder={onOpenPaymentReminder}
+                          trigger={
+                            <Button variant="outline" className="w-full text-xs h-8">View Purchase History & Ledger</Button>
+                          }
+                        />
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { openPrintablePage, printElement } from '../utils/printElement';
 import { downloadCustomerStatementPdf } from '../utils/documentPdf';
 import { LOCALES, Language } from '../locales';
 import { DocumentActions } from './shared/DocumentActions';
+import { WhatsAppReminderButton } from './shared/WhatsAppReminderButton';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -35,7 +36,7 @@ import {
   YAxis, 
   Tooltip
 } from 'recharts';
-import { Customer, Invoice, Payment, SalesOrder, InventoryItem } from '../types';
+import { Customer, Invoice, Payment, SalesOrder, InventoryItem, Staff } from '../types';
 
 interface CustomerHistoryDialogProps {
   customer: Customer;
@@ -45,6 +46,9 @@ interface CustomerHistoryDialogProps {
   inventory: InventoryItem[];
   now?: Date;
   language?: Language;
+  currentUser?: Staff;
+  businessName?: string;
+  onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   trigger: React.ReactNode;
 }
 
@@ -56,6 +60,9 @@ export default function CustomerHistoryDialog({
   inventory,
   now,
   language = 'en',
+  currentUser,
+  businessName,
+  onOpenPaymentReminder,
   trigger
 }: CustomerHistoryDialogProps) {
   const t = LOCALES[language];
@@ -76,6 +83,15 @@ export default function CustomerHistoryDialog({
       return order?.customerId === customer.id && inv.orderType === 'sales';
     });
   }, [invoices, salesOrders, customer.id]);
+
+  const overdueInvoiceIds = useMemo(() => {
+    return customerInvoices
+      .filter(inv => {
+        const view = invoiceView(inv, payments, effectiveNow);
+        return view.status === 'overdue' && view.balance > 0;
+      })
+      .map(inv => inv.id);
+  }, [customerInvoices, payments, effectiveNow]);
 
   const customerPayments = useMemo(() => {
     return payments.filter(pay => {
@@ -332,7 +348,22 @@ export default function CustomerHistoryDialog({
                 </div>
               </div>
 
-              <div data-no-print className="flex items-center gap-2 shrink-0">
+              <div data-no-print className="flex flex-wrap items-center gap-2 shrink-0">
+                {overdueInvoiceIds.length > 0 && (
+                  <WhatsAppReminderButton
+                    customerId={customer.id}
+                    invoiceIds={overdueInvoiceIds}
+                    customer={customer}
+                    invoices={invoices}
+                    salesOrders={salesOrders}
+                    payments={payments}
+                    now={effectiveNow}
+                    currentUser={currentUser}
+                    language={language}
+                    businessName={businessName}
+                    onOpenPaymentReminder={onOpenPaymentReminder}
+                  />
+                )}
                 <Button 
                   type="button"
                   onClick={() => setOpen(false)}

@@ -534,6 +534,7 @@ export const ACTION_PERMISSION_MAP = {
   shipSalesOrder: { permissions: ['shipOrder'], label: 'Ship / Dispatch Sales Order' },
   generateIrn: { permissions: ['generateInvoices'], label: 'Generate E-Invoice & IRN' },
   recordPayment: { permissions: ['recordPayment'], label: 'Record Payment' },
+  openPaymentReminder: { permissions: ['recordPayment'], label: 'Open Payment Reminder (WhatsApp)' },
   createCustomer: { permissions: ['manageCustomers'], label: 'Create Customer' },
   manageTableOrder: { permissions: ['createSO'], label: 'Manage Table Billing Order' },
   cashOutTableBill: { permissions: ['createSO', 'recordPayment'], label: 'Cash Out Table Bill & Record Payment' },
@@ -548,7 +549,11 @@ export const ACTION_PERMISSION_MAP = {
   configureTally: { permissions: ['syncTally'], label: 'Configure Tally Ledger Mappings & Gateway' },
   clearTallyLogs: { permissions: ['resetData'], label: 'Clear Tally Sync Logs' },
   simulateGstFiling: { permissions: ['fileGst'], label: 'Simulate GST Filing' },
-  saveNotificationSettings: { permissions: ['configureSettings'], label: 'Update Shared Notification Settings' }
+  saveNotificationSettings: { permissions: ['configureSettings'], label: 'Update Shared Notification Settings' },
+  downloadBackup: { permissions: ['resetData'], label: 'Download Backup Snapshot' },
+  mergeBackup: { permissions: ['resetData'], label: 'Add Data From Backup' },
+  undoMerge: { permissions: ['resetData'], label: 'Undo Last Backup Merge' },
+  clearSavedData: { permissions: ['resetData'], label: 'Clear Saved Data & Reset to Sample' }
 } as const satisfies Record<string, ActionDefinition>;
 
 export type ActionName = keyof typeof ACTION_PERMISSION_MAP;
