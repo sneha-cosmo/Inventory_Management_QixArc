@@ -39,6 +39,7 @@ import { InventoryItem, Staff } from '../types';
 import { Language } from '../locales';
 import { guardAction, AuditLogWriter } from '../rules/permissions';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export interface ProductionHistoryRecord {
   id: string;
@@ -227,7 +228,7 @@ export default function ProductionReorderHistoryPanel({
     const ar = Number(actualRate);
 
     if (isNaN(pq) || isNaN(pr) || isNaN(aq) || isNaN(ar) || pq <= 0 || pr <= 0 || aq <= 0 || ar <= 0) {
-      alert('Please provide valid positive numbers for quantities and rates.');
+      notify({ variant: 'error', messageKey: 'toast.productionHistory.invalidQuantitiesRates' });
       return;
     }
 
@@ -276,7 +277,7 @@ export default function ProductionReorderHistoryPanel({
     const ac = Number(actualCons);
 
     if (isNaN(cs) || isNaN(rl) || isNaN(rq) || isNaN(ac) || cs < 0 || rl <= 0 || rq < 0 || ac < 0) {
-      alert('Please provide valid positive numerical values.');
+      notify({ variant: 'error', messageKey: 'toast.productionHistory.invalidNumericalValues' });
       return;
     }
 

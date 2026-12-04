@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { ProductionOrder, Staff } from '../types';
 import { Language, tText } from '../locales';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export default function ConsumptionPage({
   orders,
@@ -32,18 +33,22 @@ export default function ConsumptionPage({
 
     const order = orders.find(o => o.id === orderId);
     if (!order) {
-      alert(language === 'ta' ? 'ஆணை ஐடி கிடைக்கவில்லை!' : 'Order ID not found. Please check and try again.');
+      notify({ variant: 'error', messageKey: 'toast.consumption.orderNotFound' });
       return;
     }
 
     if (order.status === 'completed') {
-      alert(language === 'ta' ? 'இந்த ஆணை ஏற்கனவே முடிவடைந்தது!' : 'This order is already completed.');
+      notify({ variant: 'warning', messageKey: 'toast.consumption.alreadyCompleted' });
       return;
     }
 
     const item = order.items.find(i => i.itemName.toLowerCase() === itemName.toLowerCase());
     if (!item) {
-      alert(language === 'ta' ? `பொருள் "${itemName}" ஆணை ${orderId}-ல் இல்லை.` : `Item "${itemName}" not found in Order ${orderId}.`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.consumption.itemNotFound',
+        params: { itemName, orderId }
+      });
       return;
     }
 
@@ -60,7 +65,7 @@ export default function ConsumptionPage({
     setItemName('');
     setActualQty('');
     setActualRate('');
-    alert(language === 'ta' ? 'சரக்கு பயன்பாடு வெற்றிகரமாக பதிவுசெய்யப்பட்டது!' : 'Consumption recorded and order completed!');
+    notify({ variant: 'success', messageKey: 'toast.consumption.recorded' });
   };
 
   return (

@@ -36,6 +36,7 @@ import { Language } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { classifyExpiry } from '../rules/expiry';
 import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { notify } from '../utils/toastBus';
 
 export default function BatchesPage({
   batches,
@@ -97,7 +98,7 @@ export default function BatchesPage({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkPermission('manageBatches')) {
-      alert("🔒 Security Gate Blocked: Your active profile does not possess 'Manage Batches & Mfg' clearance level. Select Amit Sharma (Manager) or Sneha R (Admin) in the top right to execute.");
+      notify({ variant: 'error', messageKey: 'toast.batches.permissionDenied' });
       return;
     }
     if (!formData.itemId) return;

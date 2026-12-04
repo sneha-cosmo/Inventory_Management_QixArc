@@ -197,7 +197,89 @@ export const LOCALES = {
     draftPoBlockedDraftExists: "A draft PO already exists for this item.",
     draftPoBlockedCoveredByOpenPo: "Open purchase orders already cover the reorder need.",
     draftPoBlockedNotBelowReorder: "Item stock is currently above its reorder level.",
-    draftPoCreated: "Draft PO created"
+    draftPoCreated: "Draft PO created",
+
+    // Shared Toast System
+    'toast.badge.simulation': "Simulation",
+    'toast.dismiss': "Dismiss notification",
+    'toast.draftPo.created': "Draft PO created: {poId}",
+
+    // Split & Merge Table POS Toasts
+    'toast.splitMerge.occupyFirst': "Occupy the table with a customer first before adding items to the bill.",
+    'toast.splitMerge.invalidQtyRate': "Enter valid positive quantities and pricing rates.",
+    'toast.splitMerge.chooseDistinctTables': "Choose both a source table and a destination table to combine.",
+    'toast.splitMerge.sameTable': "Source and destination tables must be different.",
+    'toast.splitMerge.noActiveLines': "Source table has no active order lines to combine.",
+    'toast.splitMerge.invalidSplitCount': "Split count must be between 2 and 10 shares.",
+    'toast.splitMerge.equalSplitSuccess': "Split bill into {count} equal unpaid invoices in the Billing ledger.",
+    'toast.splitMerge.noItemsAllocated': "Select more than 0 items to move into the split bill.",
+    'toast.splitMerge.noFreeTable': "Splitting items requires at least one free table to hold the new split bill. Release or check out another table first.",
+    'toast.splitMerge.itemizedSplitSuccess': "Split items moved from {source} to {target}.",
+    'toast.splitMerge.noItemsToCheckout': "Selected table has no items to check out.",
+    'toast.splitMerge.checkoutSuccess': "Created paid POS invoice {invoiceId} for {customerName} and cleared the table.",
+
+    // Branch Sync & Stock Transfer Toasts
+    'toast.branchSync.syncAllComplete': "In-memory multi-branch sync recorded in this browser session (no remote server call).",
+    'toast.branchSync.syncSingleComplete': "In-memory branch sync recorded for {warehouseName} in this browser session (no external API call).",
+    'toast.branchSync.warehouseAdded': "Warehouse node added to this local browser session.",
+    'toast.branchSync.invalidTransferDetails': "Choose an item, source and destination warehouses, and a positive quantity.",
+    'toast.branchSync.sameBranch': "Source and destination branches must be different.",
+    'toast.branchSync.insufficientStock': "Insufficient stock: {itemName} has {available} {unit} available at {warehouseName}; cannot transfer {requested}.",
+    'toast.branchSync.transferInitiated': "Stock transfer {trackingNumber} created in Pending status. Select Dispatch to release cargo.",
+    'toast.branchSync.statutoryEwbWarning': "Statutory Transit Warning: Transfer {trackingNumber} requires an active E-Way Bill under Rule 138, but none has been generated. Dispatch is proceeding.",
+
+    // Dead Stock & Damaged Goods Toasts
+    'toast.deadStock.scrapped': "Dead stock written off: {qty} {unit} of {itemName} deducted via adjustment and item stock updated.",
+    'toast.deadStock.returnedToSupplier': "Supplier return recorded: {qty} {unit} deducted (estimated value ₹{amount}). No credit note is issued automatically.",
+    'toast.deadStock.clearanceLogged': "Clearance discount note logged for {itemName} in adjustments. Stock quantity stays unchanged until a sales order is created.",
+    'toast.deadStock.dispositionUpdated': "Damage disposition updated to {disposition}.",
+    'toast.deadStock.dispositionFallback': "Selected disposition {disposition}, but no update handler is connected so no record was changed.",
+    'toast.deadStock.exceedsStock': "Blocked: Damaged quantity ({qty}) exceeds available stock ({available} {unit}) in Item Master.",
+    'toast.deadStock.damageRecorded': "Damage report recorded for {qty} {unit} ({disposition}); stock level adjusted.",
+
+    // Production Consumption Toasts
+    'toast.consumption.orderNotFound': "Order ID not found. Please check and try again.",
+    'toast.consumption.alreadyCompleted': "This order is already completed.",
+    'toast.consumption.itemNotFound': "Item \"{itemName}\" not found in Order {orderId}.",
+    'toast.consumption.recorded': "Consumption recorded and order completed.",
+
+    // E-Way Bill Toasts
+    'toast.ewayBill.notReady': "Cannot generate E-Way Bill:",
+    'toast.ewayBill.generateFailed': "E-Way Bill generation failed: {reason}",
+    'toast.ewayBill.vehicleUpdateFailed': "Vehicle update failed: {reason}",
+    'toast.ewayBill.cancelFailed': "E-Way Bill cancellation failed: {reason}",
+
+    // Inventory Store Validation Toasts
+    'toast.store.adjustmentReasonRequired': "A reason is required for an inventory adjustment.",
+    'toast.store.adjustmentNegativeStock': "Adjustment rejected: stock cannot go negative. Current stock is {currentStock}; cannot reduce by {reduction}.",
+    'toast.store.saleExceedsStock': "Cannot complete sale: {error} for {itemName}. Stock cannot go negative.",
+    'toast.store.invoiceOutdatedGst': "Cannot create invoice: review and update outdated item GST rates first.",
+
+    // Staff & Role Management Toasts
+    'toast.staff.bulkResetComplete': "Reset default permission templates for all {role} staff profiles.",
+    'toast.staff.cannotDecommissionAdmin': "Cannot decommission the primary Master Administrator profile.",
+    'toast.staff.simulationUserSwitched': "Workspace role preview switched to {staffName}. Switch tabs to inspect allowed actions.",
+
+    // Sales Order Toasts
+    'toast.sales.saleBlocked': "Sale blocked: {error} (Available: {available} {unit}). Stock cannot go negative.",
+    'toast.sales.statutoryEwbWarning': "Statutory Dispatch Warning: Consignment value (₹{amount}) requires an active E-Way Bill under Rule 138, but none has been generated. Marking order as Shipped.",
+
+    // Production Planning Toasts
+    'toast.planning.itemNameRequired': "Please enter an item name.",
+    'toast.planning.planCreated': "Production plan created successfully.",
+
+    // Production & Reorder History Toasts
+    'toast.productionHistory.invalidQuantitiesRates': "Enter valid positive numbers for quantities and rates.",
+    'toast.productionHistory.invalidNumericalValues': "Enter valid non-negative numerical values (reorder level must be greater than 0).",
+
+    // Purchase Order Toasts
+    'toast.purchase.invalidReceiveQty': "Enter a valid received quantity greater than 0.",
+
+    // Batch Tracking Toasts
+    'toast.batches.permissionDenied': "Only Admin and Inventory Manager can manage batch lots.",
+
+    // Tally Sync Toasts
+    'toast.tally.bulkSyncComplete': "Simulated bulk sync recorded for {count} voucher(s) in this local session (no live Tally server call). Use XML download for offline import."
   },
   ta: {
     // Navigation
@@ -395,9 +477,108 @@ export const LOCALES = {
     draftPoBlockedDraftExists: "இந்த பொருளுக்கு ஏற்கனவே வரைவு கொள்முதல் ஆணை உள்ளது.",
     draftPoBlockedCoveredByOpenPo: "திறந்த கொள்முதல் ஆணைகள் ஏற்கனவே மறுஆர்டர் தேவையை பூர்த்தி செய்கின்றன.",
     draftPoBlockedNotBelowReorder: "பொருளின் இருப்பு தற்போது மறுஆர்டர் வரம்பிற்கு மேலாக உள்ளது.",
-    draftPoCreated: "வரைவு கொள்முதல் ஆணை உருவாக்கப்பட்டது"
+    draftPoCreated: "வரைவு கொள்முதல் ஆணை உருவாக்கப்பட்டது",
+
+    // Shared Toast System
+    'toast.badge.simulation': "மாதிரி",
+    'toast.dismiss': "அறிவிப்பை மூடு",
+    'toast.draftPo.created': "வரைவு கொள்முதல் ஆணை உருவாக்கப்பட்டது: {poId}",
+
+    // Split & Merge Table POS Toasts
+    'toast.splitMerge.occupyFirst': "பில் உருவாக்கும் முன் முதலில் வாடிக்கையாளருக்கு மேசையை ஒதுக்கவும்.",
+    'toast.splitMerge.invalidQtyRate': "செல்லுபடியாகும் நேர்மறை அளவுகள் மற்றும் விலைகளை உள்ளிடவும்.",
+    'toast.splitMerge.chooseDistinctTables': "இணைக்க மூல மேசை மற்றும் இலக்கு மேசை இரண்டையும் தேர்ந்தெடுக்கவும்.",
+    'toast.splitMerge.sameTable': "மூல மேசையும் இலக்கு மேசையும் வெவ்வேறாக இருக்க வேண்டும்.",
+    'toast.splitMerge.noActiveLines': "மூல மேசையில் இணைப்பதற்கு செயலில் உள்ள ஆர்டர் உருப்படிகள் இல்லை.",
+    'toast.splitMerge.invalidSplitCount': "பிரிப்பு எண்ணிக்கை 2 முதல் 10 பங்குகளுக்குள் இருக்க வேண்டும்.",
+    'toast.splitMerge.equalSplitSuccess': "பில் {count} சமமான செலுத்தப்படாத விலைப்பட்டியல்களாக கட்டணப் பதிவேட்டில் பிரிக்கப்பட்டது.",
+    'toast.splitMerge.noItemsAllocated': "பிரிக்கப்பட்ட பில்லிற்கு மாற்ற 0-க்கு மேல் பொருட்களைத் தேர்ந்தெடுக்கவும்.",
+    'toast.splitMerge.noFreeTable': "பொருட்களைப் பிரிக்க குறைந்தது ஒரு காலியான மேசை தேவை. முதலில் மற்றொரு மேசையை விடுவிக்கவும் அல்லது பில் முடிக்கவும்.",
+    'toast.splitMerge.itemizedSplitSuccess': "பிரிக்கப்பட்ட பொருட்கள் {source}-இலிருந்து {target}-க்கு மாற்றப்பட்டன.",
+    'toast.splitMerge.noItemsToCheckout': "தேர்ந்தெடுக்கப்பட்ட மேசையில் பில் முடிக்க பொருட்கள் எதுவும் இல்லை.",
+    'toast.splitMerge.checkoutSuccess': "{customerName}-க்காக செலுத்தப்பட்ட POS விலைப்பட்டியல் {invoiceId} உருவாக்கப்பட்டு மேசை விடுவிக்கப்பட்டது.",
+
+    // Branch Sync & Stock Transfer Toasts
+    'toast.branchSync.syncAllComplete': "இந்த உலாவி அமர்வில் பல-கிளை ஒத்திசைவு பதிவு செய்யப்பட்டது (தொலைநிலை சேவையக அழைப்பு இல்லை).",
+    'toast.branchSync.syncSingleComplete': "{warehouseName}-க்கான கிளை ஒத்திசைவு இந்த உலாவி அமர்வில் பதிவு செய்யப்பட்டது (வெளிப்புற API அழைப்பு இல்லை).",
+    'toast.branchSync.warehouseAdded': "கிடங்கு முனை இந்த உள்ளூர் உலாவி அமர்வில் சேர்க்கப்பட்டது.",
+    'toast.branchSync.invalidTransferDetails': "பொருள், மூல மற்றும் இலக்கு கிடங்குகள், மேலும் நேர்மறை அளவைத் தேர்ந்தெடுக்கவும்.",
+    'toast.branchSync.sameBranch': "மூல கிளையும் இலக்கு கிளையும் வெவ்வேறாக இருக்க வேண்டும்.",
+    'toast.branchSync.insufficientStock': "போதிய இருப்பு இல்லை: {warehouseName}-இல் {itemName} {available} {unit} மட்டுமே உள்ளது; {requested} மாற்ற முடியாது.",
+    'toast.branchSync.transferInitiated': "சரக்குப் பரிமாற்றம் {trackingNumber} நிலுவை நிலையில் உருவாக்கப்பட்டது. சரக்கை அனுப்ப அனுப்பு என்பதைத் தேர்ந்தெடுக்கவும்.",
+    'toast.branchSync.statutoryEwbWarning': "சட்டப்பூர்வ போக்குவரத்து எச்சரிக்கை: பரிமாற்றம் {trackingNumber}-க்கு விதி 138-இன் கீழ் செயலில் உள்ள மின்-வழி சீட்டு தேவை, ஆனால் எதுவும் உருவாக்கப்படவில்லை. அனுப்புதல் தொடர்கிறது.",
+
+    // Dead Stock & Damaged Goods Toasts
+    'toast.deadStock.scrapped': "பயன்படாத சரக்கு கழிக்கப்பட்டது: {itemName}-இன் {qty} {unit} சரிசெய்தல் மூலம் குறைக்கப்பட்டு பொருள் இருப்பு புதுப்பிக்கப்பட்டது.",
+    'toast.deadStock.returnedToSupplier': "வழங்குநர் திருப்பி அனுப்புதல் பதிவு செய்யப்பட்டது: {qty} {unit} கழிக்கப்பட்டது (மதிப்பிடப்பட்ட மதிப்பு ₹{amount}). கடன் குறிப்பு தானாக உருவாக்கப்படாது.",
+    'toast.deadStock.clearanceLogged': "{itemName}-க்கான தள்ளுபடி விற்பனைக் குறிப்பு சரிசெய்தல்களில் பதிவு செய்யப்பட்டது. விற்பனை ஆணை உருவாக்கப்படும் வரை இருப்பு அளவு மாறாது.",
+    'toast.deadStock.dispositionUpdated': "சேத நிலை {disposition} என புதுப்பிக்கப்பட்டது.",
+    'toast.deadStock.dispositionFallback': "{disposition} நிலை தேர்ந்தெடுக்கப்பட்டது, ஆனால் புதுப்பிப்பு செயலி இணைக்கப்படாததால் பதிவு எதுவும் மாறவில்லை.",
+    'toast.deadStock.exceedsStock': "தடுக்கப்பட்டது: சேதமடைந்த அளவு ({qty}) பொருள் பட்டியலில் உள்ள இருப்பை ({available} {unit}) விட அதிகமாக உள்ளது.",
+    'toast.deadStock.damageRecorded': "{qty} {unit}-க்கான சேத அறிக்கை ({disposition}) பதிவு செய்யப்பட்டு சரக்கு இருப்பு சரிசெய்யப்பட்டது.",
+
+    // Production Consumption Toasts
+    'toast.consumption.orderNotFound': "ஆணை ஐடி கிடைக்கவில்லை. சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
+    'toast.consumption.alreadyCompleted': "இந்த ஆணை ஏற்கனவே முடிவடைந்துள்ளது.",
+    'toast.consumption.itemNotFound': "பொருள் \"{itemName}\" ஆணை {orderId}-இல் இல்லை.",
+    'toast.consumption.recorded': "சரக்கு பயன்பாடு பதிவு செய்யப்பட்டு ஆணை முடிக்கப்பட்டது.",
+
+    // E-Way Bill Toasts
+    'toast.ewayBill.notReady': "மின்-வழி சீட்டு உருவாக்க முடியவில்லை:",
+    'toast.ewayBill.generateFailed': "மின்-வழி சீட்டு உருவாக்கம் தோல்வியடைந்தது: {reason}",
+    'toast.ewayBill.vehicleUpdateFailed': "வாகன விவரம் புதுப்பிப்பு தோல்வியடைந்தது: {reason}",
+    'toast.ewayBill.cancelFailed': "மின்-வழி சீட்டு ரத்து தோல்வியடைந்தது: {reason}",
+
+    // Inventory Store Validation Toasts
+    'toast.store.adjustmentReasonRequired': "சரக்கு சரிசெய்தலுக்கு காரணம் கட்டாயம் தேவை.",
+    'toast.store.adjustmentNegativeStock': "சரிசெய்தல் நிராகரிக்கப்பட்டது: இருப்பு எதிர்மறையாக மாற முடியாது. தற்போதைய இருப்பு {currentStock}; {reduction} குறைக்க முடியாது.",
+    'toast.store.saleExceedsStock': "விற்பனையை முடிக்க முடியவில்லை: {itemName}-க்கு {error}. இருப்பு எதிர்மறையாக மாற முடியாது.",
+    'toast.store.invoiceOutdatedGst': "விலைப்பட்டியல் உருவாக்க முடியவில்லை: காலாவதியான பொருள் GST விகிதங்களை முதலில் மதிப்பாய்வு செய்து புதுப்பிக்கவும்.",
+
+    // Staff & Role Management Toasts
+    'toast.staff.bulkResetComplete': "அனைத்து {role} ஊழியர் சுயவிவரங்களுக்கும் இயல்புநிலை அனுமதி வார்ப்புருக்கள் மீட்டமைக்கப்பட்டன.",
+    'toast.staff.cannotDecommissionAdmin': "முதன்மை நிர்வாகி சுயவிவரத்தை நீக்க முடியாது.",
+    'toast.staff.simulationUserSwitched': "பணியிட பாத்திர முன்னோட்டம் {staffName}-க்கு மாற்றப்பட்டது. அனுமதிக்கப்பட்ட செயல்களைச் சரிபார்க்க தாவல்களை மாற்றவும்.",
+
+    // Sales Order Toasts
+    'toast.sales.saleBlocked': "விற்பனை தடுக்கப்பட்டது: {error} (இருப்பு: {available} {unit}). இருப்பு எதிர்மறையாக மாற முடியாது.",
+    'toast.sales.statutoryEwbWarning': "சட்டப்பூர்வ அனுப்புதல் எச்சரிக்கை: சரக்கு மதிப்பு (₹{amount}) விதி 138-இன் கீழ் செயலில் உள்ள மின்-வழி சீட்டைக் கோருகிறது, ஆனால் எதுவும் உருவாக்கப்படவில்லை. ஆணை அனுப்பப்பட்டதாகக் குறிக்கப்படுகிறது.",
+
+    // Production Planning Toasts
+    'toast.planning.itemNameRequired': "தயாரிப்பு பெயரை உள்ளிடவும்.",
+    'toast.planning.planCreated': "தயாரிப்பு திட்டம் வெற்றிகரமாக உருவாக்கப்பட்டது.",
+
+    // Production & Reorder History Toasts
+    'toast.productionHistory.invalidQuantitiesRates': "அளவுகள் மற்றும் விலைகளுக்கு செல்லுபடியாகும் நேர்மறை எண்களை உள்ளிடவும்.",
+    'toast.productionHistory.invalidNumericalValues': "செல்லுபடியாகும் எதிர்மறையற்ற எண் மதிப்புகளை உள்ளிடவும் (மறுஆர்டர் வரம்பு 0-ஐ விட அதிகமாக இருக்க வேண்டும்).",
+
+    // Purchase Order Toasts
+    'toast.purchase.invalidReceiveQty': "0-ஐ விட அதிகமான செல்லுபடியாகும் பெறப்பட்ட அளவை உள்ளிடவும்.",
+
+    // Batch Tracking Toasts
+    'toast.batches.permissionDenied': "நிர்வாகி மற்றும் சரக்கு மேலாளர் மட்டுமே தொகுதிகளை நிர்வகிக்க முடியும்.",
+
+    // Tally Sync Toasts
+    'toast.tally.bulkSyncComplete': "இந்த உள்ளூர் அமர்வில் {count} வவுச்சர்(கள்) மாதிரி மொத்த ஒத்திசைவு பதிவு செய்யப்பட்டது (நேரடி Tally சேவையக அழைப்பு இல்லை). ஆஃப்லைன் இறக்குமதிக்கு XML பதிவிறக்கத்தைப் பயன்படுத்தவும்."
   }
 };
+
+export type LocaleKey = keyof typeof LOCALES.en;
+
+export function formatLocaleMessage(
+  language: Language,
+  key: LocaleKey,
+  params?: Record<string, string | number>
+): string {
+  const template = LOCALES[language][key] ?? LOCALES.en[key];
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (_match, token: string) => {
+    if (Object.prototype.hasOwnProperty.call(params, token)) {
+      return String(params[token]);
+    }
+    return `{${token}}`;
+  });
+}
 
 // Comprehensive English to Tamil phrase mapping database for inner components/tabs
 const TAMIL_PHRASES: Record<string, string> = {

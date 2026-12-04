@@ -30,6 +30,7 @@ import {
 import { InventoryItem, Customer, SalesOrder, Invoice, Staff } from '../types';
 import { guardAction } from '../rules/permissions';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export interface TableOrder {
   id: string; // e.g., 'T-1'
@@ -238,7 +239,7 @@ export default function SplitMergePanel({
     e.preventDefault();
     if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     if (!activeSelectedTable || activeSelectedTable.status === 'free') {
-      alert('You must occupy the table with a customer first before building their bill!');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.occupyFirst' });
       return;
     }
 
@@ -248,7 +249,7 @@ export default function SplitMergePanel({
     const qty = Number(newItemQty);
     const rate = Number(newItemRate);
     if (isNaN(qty) || isNaN(rate) || qty <= 0 || rate <= 0) {
-      alert('Please enter valid quantities and pricing rates.');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.invalidQtyRate' });
       return;
     }
 
@@ -297,11 +298,11 @@ export default function SplitMergePanel({
   const executeMergeTables = () => {
     if (!guardAction({ user: currentUser, action: 'manageTableOrder', addAuditLog, language })) return;
     if (!mergeSourceId || !mergeTargetId) {
-      alert('Please choose distinct source and destination tables to combine.');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.chooseDistinctTables' });
       return;
     }
     if (mergeSourceId === mergeTargetId) {
-      alert('Source and destination tables must be different fields!');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.sameTable' });
       return;
     }
 
@@ -310,7 +311,7 @@ export default function SplitMergePanel({
 
     if (!source || !target) return;
     if (source.items.length === 0) {
-      alert('Source table has no active order lines to combine.');
+      notify({ variant: 'warning', messageKey: 'toast.splitMerge.noActiveLines' });
       return;
     }
 
@@ -381,7 +382,7 @@ export default function SplitMergePanel({
     if (!sourceTable || sourceTable.items.length === 0) return;
 
     if (splitWayCount < 2 || splitWayCount > 10) {
-      alert('Split weight must be between 2 and 10 shares.');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.invalidSplitCount' });
       return;
     }
 
@@ -462,7 +463,11 @@ export default function SplitMergePanel({
       `Split table ${sourceTable.tableName} guest ticket equally into ${splitWayCount} sub-bills of ₹${individualTotal.toLocaleString()} each and written to live transactions.`
     );
 
-    alert(`Successfully split this bill into ${splitWayCount} equal invoices! These are now cased as independent live unpaid accounts in the Invoice system.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.splitMerge.equalSplitSuccess',
+      params: { count: splitWayCount }
+    });
   };
 
   // Custom Item Split (Separate selective items into a new sub-bill)
@@ -495,7 +500,7 @@ export default function SplitMergePanel({
     });
 
     if (splitMovedItems.length === 0) {
-      alert('Specify more than 0 items to allocate into the split bill section.');
+      notify({ variant: 'error', messageKey: 'toast.splitMerge.noItemsAllocated' });
       return;
     }
 
@@ -503,7 +508,7 @@ export default function SplitMergePanel({
     // To represent this split-item bill. Let's find first available Free Table to place Split.
     const freeTable = tables.find(t => t.status === 'free');
     if (!freeTable) {
-      alert('Splitting items require at least 1 Free Table in the grid to hold the new generated split bill. Please release or cash out another station first!');
+      notify({ variant: 'warning', messageKey: 'toast.splitMerge.noFreeTable' });
       return;
     }
 
@@ -541,7 +546,11 @@ export default function SplitMergePanel({
       `Separated matching items of ${sourceTable.tableName} into a new guest bill placed at ${freeTable.tableName}.`
     );
 
-    alert(`Success! Split items moved from ${sourceTable.tableName} to ${freeTable.tableName}.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.splitMerge.itemizedSplitSuccess',
+      params: { source: sourceTable.tableName, target: freeTable.tableName }
+    });
   };
 
   // ===============================================
@@ -550,7 +559,7 @@ export default function SplitMergePanel({
   const handleCashOutToInvoicing = () => {
     if (!guardAction({ user: currentUser, action: 'cashOutTableBill', addAuditLog, language })) return;
     if (!activeSelectedTable || activeSelectedTable.items.length === 0) {
-      alert('Selected dining station has no items to check out!');
+      notify({ variant: 'warning', messageKey: 'toast.splitMerge.noItemsToCheckout' });
       return;
     }
 
@@ -630,7 +639,11 @@ export default function SplitMergePanel({
       `Direct POS sales checkout for ${activeSelectedTable.tableName}. Invoiced, received cash payments of ₹${finalInvoiceTotal.toLocaleString()} and settled transaction.`
     );
 
-    alert(`Successfully generated Paid POS Invoice ${invId} for ${targetCustomer.name}! Table has been cleared and reset.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.splitMerge.checkoutSuccess',
+      params: { invoiceId: invId, customerName: targetCustomer.name }
+    });
   };
 
 

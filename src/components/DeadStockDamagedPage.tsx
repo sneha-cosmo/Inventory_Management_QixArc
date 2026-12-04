@@ -34,6 +34,7 @@ import { InventoryItem, InventoryAdjustment, Warehouse, Category, SalesOrder, Pr
 import { Clock } from '../rules/clock';
 import { deadStockAging } from '../rules/derived';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 interface DeadStockDamagedPageProps {
   inventory: InventoryItem[];
@@ -301,7 +302,11 @@ export default function DeadStockDamagedPage({
         severity: 'Total Loss',
         disposition: 'Scrapped'
       });
-      alert(`✅ Dead stock successfully scrapped! ${qty} ${item.unit} of ${item.name} written off. General ledger and item master updated.`);
+      notify({
+        variant: 'success',
+        messageKey: 'toast.deadStock.scrapped',
+        params: { qty, unit: item.unit, itemName: item.name }
+      });
     } else if (action === 'return') {
       // Return to supplier
       const adjId = `ADJ-DEAD-RET-${Clock.getCurrentDate().getTime()}`;
@@ -316,7 +321,11 @@ export default function DeadStockDamagedPage({
         severity: 'Minor',
         disposition: 'Returned to Supplier'
       });
-      alert(`✅ Dead stock successfully returned to Supplier! A return credit note of ₹${(qty * itemCost).toLocaleString()} requested.`);
+      notify({
+        variant: 'success',
+        messageKey: 'toast.deadStock.returnedToSupplier',
+        params: { qty, unit: item.unit, amount: (qty * itemCost).toLocaleString() }
+      });
     } else if (action === 'discount') {
       // Keep stock but mark it with discount in audit log / adjustment
       const adjId = `ADJ-DEAD-DSC-${Clock.getCurrentDate().getTime()}`;
@@ -331,19 +340,31 @@ export default function DeadStockDamagedPage({
         severity: 'Minor',
         disposition: 'Sold at Discount'
       });
-      alert(`✅ Promotional Clearance Campaign logged. Items categorized under 'Active Markdown' for wholesale bulk dispatch!`);
+      notify({
+        variant: 'info',
+        messageKey: 'toast.deadStock.clearanceLogged',
+        params: { itemName: item.name }
+      });
     }
   };
 
   const handleUpdateDamageStatus = (adjId: string, newDisp: InventoryAdjustment['disposition']) => {
     if (!canManageDead) return;
+    const dispositionLabel = newDisp || 'Under Review';
     if (onUpdateAdjustmentDisposition) {
       // If parent supports update
       onUpdateAdjustmentDisposition(adjId, newDisp);
-      alert(`✅ Damage status updated to ${newDisp}!`);
+      notify({
+        variant: 'success',
+        messageKey: 'toast.deadStock.dispositionUpdated',
+        params: { disposition: dispositionLabel }
+      });
     } else {
-      // Fallback: Notify user or execute inline log mimicking the change
-      alert(`✅ Damage status updated to '${newDisp}' successfully. Dynamic logs adjusted.`);
+      notify({
+        variant: 'info',
+        messageKey: 'toast.deadStock.dispositionFallback',
+        params: { disposition: dispositionLabel }
+      });
     }
   };
 
@@ -356,10 +377,15 @@ export default function DeadStockDamagedPage({
     if (!item) return;
 
     if (item.currentStock < qtyNum) {
-      alert(`⚠️ Blocked: Damaged qty entered (${qtyNum}) exceeds the currently available on-hand stock (${item.currentStock} ${item.unit}) in Item Master.`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.deadStock.exceedsStock',
+        params: { qty: qtyNum, available: item.currentStock, unit: item.unit }
+      });
       return;
     }
 
+    const recordedDisposition = damageForm.disposition;
     onAddAdjustment({
       id: `ADJ-DMG-${Clock.getCurrentDate().getTime()}`,
       itemId: damageForm.itemId,
@@ -369,7 +395,7 @@ export default function DeadStockDamagedPage({
       date: Clock.getCurrentDateString(),
       reason: damageForm.reason || `Corrosion/spillage reported directly in console`,
       severity: damageForm.severity,
-      disposition: damageForm.disposition
+      disposition: recordedDisposition
     });
 
     setOpenDamageDialog(false);
@@ -381,7 +407,11 @@ export default function DeadStockDamagedPage({
       disposition: 'Quarantined',
       reason: ''
     });
-    alert(`✅ Damage Report successfully recorded! ${qtyNum} ${item.unit} quarantined, stock level adjusted.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.deadStock.damageRecorded',
+      params: { qty: qtyNum, unit: item.unit, disposition: recordedDisposition }
+    });
   };
 
   return (

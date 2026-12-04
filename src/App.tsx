@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -16,8 +16,7 @@ import {
   ArrowLeftRight,
   Clock,
   Users,
-  FlaskConical,
-  X
+  FlaskConical
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -31,6 +30,8 @@ import { ScannerDialog } from './components/shared/ScannerDialog';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { DraftPoDialog } from './components/DraftPoDialog';
+import { ToastHost } from './components/shared/ToastHost';
+import { notify } from './utils/toastBus';
 
 const DashboardPage = lazy(() => import('./pages/Dashboard'));
 const AnalyticsPage = lazy(() => import('./pages/Analytics'));
@@ -112,15 +113,6 @@ export default function App() {
 
   const t = LOCALES[language];
   const [draftPoItem, setDraftPoItem] = useState<InventoryItem | null>(null);
-  const [draftPoToast, setDraftPoToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!draftPoToast) return;
-    const timer = setTimeout(() => {
-      setDraftPoToast(null);
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [draftPoToast]);
 
   const handleConfirmDraftPo = (
     itemId: string,
@@ -131,7 +123,11 @@ export default function App() {
     const newPoId = store.handleCreateDraftPoFromAlert(itemId, supplierId, quantity, rate);
     if (newPoId) {
       setDraftPoItem(null);
-      setDraftPoToast(`${t.draftPoCreated}: ${newPoId}`);
+      notify({
+        variant: 'success',
+        messageKey: 'toast.draftPo.created',
+        params: { poId: newPoId }
+      });
       store.handleNotificationActionNavigate({
         label: t.draftPoButton,
         actionType: 'reorder_po',
@@ -687,24 +683,8 @@ export default function App() {
         onCreateDraftPo={handleConfirmDraftPo}
       />
 
-      {/* Draft PO Confirmation Toast */}
-      {draftPoToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-4 right-4 left-4 sm:left-auto z-[70] mx-auto sm:mx-0 max-w-md flex items-center justify-between gap-2 rounded-xl bg-slate-900 text-white px-3.5 py-2.5 text-xs shadow-2xl border border-slate-700"
-        >
-          <span className="truncate font-medium">{draftPoToast}</span>
-          <button
-            type="button"
-            aria-label={t.dismiss}
-            onClick={() => setDraftPoToast(null)}
-            className="p-1 text-slate-300 hover:text-white rounded-md focus:outline-none focus:ring-2 focus:ring-slate-400"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+      {/* Global Toast Host */}
+      <ToastHost language={language} />
     </div>
   );
 }

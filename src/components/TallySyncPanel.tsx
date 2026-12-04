@@ -24,6 +24,7 @@ import { Language } from '../locales';
 import { getActiveTallyGstRates } from '../rules/gstRates';
 import { guardAction } from '../rules/permissions';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 interface TallySyncPanelProps {
   invoices: Invoice[];
@@ -432,7 +433,11 @@ export default function TallySyncPanel({
         ...prev
       ]);
       onAddAuditLog('Tally Simulated Bulk Sync', 'TallySync', 'ALL', `Simulated bulk marking of ${pendingVchs.length} vouchers for company ${tallyConfig.companyName} (no live Tally server call)`);
-      alert(`Simulated bulk sync recorded for ${pendingVchs.length} voucher(s) in local session (demo mode — no live Tally server call). Use XML download for offline import.`);
+      notify({
+        variant: 'simulation',
+        messageKey: 'toast.tally.bulkSyncComplete',
+        params: { count: pendingVchs.length }
+      });
     }, 1500);
   };
 

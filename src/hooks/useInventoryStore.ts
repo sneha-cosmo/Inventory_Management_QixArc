@@ -43,6 +43,7 @@ import {
 } from '../constants';
 import { Language } from '../locales';
 import type { DuplicatePolicy } from '../utils/bulkImport';
+import { notify } from '../utils/toastBus';
 import type { BatchDuplicatePolicy } from '../utils/batchImport';
 import type {
   EwayBillGeneratePayload,
@@ -941,12 +942,16 @@ export function useInventoryStore() {
   const handleAddAdjustment = (a: InventoryAdjustment) => {
     if (!checkActionGate('recordStockAdjustment')) return;
     if (!a.reason || !a.reason.trim()) {
-      alert('Mandatory reason required for inventory adjustment.');
+      notify({ variant: 'error', messageKey: 'toast.store.adjustmentReasonRequired' });
       return;
     }
     const item = inventory.find(i => i.id === a.itemId);
     if (item && a.quantity < 0 && item.currentStock + a.quantity < 0) {
-      alert(`Adjustment rejected: Stock cannot go negative. Current stock is ${item.currentStock}, cannot reduce by ${Math.abs(a.quantity)}.`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.store.adjustmentNegativeStock',
+        params: { currentStock: item.currentStock, reduction: Math.abs(a.quantity) }
+      });
       return;
     }
     setAdjustments([a, ...adjustments]);
@@ -1132,7 +1137,11 @@ export function useInventoryStore() {
       const available = invItem?.currentStock || 0;
       const validation = validateSaleQuantity(available, item.quantity);
       if (!validation.valid) {
-        alert(`Cannot complete sale: ${validation.error} for ${invItem?.name || 'Item'}. Stock is never negative.`);
+        notify({
+          variant: 'error',
+          messageKey: 'toast.store.saleExceedsStock',
+          params: { error: validation.error || 'Requested quantity exceeds stock', itemName: invItem?.name || 'Item' }
+        });
         return;
       }
     }
@@ -1150,9 +1159,11 @@ export function useInventoryStore() {
     });
 
     if (!invoiceResult.valid || !invoiceResult.invoice) {
-      alert(
-        `Cannot create invoice: ${(invoiceResult.errors || []).join(' ')} Please review and update outdated item GST rates first.`
-      );
+      notify({
+        variant: 'error',
+        messageKey: 'toast.store.invoiceOutdatedGst',
+        details: invoiceResult.errors && invoiceResult.errors.length > 0 ? invoiceResult.errors : undefined
+      });
       return;
     }
 

@@ -46,6 +46,7 @@ import { determineEwbApplicability, DEFAULT_EWAY_BILL_SETTINGS } from '../rules/
 import { guardAction, AuditLogWriter } from '../rules/permissions';
 import { TaxSettings } from '../rules/tax';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export default function SalesPage({
   salesOrders,
@@ -137,7 +138,15 @@ export default function SalesPage({
 
     const validation = validateSaleQuantity(availableStock, requestedQty);
     if (!validation.valid) {
-      alert(`Sale blocked: ${validation.error} (Available: ${availableStock} ${selectedItem?.unit || 'units'}). Stock cannot go negative.`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.sales.saleBlocked',
+        params: {
+          error: validation.error || 'Requested quantity exceeds stock',
+          available: availableStock,
+          unit: selectedItem?.unit || 'units'
+        }
+      });
       return;
     }
 
@@ -290,7 +299,12 @@ export default function SalesPage({
                                 className="h-7 text-[10px] font-black bg-amber-500 hover:bg-amber-600 text-white rounded-lg flex items-center gap-1"
                                 onClick={() => {
                                   if (app.requirement === 'Required' && !hasEwb) {
-                                    alert(`⚠️ Statutory Dispatch Warning: Consignment value (₹${so.totalAmount.toLocaleString('en-IN')}) requires an active statutory E-Way Bill under Rule 138, but none has been generated. Marking order as Shipped...`);
+                                    notify({
+                                      variant: 'warning',
+                                      sticky: true,
+                                      messageKey: 'toast.sales.statutoryEwbWarning',
+                                      params: { amount: so.totalAmount.toLocaleString('en-IN') }
+                                    });
                                   }
                                   if (onUpdateSOStatus) {
                                     onUpdateSOStatus(so.id, 'shipped');

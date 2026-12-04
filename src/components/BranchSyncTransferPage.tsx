@@ -43,6 +43,7 @@ import { Clock } from '../rules/clock';
 import { ewayBillCountdown, transferTransitStatus } from '../rules/derived';
 import { determineEwbApplicability, createDeliveryChallanForTransfer } from '../rules/ewayBill';
 import { getRoleDefaultSwitches, guardAction, AuditLogWriter } from '../rules/permissions';
+import { notify } from '../utils/toastBus';
 import { useActionGate } from '../hooks/useInventoryStore';
 import EwayBillPanel, { EwayBillGeneratePayload, EwayBillVehicleUpdatePayload, EwayBillCancelPayload } from './EwayBillPanel';
 import DeliveryChallanModal from './DeliveryChallanModal';
@@ -68,6 +69,49 @@ interface BranchSyncTransferPageProps {
   onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
   now?: Date;
   stuckTransferDays?: number;
+}
+
+export function validateBranchTransferAndNotify(params: {
+  itemId: string;
+  sourceWarehouseId: string;
+  destWarehouseId: string;
+  quantity: number;
+  stockLevels: StockLevel[];
+  inventory: InventoryItem[];
+  warehouses: Warehouse[];
+}): boolean {
+  const { itemId, sourceWarehouseId, destWarehouseId, quantity, stockLevels, inventory, warehouses } = params;
+  if (!itemId || !sourceWarehouseId || !destWarehouseId || quantity <= 0) {
+    notify({ variant: 'error', messageKey: 'toast.branchSync.invalidTransferDetails' });
+    return false;
+  }
+
+  if (sourceWarehouseId === destWarehouseId) {
+    notify({ variant: 'error', messageKey: 'toast.branchSync.sameBranch' });
+    return false;
+  }
+
+  const currentStockLevel =
+    stockLevels.find(sl => sl.itemId === itemId && sl.warehouseId === sourceWarehouseId)?.quantity || 0;
+  const item = inventory.find(i => i.id === itemId);
+  const itemName = item?.name || 'Item';
+
+  if (currentStockLevel < quantity) {
+    notify({
+      variant: 'error',
+      messageKey: 'toast.branchSync.insufficientStock',
+      params: {
+        itemName,
+        available: currentStockLevel,
+        unit: item?.unit || 'units',
+        warehouseName: warehouses.find(w => w.id === sourceWarehouseId)?.name || 'Source',
+        requested: quantity
+      }
+    });
+    return false;
+  }
+
+  return true;
 }
 
 export default function BranchSyncTransferPage({
@@ -145,7 +189,7 @@ export default function BranchSyncTransferPage({
         `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Simulated in-memory sync complete (demo mode — no remote server or cloud connection).`,
         ...prev
       ]);
-      alert("Simulated in-memory multi-branch sync complete (demo mode — no remote server connection).");
+      notify({ variant: 'simulation', messageKey: 'toast.branchSync.syncAllComplete' });
     }, 1800);
   };
 
@@ -158,7 +202,11 @@ export default function BranchSyncTransferPage({
       `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] [SIMULATION] Updating local sync timestamp for [${whName}] (in-memory demo mode)...`,
       ...prev
     ]);
-    alert(`Simulated in-memory branch sync complete for [${whName}] (demo mode — no external API call).`);
+    notify({
+      variant: 'simulation',
+      messageKey: 'toast.branchSync.syncSingleComplete',
+      params: { warehouseName: whName }
+    });
   };
 
   // Create Custom Warehouse / Node Registration
@@ -185,7 +233,7 @@ export default function BranchSyncTransferPage({
       `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] Added local warehouse node "${newBranchForm.name}" (${newBranchForm.location}) in simulation mode.`,
       ...prev
     ]);
-    alert(`New warehouse node added to local session (simulation mode).`);
+    notify({ variant: 'simulation', messageKey: 'toast.branchSync.warehouseAdded' });
   };
 
   // Handle Transfer Submit
@@ -195,28 +243,22 @@ export default function BranchSyncTransferPage({
       return;
     }
     const qtyNum = Number(newTransfer.quantity);
-    if (!newTransfer.itemId || !newTransfer.sourceWarehouseId || !newTransfer.destWarehouseId || qtyNum <= 0) {
-      alert("⚠️ Valid physical details required: please choose items and enter a positive quantity.");
+    if (
+      !validateBranchTransferAndNotify({
+        itemId: newTransfer.itemId,
+        sourceWarehouseId: newTransfer.sourceWarehouseId,
+        destWarehouseId: newTransfer.destWarehouseId,
+        quantity: qtyNum,
+        stockLevels,
+        inventory,
+        warehouses
+      })
+    ) {
       return;
     }
-
-    if (newTransfer.sourceWarehouseId === newTransfer.destWarehouseId) {
-      alert("⚠️ Invalid path: Source and Destination branches must be different.");
-      return;
-    }
-
-    // Live validation check: check source warehouse stocklevel
-    const currentStockLevel = stockLevels.find(
-      sl => sl.itemId === newTransfer.itemId && sl.warehouseId === newTransfer.sourceWarehouseId
-    )?.quantity || 0;
 
     const item = inventory.find(i => i.id === newTransfer.itemId);
     const itemName = item?.name || 'Item';
-
-    if (currentStockLevel < qtyNum) {
-      alert(`⚠️ Insufficient stock: ${itemName} only has ${currentStockLevel} ${item?.unit || 'units'} available at ${warehouses.find(w => w.id === newTransfer.sourceWarehouseId)?.name || 'Source'}, unable to transfer ${qtyNum}.`);
-      return;
-    }
 
     const serialNum = `TRF-AWB-${Math.floor(100000 + Math.random() * 900000)}`;
     onAddTransfer({
@@ -256,7 +298,11 @@ export default function BranchSyncTransferPage({
       `[${Clock.formatDisplayTime(Clock.getCurrentDate())}] 📤 Created transfer request ${serialNum} for ${qtyNum}x of ${itemName}. Standing in verification queue.`,
       ...prev
     ]);
-    alert(`📤 Stock transfer initiated! Shipment created in "Pending" status under ${serialNum}. Click "Dispatch" to release cargo.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.branchSync.transferInitiated',
+      params: { trackingNumber: serialNum }
+    });
   };
 
   // Get stock level for an item in a warehouse safely
@@ -849,7 +895,12 @@ export default function BranchSyncTransferPage({
                                       });
                                       const hasActiveEwb = ewayBills.some(b => b.documentRefId === trf.id && b.status === 'ACT');
                                       if (app.requirement === 'Required' && !hasActiveEwb) {
-                                        alert(`⚠️ Statutory Transit Warning: Consignment value for transfer shipment ${trf.trackingNumber} requires an active statutory E-Way Bill under Rule 138, but none has been generated. Cargo dispatch is permitted and proceeding.`);
+                                        notify({
+                                          variant: 'warning',
+                                          sticky: true,
+                                          messageKey: 'toast.branchSync.statutoryEwbWarning',
+                                          params: { trackingNumber: trf.trackingNumber }
+                                        });
                                       }
 
                                       onUpdateTransferStatus(trf.id, 'transit');

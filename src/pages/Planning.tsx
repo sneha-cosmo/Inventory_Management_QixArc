@@ -7,6 +7,7 @@ import { InventoryItem, ProductionOrder, Staff } from '../types';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export default function PlanningPage({
   inventory,
@@ -31,7 +32,7 @@ export default function PlanningPage({
     e.preventDefault();
     if (!canManage) return;
     if (!itemName) {
-      alert(language === 'ta' ? 'தயாரிப்பு பெயர் உள்ளிடவும்' : 'Please enter an item name.');
+      notify({ variant: 'error', messageKey: 'toast.planning.itemNameRequired' });
       return;
     }
 
@@ -57,7 +58,7 @@ export default function PlanningPage({
     setItemName('');
     setPlannedQty('');
     setPlannedRate('');
-    alert(language === 'ta' ? 'தயாரிப்பு திட்டம் வெற்றிகரமாக உருவாக்கப்பட்டது!' : 'Production plan created successfully!');
+    notify({ variant: 'success', messageKey: 'toast.planning.planCreated' });
   };
 
   return (

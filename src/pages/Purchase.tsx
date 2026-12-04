@@ -27,6 +27,7 @@ import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { purchaseOrderLateness } from '../rules/derived';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { notify } from '../utils/toastBus';
 
 export default function PurchasePage({
   purchaseOrders,
@@ -143,7 +144,7 @@ export default function PurchasePage({
     if (!receivingPO || !onReceivePO) return;
     const qty = Number(receiveData.quantity);
     if (qty <= 0) {
-      alert('Please enter a valid received quantity greater than 0.');
+      notify({ variant: 'error', messageKey: 'toast.purchase.invalidReceiveQty' });
       return;
     }
     onReceivePO(receivingPO.id, qty, receiveData.warehouseId, receiveData.batchNumber, receiveData.expiryDate);

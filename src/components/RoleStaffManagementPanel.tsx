@@ -43,6 +43,7 @@ import {
   normalizeRole,
   guardAction
 } from '../rules/permissions';
+import { notify } from '../utils/toastBus';
 import { useActionGate } from '../hooks/useInventoryStore';
 
 interface RoleStaffManagementPanelProps {
@@ -241,7 +242,11 @@ export default function RoleStaffManagementPanel({
       role.toUpperCase(),
       `Reset all employee clearances registered under '${role}' back to standardized global system templates.`
     );
-    alert(`Bulk template alignment complete! Re-synchronized default keys for all workspace '${role}' agents.`);
+    notify({
+      variant: 'success',
+      messageKey: 'toast.staff.bulkResetComplete',
+      params: { role }
+    });
   };
 
   // Remove staff profile
@@ -251,7 +256,7 @@ export default function RoleStaffManagementPanel({
     if (!target) return;
 
     if (target.id === 'STF-001') {
-      alert("Cannot decommission primary active Master Administrator identity.");
+      notify({ variant: 'error', messageKey: 'toast.staff.cannotDecommissionAdmin' });
       return;
     }
 
@@ -883,7 +888,11 @@ export default function RoleStaffManagementPanel({
                   <Button
                     onClick={() => {
                       onSimulateSwitchUser(emulatedStaffId);
-                      alert(`Mock workspace simulation environment set to ${emulatedStaff?.name || 'User'}. Toggle tabs in overall screen layout to verify.`);
+                      notify({
+                        variant: 'simulation',
+                        messageKey: 'toast.staff.simulationUserSwitched',
+                        params: { staffName: emulatedStaff?.name || 'User' }
+                      });
                     }}
                     className="w-full bg-indigo-600 text-white rounded-xl h-9.5 text-xs font-sans font-black"
                   >

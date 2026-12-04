@@ -42,6 +42,22 @@ import { LOCALES, Language, tText } from '../locales';
 import { openPrintablePage, printElement } from '../utils/printElement';
 import { downloadEwayBillPdf } from '../utils/documentPdf';
 import { DocumentActions } from './shared/DocumentActions';
+import { notify } from '../utils/toastBus';
+
+export function checkEwbReadinessOrNotify(readiness: {
+  ready: boolean;
+  errors: string[];
+}): boolean {
+  if (!readiness.ready) {
+    notify({
+      variant: 'error',
+      messageKey: 'toast.ewayBill.notReady',
+      details: readiness.errors
+    });
+    return false;
+  }
+  return true;
+}
 
 export interface EwayBillGeneratePayload {
   transMode: EwayBillTransportMode;
@@ -211,8 +227,7 @@ export default function EwayBillPanel({
 
   const handleGenerateClick = async () => {
     if (!canGenerate) return;
-    if (!readiness.ready) {
-      alert(`Cannot generate E-Way Bill:\n• ${readiness.errors.join('\n• ')}`);
+    if (!checkEwbReadinessOrNotify(readiness)) {
       return;
     }
     setLoading(true);
@@ -225,7 +240,11 @@ export default function EwayBillPanel({
         approxDistanceKm: parsedDist
       });
     } catch (err: unknown) {
-      alert(`Generation failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.ewayBill.generateFailed',
+        params: { reason: err instanceof Error ? err.message : 'Unknown error' }
+      });
     } finally {
       setLoading(false);
     }
@@ -246,7 +265,11 @@ export default function EwayBillPanel({
       setOpenUpdateModal(false);
       setNewVehicleNumber('');
     } catch (err: unknown) {
-      alert(`Vehicle update failed: ${err instanceof Error ? err.message : String(err)}`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.ewayBill.vehicleUpdateFailed',
+        params: { reason: err instanceof Error ? err.message : String(err) }
+      });
     } finally {
       setLoading(false);
     }
@@ -264,7 +287,11 @@ export default function EwayBillPanel({
       setOpenCancelModal(false);
       setCancelRemarks('');
     } catch (err: unknown) {
-      alert(`Cancellation failed: ${err instanceof Error ? err.message : String(err)}`);
+      notify({
+        variant: 'error',
+        messageKey: 'toast.ewayBill.cancelFailed',
+        params: { reason: err instanceof Error ? err.message : String(err) }
+      });
     } finally {
       setLoading(false);
     }
