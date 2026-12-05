@@ -1,5 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { AlertTriangle, X, UploadCloud, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Barcode,
+  FolderArchive,
+  Printer,
+  Trash2,
+  UploadCloud,
+  X
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -15,11 +23,23 @@ import BulkImportModal from '../components/BulkImportModal';
 import { AddItemDialog } from '../components/shared/AddItemDialog';
 import { UpdateStockDialog } from '../components/shared/UpdateStockDialog';
 import { BarcodeDisplay } from '../components/shared/BarcodeDisplay';
-import { Category, InventoryItem, Staff, Warehouse } from '../types';
-import { Language, tText } from '../locales';
+import { BarcodeModal } from '../components/shared/BarcodeModal';
+import { PrintLabelsDialog } from '../components/shared/PrintLabelsDialog';
+import {
+  Category,
+  InventoryItem,
+  PurchaseOrder,
+  SalesOrder,
+  Staff,
+  Warehouse
+} from '../types';
+import { LOCALES, Language, tText } from '../locales';
 import { TaxSettings } from '../rules/tax';
-import { can, getPermissionDeniedTooltip } from '../rules/permissions';
+import { AuditLogWriter, can, getPermissionDeniedTooltip, guardAction } from '../rules/permissions';
 import { isOutdatedGstRate, GST_ACCOUNTANT_CONFIRMATION_NOTE } from '../rules/gstRates';
+import { useActionGate } from '../hooks/useInventoryStore';
+import { buildBarcodesZip, triggerBlobDownload } from '../utils/barcodeRendering';
+import { notify } from '../utils/toastBus';
 
 export default function ItemMasterPage({
   inventory,
@@ -32,6 +52,9 @@ export default function ItemMasterPage({
   onAddItem,
   onBulkImport,
   onDeleteItem,
+  salesOrders,
+  purchaseOrders,
+  addAuditLog,
   language = 'en',
   developerToolsEnabled = false,
   taxSettings
@@ -46,29 +69,122 @@ export default function ItemMasterPage({
   onAddItem: (item: InventoryItem) => void;
   onBulkImport: React.ComponentProps<typeof BulkImportModal>['onImportComplete'];
   onDeleteItem: (id: string) => void;
+  salesOrders?: ReadonlyArray<SalesOrder>;
+  purchaseOrders?: ReadonlyArray<PurchaseOrder>;
+  addAuditLog?: AuditLogWriter;
   language?: Language;
   developerToolsEnabled?: boolean;
   taxSettings?: TaxSettings;
 }) {
+  const t = LOCALES[language];
   const [importOpen, setImportOpen] = useState(false);
   const [onlyOutdatedGst, setOnlyOutdatedGst] = useState(false);
+  const [barcodeModalItem, setBarcodeModalItem] = useState<InventoryItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [printLabelsOpen, setPrintLabelsOpen] = useState(false);
+  const [isExportingZip, setIsExportingZip] = useState(false);
+
   const canEdit = can(currentUser, 'editInventory');
   const editTooltip = getPermissionDeniedTooltip('editInventory', language);
+  const exportGate = useActionGate(currentUser, 'exportBarcodeLabels', language);
 
   const outdatedGstCount = useMemo(
     () => inventory.filter(item => isOutdatedGstRate(item.gstRate)).length,
     [inventory]
   );
 
-  const filteredInventory = inventory.filter(item => {
-    const matchesSearch =
-      !searchQuery ||
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.barcode && item.barcode.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchesGstFilter = !onlyOutdatedGst || isOutdatedGstRate(item.gstRate);
-    return matchesSearch && matchesGstFilter;
-  });
+  const filteredInventory = useMemo(
+    () =>
+      inventory.filter(item => {
+        const matchesSearch =
+          !searchQuery ||
+          item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (item.barcode && item.barcode.toLowerCase().includes(searchQuery.toLowerCase()));
+        const matchesGstFilter = !onlyOutdatedGst || isOutdatedGstRate(item.gstRate);
+        return matchesSearch && matchesGstFilter;
+      }),
+    [inventory, searchQuery, onlyOutdatedGst]
+  );
+
+  const selectedItems = useMemo(
+    () => inventory.filter(item => selectedIds.has(item.id)),
+    [inventory, selectedIds]
+  );
+
+  const allFilteredSelected =
+    filteredInventory.length > 0 && filteredInventory.every(item => selectedIds.has(item.id));
+
+  const toggleSelectAllFiltered = () => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const item of filteredInventory) {
+          next.delete(item.id);
+        }
+      } else {
+        for (const item of filteredInventory) {
+          next.add(item.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectRow = (itemId: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(itemId)) {
+        next.delete(itemId);
+      } else {
+        next.add(itemId);
+      }
+      return next;
+    });
+  };
+
+  const handleOpenPrintLabels = () => {
+    if (!guardAction({ user: currentUser, action: 'exportBarcodeLabels', addAuditLog, language })) {
+      return;
+    }
+    if (selectedItems.length === 0) {
+      notify({ variant: 'info', messageKey: 'toast.barcode.selectItemsFirst' });
+      return;
+    }
+    setPrintLabelsOpen(true);
+  };
+
+  const handleDownloadAllBarcodesZip = async () => {
+    if (!guardAction({ user: currentUser, action: 'exportBarcodeLabels', addAuditLog, language })) {
+      return;
+    }
+    if (filteredInventory.length === 0) {
+      notify({ variant: 'info', messageKey: 'toast.barcode.noItemsToExport' });
+      return;
+    }
+
+    setIsExportingZip(true);
+    try {
+      const result = await buildBarcodesZip(filteredInventory, {
+        kind: 'barcode',
+        fileFormat: 'png'
+      });
+      if (result.exportedCount === 0) {
+        notify({ variant: 'warning', messageKey: 'toast.barcode.noItemsToExport' });
+        return;
+      }
+      triggerBlobDownload(result.blob, 'invpredict-barcodes.zip');
+      notify({
+        variant: 'success',
+        messageKey: 'toast.barcode.zipDownloaded',
+        params: { count: result.exportedCount }
+      });
+    } catch {
+      notify({ variant: 'error', messageKey: 'toast.barcode.exportFailed' });
+    } finally {
+      setIsExportingZip(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -76,7 +192,10 @@ export default function ItemMasterPage({
         <div className="flex flex-wrap items-center gap-2">
           {searchQuery && (
             <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl">
-              <span className="text-sm font-medium text-indigo-700">{language === 'ta' ? 'வடிகட்டப்பட்டது:' : 'Filtering by:'} <span className="font-bold">{searchQuery}</span></span>
+              <span className="text-sm font-medium text-indigo-700">
+                {language === 'ta' ? 'வடிகட்டப்பட்டது:' : 'Filtering by:'}{' '}
+                <span className="font-bold">{searchQuery}</span>
+              </span>
               <button
                 onClick={onClearSearch}
                 className="ml-2 p-1 hover:bg-indigo-100 rounded-full text-indigo-600"
@@ -102,7 +221,56 @@ export default function ItemMasterPage({
             {language === 'ta' ? 'காலாவதியான GST விகிதம்' : 'Outdated GST rate'} ({outdatedGstCount})
           </Button>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {exportGate.allowed ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleOpenPrintLabels}
+                className="border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold shadow-2xs text-xs"
+              >
+                <Printer className="mr-1.5 h-4 w-4 text-indigo-600" />
+                {t['barcode.printLabelsButton']}
+                {selectedItems.length > 0 ? ` (${selectedItems.length})` : ''}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isExportingZip || filteredInventory.length === 0}
+                onClick={() => void handleDownloadAllBarcodesZip()}
+                className="border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold shadow-2xs text-xs"
+              >
+                <FolderArchive className="mr-1.5 h-4 w-4 text-indigo-600" />
+                {isExportingZip ? t['barcode.buildingZip'] : t['barcode.downloadAllZip']}
+              </Button>
+            </>
+          ) : (
+            <div title={exportGate.reason} className="relative group inline-flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+                className="rounded-xl border-dashed border-slate-300 text-slate-400 cursor-not-allowed opacity-60 text-xs"
+              >
+                <Printer className="mr-1.5 h-4 w-4" />
+                {t['barcode.printLabelsButton']}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled
+                className="rounded-xl border-dashed border-slate-300 text-slate-400 cursor-not-allowed opacity-60 text-xs"
+              >
+                <FolderArchive className="mr-1.5 h-4 w-4" />
+                {t['barcode.downloadAllZip']}
+              </Button>
+              <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                {exportGate.reason}
+              </div>
+            </div>
+          )}
+
           {canEdit ? (
             <Button
               onClick={() => setImportOpen(true)}
@@ -152,6 +320,15 @@ export default function ItemMasterPage({
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                    aria-label={t['barcode.selectAllAria']}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                </TableHead>
                 <TableHead>{tText('SKU / Barcode', language)}</TableHead>
                 <TableHead>{tText('Item Name', language)}</TableHead>
                 <TableHead>{tText('Category', language)}</TableHead>
@@ -164,7 +341,7 @@ export default function ItemMasterPage({
             <TableBody>
               {filteredInventory.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="h-32 text-center text-gray-500">
+                  <TableCell colSpan={8} className="h-32 text-center text-gray-500">
                     {onlyOutdatedGst
                       ? (language === 'ta' ? 'காலாவதியான GST விகிதம் கொண்ட பொருட்கள் இல்லை.' : 'No items have an outdated GST rate.')
                       : (language === 'ta' ? 'தேடலுக்கு பொருந்தும் பொருட்கள் எதுவும் இல்லை.' : 'No items found matching your search.')}
@@ -173,12 +350,25 @@ export default function ItemMasterPage({
               ) : (
                 filteredInventory.map(item => {
                   const outdatedGst = isOutdatedGstRate(item.gstRate);
+                  const isSelected = selectedIds.has(item.id);
                   return (
-                    <TableRow key={item.id}>
+                    <TableRow key={item.id} className={isSelected ? 'bg-indigo-50/40' : undefined}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(item.id)}
+                          aria-label={`${t['barcode.selectItemAria']} ${item.name}`}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                        />
+                      </TableCell>
                       <TableCell>
                         <div className="space-y-1">
                           <p className="font-mono text-xs text-gray-500">{item.sku}</p>
-                          <BarcodeDisplay value={item.barcode || 'N/A'} />
+                          <BarcodeDisplay
+                            value={item.barcode || 'N/A'}
+                            onClick={() => setBarcodeModalItem(item)}
+                          />
                         </div>
                       </TableCell>
                       <TableCell className="font-medium">{item.name}</TableCell>
@@ -222,7 +412,17 @@ export default function ItemMasterPage({
                       </TableCell>
                       <TableCell>{item.minStock}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex justify-end items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setBarcodeModalItem(item)}
+                            className="h-8 rounded-lg text-xs font-semibold border-slate-200 text-slate-700 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50"
+                          >
+                            <Barcode className="w-3.5 h-3.5 mr-1" />
+                            {t['barcode.actionButton']}
+                          </Button>
                           {canEdit ? (
                             <>
                               <UpdateStockDialog item={item} onUpdate={onUpdateStock} />
@@ -247,6 +447,27 @@ export default function ItemMasterPage({
           </Table>
         </CardContent>
       </Card>
+
+      <BarcodeModal
+        item={barcodeModalItem}
+        onClose={() => setBarcodeModalItem(null)}
+        currentUser={currentUser}
+        language={language}
+        salesOrders={salesOrders}
+        purchaseOrders={purchaseOrders}
+        addAuditLog={addAuditLog}
+      />
+
+      <PrintLabelsDialog
+        open={printLabelsOpen}
+        onOpenChange={setPrintLabelsOpen}
+        items={selectedItems}
+        currentUser={currentUser}
+        language={language}
+        salesOrders={salesOrders}
+        purchaseOrders={purchaseOrders}
+        addAuditLog={addAuditLog}
+      />
     </div>
   );
 }

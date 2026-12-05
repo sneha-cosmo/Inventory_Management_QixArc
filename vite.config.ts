@@ -34,6 +34,9 @@ export default defineConfig(() => {
         'papaparse',
         'jspdf',
         'jspdf-autotable',
+        'jsbarcode',
+        'jszip',
+        'qrcode',
       ],
     },
     build: {

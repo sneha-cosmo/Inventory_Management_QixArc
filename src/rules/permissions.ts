@@ -553,7 +553,8 @@ export const ACTION_PERMISSION_MAP = {
   downloadBackup: { permissions: ['resetData'], label: 'Download Backup Snapshot' },
   mergeBackup: { permissions: ['resetData'], label: 'Add Data From Backup' },
   undoMerge: { permissions: ['resetData'], label: 'Undo Last Backup Merge' },
-  clearSavedData: { permissions: ['resetData'], label: 'Clear Saved Data & Reset to Sample' }
+  clearSavedData: { permissions: ['resetData'], label: 'Clear Saved Data & Reset to Sample' },
+  exportBarcodeLabels: { permissions: ['editInventory'], label: 'Export & Print Barcode Labels' }
 } as const satisfies Record<string, ActionDefinition>;
 
 export type ActionName = keyof typeof ACTION_PERMISSION_MAP;

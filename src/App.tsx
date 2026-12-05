@@ -635,6 +635,9 @@ function AppInner({
                   onAddItem={store.handleAddItem}
                   onBulkImport={store.handleBulkImport}
                   onDeleteItem={store.handleDeleteItem}
+                  salesOrders={salesOrders}
+                  purchaseOrders={purchaseOrders}
+                  addAuditLog={addAuditLog}
                   language={language}
                   developerToolsEnabled={!!notificationSettings.developerToolsEnabled && currentUser.role === 'admin'}
                   taxSettings={taxSettings}
