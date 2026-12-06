@@ -1,0 +1,1293 @@
+{
+  "format": "inventory-project-complete-backup-v1",
+  "packaged_date": "2026-12-06",
+  "timezone": "Asia/Calcutta",
+  "source_project_root": "/workspace/scratch/f931a24e2f52/audit-copy/Inventory_Management_QixArc-inventory-development",
+  "archive_project_root": "Inventory_Management_QixArc-inventory-development/",
+  "status": {
+    "Issue 1": "Accepted updated version",
+    "Issue 2 Stage 1": "Accepted, including remediation",
+    "Issue 2 Stage 2": "Accepted",
+    "Stage 3 read-only review engine and standalone presentation": "Accepted and frozen",
+    "Stage 3 Checkpoint 3.1": "Accepted",
+    "Stage 3 Checkpoint 3.2": "Accepted",
+    "Stage 3 Checkpoint 3.3": "Blocked; not implemented; no supported mounted-browser execution route established",
+    "Stage 4": "Not started or authorized"
+  },
+  "accepted_workspace_file_count": 249,
+  "included_project_file_count": 188,
+  "total_archive_file_count": 207,
+  "source_manifest_matched_before_packaging": true,
+  "accepted_test_baseline": {
+    "passed": 778,
+    "test_files": 50,
+    "failed": 0,
+    "skipped": 0,
+    "rerun_during_packaging": false
+  },
+  "protected_files": {
+    "package-lock.json": {
+      "expected_sha256": "702c549a38be2f9a3dddd585e7f1feb0d990e2dbcd988c4d0b57e6fdb8dd902c",
+      "workspace_sha256": "702c549a38be2f9a3dddd585e7f1feb0d990e2dbcd988c4d0b57e6fdb8dd902c",
+      "archive_payload_sha256": "702c549a38be2f9a3dddd585e7f1feb0d990e2dbcd988c4d0b57e6fdb8dd902c",
+      "match": true
+    },
+    "scripts/check-lockfile.mjs": {
+      "expected_sha256": "720e9fc78bd34be6fbabc23bb5ee064798d99c49567ce0811d596ce279f44f48",
+      "workspace_sha256": "720e9fc78bd34be6fbabc23bb5ee064798d99c49567ce0811d596ce279f44f48",
+      "archive_payload_sha256": "720e9fc78bd34be6fbabc23bb5ee064798d99c49567ce0811d596ce279f44f48",
+      "match": true
+    },
+    "src/components/StockReconciliationPanel.tsx": {
+      "expected_sha256": "922ec9612f8f483b1afd5e2f58ac4c0b012a7ef2fa98b30507d9ffc11629786e",
+      "workspace_sha256": "922ec9612f8f483b1afd5e2f58ac4c0b012a7ef2fa98b30507d9ffc11629786e",
+      "archive_payload_sha256": "922ec9612f8f483b1afd5e2f58ac4c0b012a7ef2fa98b30507d9ffc11629786e",
+      "match": true
+    },
+    "src/components/StockReconciliationPreview.tsx": {
+      "expected_sha256": "bc055521c42d6e4f8c245f841165ef4365eaed5540470c66c821bed821d419f8",
+      "workspace_sha256": "bc055521c42d6e4f8c245f841165ef4365eaed5540470c66c821bed821d419f8",
+      "archive_payload_sha256": "bc055521c42d6e4f8c245f841165ef4365eaed5540470c66c821bed821d419f8",
+      "match": true
+    },
+    "src/locales.ts": {
+      "expected_sha256": "deee2b01284a0c274063037f5b44df687b00ef816323170df444e19f04475bf3",
+      "workspace_sha256": "deee2b01284a0c274063037f5b44df687b00ef816323170df444e19f04475bf3",
+      "archive_payload_sha256": "deee2b01284a0c274063037f5b44df687b00ef816323170df444e19f04475bf3",
+      "match": true
+    },
+    "src/stock/ledger.ts": {
+      "expected_sha256": "37dda5207f0e4246be5321c327b0d1dd29bc15b8af70d84db2128ade9ecae1bb",
+      "workspace_sha256": "37dda5207f0e4246be5321c327b0d1dd29bc15b8af70d84db2128ade9ecae1bb",
+      "archive_payload_sha256": "37dda5207f0e4246be5321c327b0d1dd29bc15b8af70d84db2128ade9ecae1bb",
+      "match": true
+    },
+    "src/stock/model.ts": {
+      "expected_sha256": "acfd6a040007b1ccf2fda7417d07b138c7f6f5540191b07755027b5897035125",
+      "workspace_sha256": "acfd6a040007b1ccf2fda7417d07b138c7f6f5540191b07755027b5897035125",
+      "archive_payload_sha256": "acfd6a040007b1ccf2fda7417d07b138c7f6f5540191b07755027b5897035125",
+      "match": true
+    },
+    "src/stock/movements.ts": {
+      "expected_sha256": "082d9cc6425947183eeeff83ab97f20116c4a16440644c1e3684c2102dfaf5d1",
+      "workspace_sha256": "082d9cc6425947183eeeff83ab97f20116c4a16440644c1e3684c2102dfaf5d1",
+      "archive_payload_sha256": "082d9cc6425947183eeeff83ab97f20116c4a16440644c1e3684c2102dfaf5d1",
+      "match": true
+    },
+    "src/stock/reconciliation.ts": {
+      "expected_sha256": "bca2857e14b88f2a4f15483f7c3aa6d3747ffa50a015acb46c1013ccd6812cd6",
+      "workspace_sha256": "bca2857e14b88f2a4f15483f7c3aa6d3747ffa50a015acb46c1013ccd6812cd6",
+      "archive_payload_sha256": "bca2857e14b88f2a4f15483f7c3aa6d3747ffa50a015acb46c1013ccd6812cd6",
+      "match": true
+    },
+    "src/stock/reconciliationReview.ts": {
+      "expected_sha256": "9cc0c977976acd71e85c4a96b80e80303a46e78069d7ea707fd7387172cef714",
+      "workspace_sha256": "9cc0c977976acd71e85c4a96b80e80303a46e78069d7ea707fd7387172cef714",
+      "archive_payload_sha256": "9cc0c977976acd71e85c4a96b80e80303a46e78069d7ea707fd7387172cef714",
+      "match": true
+    },
+    "src/stock/selectors.ts": {
+      "expected_sha256": "d668eb6b4fe93b0d4b559d9494b38be3e29e8c09661a2d7c03e77aab2c789d1b",
+      "workspace_sha256": "d668eb6b4fe93b0d4b559d9494b38be3e29e8c09661a2d7c03e77aab2c789d1b",
+      "archive_payload_sha256": "d668eb6b4fe93b0d4b559d9494b38be3e29e8c09661a2d7c03e77aab2c789d1b",
+      "match": true
+    },
+    "tests/lockfileCheck.test.ts": {
+      "expected_sha256": "91c3b324239e8c379442843215adf791543aa7c4544313f6e5ce77f9e29c5a39",
+      "workspace_sha256": "91c3b324239e8c379442843215adf791543aa7c4544313f6e5ce77f9e29c5a39",
+      "archive_payload_sha256": "91c3b324239e8c379442843215adf791543aa7c4544313f6e5ce77f9e29c5a39",
+      "match": true
+    },
+    "tests/stockCheckpointInvariants.test.ts": {
+      "expected_sha256": "4b09e68da02369f3b04c2ffdf73927bb440eb156756ec5cde20b897dff244b9d",
+      "workspace_sha256": "4b09e68da02369f3b04c2ffdf73927bb440eb156756ec5cde20b897dff244b9d",
+      "archive_payload_sha256": "4b09e68da02369f3b04c2ffdf73927bb440eb156756ec5cde20b897dff244b9d",
+      "match": true
+    },
+    "tests/stockLedger.test.ts": {
+      "expected_sha256": "9acf80fe07829923f5242a2033084267c92710e380b543e7b63985cd4513efed",
+      "workspace_sha256": "9acf80fe07829923f5242a2033084267c92710e380b543e7b63985cd4513efed",
+      "archive_payload_sha256": "9acf80fe07829923f5242a2033084267c92710e380b543e7b63985cd4513efed",
+      "match": true
+    },
+    "tests/stockMovements.test.ts": {
+      "expected_sha256": "f7645a01fe53814e541bda6cb98ac7b14f70410cb57a37b69dcbd2c20b8c7d80",
+      "workspace_sha256": "f7645a01fe53814e541bda6cb98ac7b14f70410cb57a37b69dcbd2c20b8c7d80",
+      "archive_payload_sha256": "f7645a01fe53814e541bda6cb98ac7b14f70410cb57a37b69dcbd2c20b8c7d80",
+      "match": true
+    },
+    "tests/stockProjectionInvariants.test.ts": {
+      "expected_sha256": "f0f91549f23786328339e30e4b873c43b5fcdea06557d4f81fd78b34e1a5e55f",
+      "workspace_sha256": "f0f91549f23786328339e30e4b873c43b5fcdea06557d4f81fd78b34e1a5e55f",
+      "archive_payload_sha256": "f0f91549f23786328339e30e4b873c43b5fcdea06557d4f81fd78b34e1a5e55f",
+      "match": true
+    },
+    "tests/stockReconciliation.test.ts": {
+      "expected_sha256": "aecb71bab614f11e03ac4c8b6b4472ada5e837dee85023a943f16cb69d69dfe4",
+      "workspace_sha256": "aecb71bab614f11e03ac4c8b6b4472ada5e837dee85023a943f16cb69d69dfe4",
+      "archive_payload_sha256": "aecb71bab614f11e03ac4c8b6b4472ada5e837dee85023a943f16cb69d69dfe4",
+      "match": true
+    },
+    "tests/stockReconciliationIntegration.test.ts": {
+      "expected_sha256": "4c591e106fe77447a08f61262f1b5b196b84f2fdd30577b3aff4008a6b516f68",
+      "workspace_sha256": "4c591e106fe77447a08f61262f1b5b196b84f2fdd30577b3aff4008a6b516f68",
+      "archive_payload_sha256": "4c591e106fe77447a08f61262f1b5b196b84f2fdd30577b3aff4008a6b516f68",
+      "match": true
+    },
+    "tests/stockReconciliationPreview.test.ts": {
+      "expected_sha256": "bb54c16450b079fbc420b69e21499f412a440c584eb5101b0ff3d2573c2a211c",
+      "workspace_sha256": "bb54c16450b079fbc420b69e21499f412a440c584eb5101b0ff3d2573c2a211c",
+      "archive_payload_sha256": "bb54c16450b079fbc420b69e21499f412a440c584eb5101b0ff3d2573c2a211c",
+      "match": true
+    },
+    "tests/stockReconciliationReview.test.ts": {
+      "expected_sha256": "7d20529f28e1bfd35e291dd591e458c1cd5e1b956d3cf43495ff9f1f8ae50ef1",
+      "workspace_sha256": "7d20529f28e1bfd35e291dd591e458c1cd5e1b956d3cf43495ff9f1f8ae50ef1",
+      "archive_payload_sha256": "7d20529f28e1bfd35e291dd591e458c1cd5e1b956d3cf43495ff9f1f8ae50ef1",
+      "match": true
+    },
+    "tests/stockReconciliationSession.test.ts": {
+      "expected_sha256": "20a5c865dcd993f69a70b2403e2e0d67030234227821c3305f247a70b179780c",
+      "workspace_sha256": "20a5c865dcd993f69a70b2403e2e0d67030234227821c3305f247a70b179780c",
+      "archive_payload_sha256": "20a5c865dcd993f69a70b2403e2e0d67030234227821c3305f247a70b179780c",
+      "match": true
+    },
+    "tests/stockReconciliationView.test.ts": {
+      "expected_sha256": "fcc0c756f279094e151aa4a9f446f1717d0705f38fc9f41684830ae418f58737",
+      "workspace_sha256": "fcc0c756f279094e151aa4a9f446f1717d0705f38fc9f41684830ae418f58737",
+      "archive_payload_sha256": "fcc0c756f279094e151aa4a9f446f1717d0705f38fc9f41684830ae418f58737",
+      "match": true
+    },
+    "tests/stockReplayInvariants.test.ts": {
+      "expected_sha256": "26b7b93431b2ec36e5201a4a1cf07ee27c313f7c07887ce2c923f85a4c7f035f",
+      "workspace_sha256": "26b7b93431b2ec36e5201a4a1cf07ee27c313f7c07887ce2c923f85a4c7f035f",
+      "archive_payload_sha256": "26b7b93431b2ec36e5201a4a1cf07ee27c313f7c07887ce2c923f85a4c7f035f",
+      "match": true
+    },
+    "tests/stockSelectors.test.ts": {
+      "expected_sha256": "2febef7dd807f883bedeacc833b24073e9201b495dccb09dc7e5dc2d569b70fa",
+      "workspace_sha256": "2febef7dd807f883bedeacc833b24073e9201b495dccb09dc7e5dc2d569b70fa",
+      "archive_payload_sha256": "2febef7dd807f883bedeacc833b24073e9201b495dccb09dc7e5dc2d569b70fa",
+      "match": true
+    }
+  },
+  "checkpoint32_explicit_hashes_match": true,
+  "issue1": {
+    "matches_accepted_change_package": true,
+    "original_package_records": 334,
+    "original_records_preserved": true,
+    "added_records": 77,
+    "total_records": 411
+  },
+  "excluded_manifest_files": {
+    "tsconfig.tsbuildinfo": "Generated TypeScript incremental cache",
+    "dist/index.html": "Generated production output",
+    "dist/assets/circle-check-big-RVSeeXIC.js": "Generated production output",
+    "dist/assets/AuditLogs-CS-4bv4q.js": "Generated production output",
+    "dist/assets/vendor-charts-aCTrguwX.js": "Generated production output",
+    "dist/assets/Adjustments-o0jygrFb.js": "Generated production output",
+    "dist/assets/vendor-zxing-BMKYUNi1.js": "Generated production output",
+    "dist/assets/vendor-react-EE0HwDJV.js": "Generated production output",
+    "dist/assets/trending-up-CCZo6uJC.js": "Generated production output",
+    "dist/assets/file-down-bGO1OSPz.js": "Generated production output",
+    "dist/assets/refresh-cw-V_yqFGUW.js": "Generated production output",
+    "dist/assets/printElement-Bvw_FNlH.js": "Generated production output",
+    "dist/assets/Planning-By_itE2b.js": "Generated production output",
+    "dist/assets/Purchase-x4_vz4nf.js": "Generated production output",
+    "dist/assets/map-pin-CNDKAGHo.js": "Generated production output",
+    "dist/assets/trending-down-DVTDR-KS.js": "Generated production output",
+    "dist/assets/EwayBillPanel-CGXtiaLu.js": "Generated production output",
+    "dist/assets/Analytics-DvuF9kgj.js": "Generated production output",
+    "dist/assets/Dashboard-odvnoelB.js": "Generated production output",
+    "dist/assets/card-BH9FpfCv.js": "Generated production output",
+    "dist/assets/BranchSync-p8HPbI8j.js": "Generated production output",
+    "dist/assets/expiry-om7PE73M.js": "Generated production output",
+    "dist/assets/shopping-bag-tatJTYvi.js": "Generated production output",
+    "dist/assets/qr-code-DCdiBLjX.js": "Generated production output",
+    "dist/assets/cloud-upload-BVysC4hS.js": "Generated production output",
+    "dist/assets/arrow-up-right-ZbDilymo.js": "Generated production output",
+    "dist/assets/lock-zjNr31za.js": "Generated production output",
+    "dist/assets/Warehouses-DXn1iyKR.js": "Generated production output",
+    "dist/assets/jspdf.es.min-BlK4_i0P.js": "Generated production output",
+    "dist/assets/Sales-CQvCx1mO.js": "Generated production output",
+    "dist/assets/download-DT8raMFk.js": "Generated production output",
+    "dist/assets/StatCard-O7Qq_ikA.js": "Generated production output",
+    "dist/assets/ItemMaster-DkdTfq0G.js": "Generated production output",
+    "dist/assets/separator-P5v2K8tX.js": "Generated production output",
+    "dist/assets/Staff-UHseYtOi.js": "Generated production output",
+    "dist/assets/DeadStock-C4Xdbdxz.js": "Generated production output",
+    "dist/assets/rotate-ccw-iy5KPiyd.js": "Generated production output",
+    "dist/assets/file-spreadsheet-LxO7dhio.js": "Generated production output",
+    "dist/assets/html2canvas.esm-QH1iLAAe.js": "Generated production output",
+    "dist/assets/mail-CDR_vr3w.js": "Generated production output",
+    "dist/assets/AddItemDialog-B0DAAl3f.js": "Generated production output",
+    "dist/assets/vendor-spreadsheets-F6nn4PUr.js": "Generated production output",
+    "dist/assets/search-D1OmHp7r.js": "Generated production output",
+    "dist/assets/ViewInvoiceDialog-zx_x9uZV.js": "Generated production output",
+    "dist/assets/chevron-right-CKfg1o-3.js": "Generated production output",
+    "dist/assets/index-h3SqQOW_.css": "Generated production output",
+    "dist/assets/SelfTest-CEREnowy.js": "Generated production output",
+    "dist/assets/table-DdmaQ3hK.js": "Generated production output",
+    "dist/assets/index.es-7Rul8PGk.js": "Generated production output",
+    "dist/assets/purify.es-BKvm9NlY.js": "Generated production output",
+    "dist/assets/Consumption-UqCHbtqQ.js": "Generated production output",
+    "dist/assets/circle-x-BH0ZDjsn.js": "Generated production output",
+    "dist/assets/activity-B3lq8k8X.js": "Generated production output",
+    "dist/assets/DataBackup-C2_uSncx.js": "Generated production output",
+    "dist/assets/index-CcVYhWmV.js": "Generated production output",
+    "dist/assets/vendor-motion-CksWngRu.js": "Generated production output",
+    "dist/assets/Batches-Bd7bSFhU.js": "Generated production output",
+    "dist/assets/Billing-CEle8ezi.js": "Generated production output",
+    "dist/assets/sparkles-D5tD5E1Z.js": "Generated production output",
+    "dist/assets/arrow-right-BJoik24a.js": "Generated production output",
+    "dist/assets/jspdf.plugin.autotable-C84yQAbb.js": "Generated production output"
+  },
+  "other_exclusions": [
+    "node_modules/",
+    "Git metadata if present",
+    "caches and temporary outputs",
+    "scratch/install-validation/upload directories",
+    "older patch archives and superseded source snapshots"
+  ],
+  "environment_files_found": [],
+  "limitations": [
+    "No new test/lint/typecheck/build run",
+    "15 unchanged legacy strict-TypeScript diagnostics",
+    "Mounted browser acceptance unavailable; Checkpoint 3.3 blocked",
+    "Historical Stage 1 report predates accepted remediation",
+    "No separate final Stage 1-remediation/Stage 2 execution-log artifact available"
+  ],
+  "archive_files": {
+    ".github/workflows/ci.yml": {
+      "sha256": "7b8c135aeee4133bb2c07c893bc3ec410244b7c9cec7b123dc3ba743da2012bf",
+      "size_bytes": 861,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    ".gitignore": {
+      "sha256": "c0069249e2fb5d37b45d6d7f7d468803df266a87983916eb1de48af394960d02",
+      "size_bytes": 87,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "BACKUP_README.md": {
+      "sha256": "d696676e1fedb300a64517b5b35d60226bd156c34a62b4bc1549e1526f8890fd",
+      "size_bytes": 5610,
+      "provenance": "Packaging documentation only"
+    },
+    "DOCS.md": {
+      "sha256": "d03d8f5e5dc4aa0631f6679e11d76d604f4bfa85ee9186b3e1fbe5935ca0012a",
+      "size_bytes": 8466,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "Inventory_Management_Project_Handover.md": {
+      "sha256": "a5c2fd462ea7c88cea38d500e73ee9f1207b2aba947550fb552c8a8717b1d23c",
+      "size_bytes": 39504,
+      "provenance": "Packaging-only status addendum followed by unchanged accepted handover"
+    },
+    "README.md": {
+      "sha256": "a27bc04df2a12bfa2c5d887e591f5df28253bdd8d5550b5f4b58930a8d7df4ce",
+      "size_bytes": 13828,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "bun.lock": {
+      "sha256": "c29a3c25522f0333c95ae6286d34ab02aaf64dc058038e30af9244dd79b71662",
+      "size_bytes": 94404,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components.json": {
+      "sha256": "156858e2da20785ac0f1853580c7e34d5b8496f519e8839d2176e85947d4f779",
+      "size_bytes": 515,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/alert.tsx": {
+      "sha256": "d883a841c7f78d33447334a9ee1e5536e89a24d4b197327b9c5ff27bc7a088f0",
+      "size_bytes": 2061,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/badge.tsx": {
+      "sha256": "968b0403af74a785c9408ca69a677235e49d0c80b2c27fb9858ad421a8778c7d",
+      "size_bytes": 1925,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/button.tsx": {
+      "sha256": "779f35d9e53834648ff2fb95d1791b462de3ef3cc66d4ee345d3a477fe23517a",
+      "size_bytes": 3317,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/card.tsx": {
+      "sha256": "a41b4d3d618416128d0093af2575048a2de8ef25c0926bcea4f19a24a59de476",
+      "size_bytes": 2641,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/dialog.tsx": {
+      "sha256": "227c168916e615b00a5dd24a22acebdb82ef6250f37ad38e30b8e301340d158b",
+      "size_bytes": 4267,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/input.tsx": {
+      "sha256": "57e65bcf979a4ebd4843a42e8ff30706c0140f05b8489100d33215128f6b0d4e",
+      "size_bytes": 1067,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/label.tsx": {
+      "sha256": "fc58859ab5ee622b2fe853a6501a0ed8008d022ab34a4f0bf98bb7324c5b3619",
+      "size_bytes": 504,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/separator.tsx": {
+      "sha256": "75085bd84ff6965e4a356c53a4689799cabf65caa93c0bba064d5a0c6fa78f13",
+      "size_bytes": 545,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/table.tsx": {
+      "sha256": "4e0d5b9f374a6dace8185d510be592c9194b67829d510c466fa8528cc1ee41df",
+      "size_bytes": 2388,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "components/ui/tabs.tsx": {
+      "sha256": "8bf9ee3935ab86c268a2a71cb5b4b67d3d5587ca9f2e0bf25f37ffdb1980434c",
+      "size_bytes": 3497,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/ewaybill.md": {
+      "sha256": "087d76442390717d2e29aad8b4d7a8cfa9b4857ce01600dca434ffc6b9cdda09",
+      "size_bytes": 7596,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/existing-features-audit.md": {
+      "sha256": "35c8cb1b49ff1b7ca895e9844affbdcf3fb86ab8dceb4c091b36c5c3b652e2b4",
+      "size_bytes": 18068,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/manual-vs-app.md": {
+      "sha256": "09706260789188324c4a0b51724aaa5053f246b0cc47f449cebebea9c40facb9",
+      "size_bytes": 29432,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/permissions-audit.md": {
+      "sha256": "f4ef9c1bc65c32f882bd7151e6dab86070f00e4be55d125d563257eb644c8c34",
+      "size_bytes": 11715,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/print-checklist.md": {
+      "sha256": "d4b9cc4e0cf08d07635513ca2ca8ffb762c5b513ec29fdd23284ab5c0cdabe13",
+      "size_bytes": 9022,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/project-history/Inventory_Management_Issue2_Stage1_Review.md": {
+      "sha256": "920e62a7c86f2c525fcf0e192b9520f35f7e2deb1a8b858c07ab6bddd410044b",
+      "size_bytes": 9592,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/Inventory_Management_Issue2_Stage1_Verification.json": {
+      "sha256": "95bdaaa311019da79b0b90e6e96ed7ebeb6f842f08c60b52bc958fc950f2eb7a",
+      "size_bytes": 13256,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/Inventory_Management_Issue2_Stage3_Implementation_Plan.md": {
+      "sha256": "39764ffbe6e3408f131547e136568da3511f5723e6ad38904b9540a6c25cc51e",
+      "size_bytes": 69523,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/Inventory_Management_P0_Issue1_Review.md": {
+      "sha256": "681c6b7547de878d5fd468d926bb82b199489a59099f22d9176614777c28c735",
+      "size_bytes": 6120,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/Inventory_Management_Phase1_Audit.md": {
+      "sha256": "f371081043f9cd0421e1dc598846e95f2af49dfcef0feade65bbf527e73c079c",
+      "size_bytes": 51683,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/Inventory_Management_Project_Handover.md": {
+      "sha256": "422f61951430fcc4559ecc42dbed2807c2a5c133fd405a7a17590a323046a7d0",
+      "size_bytes": 36643,
+      "provenance": "Existing historical documentation; copied byte-for-byte; see BACKUP_README.md for supersession"
+    },
+    "docs/project-history/issue1-evidence/validation/build.log": {
+      "sha256": "3a8cda5bcd2984ff5e2125154ae43d44c3af70b0027f9726498aff15fc1479e6",
+      "size_bytes": 5050,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/bundle.log": {
+      "sha256": "08e70e72b619f8b902c3068d742457e2205a78d7d7a739c4a5092e985b8ce566",
+      "size_bytes": 350,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/install-before.log": {
+      "sha256": "67e7096677b4001c3d88ab4b78d6a0866a0d07763251798a3261d628d3a9d6cd",
+      "size_bytes": 9217,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/install-clean.log": {
+      "sha256": "ef22def9dc7c0d5fc59918f4f4512695e2fbe7460bb670454d89d59fda821aa3",
+      "size_bytes": 587,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/lint.log": {
+      "sha256": "77a4d4cb8fbea62cf3a1b315005db1d3872526dd33f78a4fc44b49f1800db9d5",
+      "size_bytes": 715,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/lock.log": {
+      "sha256": "cbab4d643af22942edcb30621b2bbe427659f7efa1215db0e431f3d33aff446d",
+      "size_bytes": 319,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/project-ci.log": {
+      "sha256": "072f34b9e1ad441264f7e886776cd58d4dcbc0ce61170cf49024efc1e94984a2",
+      "size_bytes": 587,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/tests.log": {
+      "sha256": "745354e86e5b9e0064be7cf78f53424d620b79801ffab1e44b91e7623f182ecf",
+      "size_bytes": 671,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/validation/typecheck.log": {
+      "sha256": "5d4c54a718ac34fcb4546196073354607762afda72214a10e8f2636e24eb700f",
+      "size_bytes": 213,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/project-history/issue1-evidence/verification.json": {
+      "sha256": "6894ada2c168460846ca75c3b95d4781f5eea89c86b5c23bc3255ad96dbb2468",
+      "size_bytes": 1238,
+      "provenance": "Original Issue 1 verification evidence; historical, not rerun during packaging"
+    },
+    "docs/r1-checklist.md": {
+      "sha256": "3ef7bbeb339cc3bd247c6cbc48dc084cec353301843962f7b49c1e868e31c76c",
+      "size_bytes": 10197,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "docs/time-dependent-audit.md": {
+      "sha256": "1121ad051c29c91fdaf5056c8be33c1da58bd784d37df21d0043c3d7ba248ec7",
+      "size_bytes": 4953,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "eslint.config.js": {
+      "sha256": "83d8d5817fdd8ac36714e41d3043bdea0951997b671566ddff447ecd9470774e",
+      "size_bytes": 2074,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "index.html": {
+      "sha256": "f881b16a4dbb1000441e64f095b6503f3873a0936af75862ea95c0590d061297",
+      "size_bytes": 472,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "lib/utils.ts": {
+      "sha256": "7c8c3dfc0cdd370d44932828eb067ef771c8fe7996693221d5d4b90af6d54f2d",
+      "size_bytes": 166,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "metadata.json": {
+      "sha256": "10a96e53d15c70df91644a3d46e261047aa39c3f544ba4b42b992a5f8506b556",
+      "size_bytes": 211,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "package-lock.json": {
+      "sha256": "702c549a38be2f9a3dddd585e7f1feb0d990e2dbcd988c4d0b57e6fdb8dd902c",
+      "size_bytes": 159353,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "package.json": {
+      "sha256": "7b0135c18a19b34ee3ea3c3baf07c0ee3a19826300f4b8952253293a9f29e7fd",
+      "size_bytes": 1691,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "scripts/check-bundle-secrets.mjs": {
+      "sha256": "2af3e33438692bbbef4e8d300053308d7d47f786e4379b9aa3d262ec2784fbb3",
+      "size_bytes": 3074,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "scripts/check-lockfile.mjs": {
+      "sha256": "720e9fc78bd34be6fbabc23bb5ee064798d99c49567ce0811d596ce279f44f48",
+      "size_bytes": 4737,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "scripts/check-no-alerts.mjs": {
+      "sha256": "f798db4c625475a3857e3454e592e0d29f33600d87d9596e791760b89850210b",
+      "size_bytes": 3078,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "scripts/check-no-literal-dates.mjs": {
+      "sha256": "76dd57b2e8836d8d1bcc86ce18dbc2a6984f46869adff055bc81b3ed79254837",
+      "size_bytes": 4610,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/App.tsx": {
+      "sha256": "d6518e692a5733f4dc297afa7cbc5062b589c7862e612fc2eccb3732cf2fe195",
+      "size_bytes": 35595,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/BatchImportModal.tsx": {
+      "sha256": "5636ee9146af6e70d0fb1b99952d16d2e840f48d70163c396842e0da4a019209",
+      "size_bytes": 57159,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/BranchSyncTransferPage.tsx": {
+      "sha256": "d97886d4392099be3d42f0b915265b1a6c63811c4ed94357b6b5e1469f7929c5",
+      "size_bytes": 73623,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/BulkImportModal.tsx": {
+      "sha256": "6421b2e6d7bbba26d94772bcc9184b8c9860ebc89683ae90b9a71b8709330c9e",
+      "size_bytes": 63748,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/CategorySalesPanel.tsx": {
+      "sha256": "6e29edda36c8f3287435fb2f6eb330b0a3a644a6e5050aee4c6ee6a2ef2e4cb7",
+      "size_bytes": 23975,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/CustomerHistoryDialog.tsx": {
+      "sha256": "ac6159442b5d459cb46a63f0144337db85131edc9d35384a89abbc0fcb6cf625",
+      "size_bytes": 37340,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/DeadStockDamagedPage.tsx": {
+      "sha256": "199ad753de7c27fcf417c8e96b021c3e246cca04aece883a5001249adc7a3cf1",
+      "size_bytes": 53541,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/DeliveryChallanModal.tsx": {
+      "sha256": "2869216eb7d036c4837d7257856d46ad78eddafccbd1e18830c9d881e03c3702",
+      "size_bytes": 8449,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/DraftPoDialog.tsx": {
+      "sha256": "4537ba1ad066c6c2c0ea41e054eca4b0b8c1320c33206d2ba2d34d6749822d49",
+      "size_bytes": 10756,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/EasyTaxFilingPanel.tsx": {
+      "sha256": "6ca15a921aa4ec4598a8e99895a6337b789a3ad13d926e630e718213c9750ae1",
+      "size_bytes": 49945,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/EwayBillPanel.tsx": {
+      "sha256": "a8e0549f82ee74e135a1fe6d3a8730e054aff4352cf51e9dab97c12f85c88bda",
+      "size_bytes": 36550,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/FifoValuationPanel.tsx": {
+      "sha256": "f40539e4e7b5a2642739093815b306fd6f74997a67d08bca7220021c6140af81",
+      "size_bytes": 25393,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/FinancialReportsPage.tsx": {
+      "sha256": "8764820dbe08c8a39d162a193447ff5448c8021c2c9263c420f8dbe8d5252053",
+      "size_bytes": 60983,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/NotificationCenterPanel.tsx": {
+      "sha256": "b87732b5e6bd6b0a09077dcd0c605adb0daf4bb58fec0c48e6a49bc6b02536f1",
+      "size_bytes": 21904,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/NotificationSettingsModal.tsx": {
+      "sha256": "9563d9c22164adc1fe949db8a5ac5cdf1a5787f549a6bb32d8bd061f6c5f1342",
+      "size_bytes": 22957,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/ProductionReorderHistoryPanel.tsx": {
+      "sha256": "cad39ccd22a979762a0e8bf1bbd987000de7d6bada45f1cbdd3ba5923b826345",
+      "size_bytes": 76979,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/RoleStaffManagementPanel.tsx": {
+      "sha256": "364b4fde302fe63d229b487fc40cabb3c545a1542d1a62926be1d552cf56a819",
+      "size_bytes": 58423,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/SalesForecastingPanel.tsx": {
+      "sha256": "eaa9d2e8ec029ccc63246f6683d0f69e3ba8d4e8c503b3adcc84d238b01efed8",
+      "size_bytes": 42959,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/SelfTestPage.tsx": {
+      "sha256": "5b798f25a8959763c3512ae66d2aa8caded67c2ed7a83836a06c613d504da737",
+      "size_bytes": 18453,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/SplitMergePanel.tsx": {
+      "sha256": "5f5a1b57286e654950c01955936495411f3f39b93d6eab5ea3d81536ad45bde7",
+      "size_bytes": 53093,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/StockReconciliationPanel.tsx": {
+      "sha256": "922ec9612f8f483b1afd5e2f58ac4c0b012a7ef2fa98b30507d9ffc11629786e",
+      "size_bytes": 23906,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/StockReconciliationPreview.tsx": {
+      "sha256": "bc055521c42d6e4f8c245f841165ef4365eaed5540470c66c821bed821d419f8",
+      "size_bytes": 13415,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/TallySyncPanel.tsx": {
+      "sha256": "93a242203de386453e812752ed20f378e7775cd84feb00fc4482e67c2294dcf6",
+      "size_bytes": 46006,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/AddItemDialog.tsx": {
+      "sha256": "9702c7ec4c6b1cb64594a5de442114dfddd14fb9c677a3e1bc05d99c78e97afe",
+      "size_bytes": 9746,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/BarcodeDisplay.tsx": {
+      "sha256": "7a3218b2c8cfc20e6b5751094f63546066df82bf953fa851266744915ec32052",
+      "size_bytes": 11556,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/BarcodeModal.tsx": {
+      "sha256": "1a5219b4272b787eedac09fff569ffdfe46949eb948d9e74713c4d7fcb0c2cdd",
+      "size_bytes": 20490,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/DocumentActions.tsx": {
+      "sha256": "d46575399b266e0c5e9802da22718802cea4643121cb2665b698e551f5edd092",
+      "size_bytes": 17703,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/NavButton.tsx": {
+      "sha256": "2cfcd120b1c37cdd362802ed1d4d0aaf46dd7049a9f008b2450ffd5c87d319d2",
+      "size_bytes": 594,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/PageErrorBoundary.tsx": {
+      "sha256": "168d7accc28694c36c8f7e99d96254c45eaa5ccca8238d4b6f547fede4caf25e",
+      "size_bytes": 3116,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/PrintLabelsDialog.tsx": {
+      "sha256": "53c138fa1a47173af6f75ce8b4ea95c26e01eae0bbaaad1516180ddee8d8ae14",
+      "size_bytes": 24926,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/ScannerDialog.tsx": {
+      "sha256": "20de4bbfb1ba4a91a3f5c4270c8c1dc2c70624bd0bd309f49bcd4f2338a9bd37",
+      "size_bytes": 32950,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/StatCard.tsx": {
+      "sha256": "16a672a44ee3d93f9060eee3e3146d6de761a3c5b27516bab0f8a419956bb6c6",
+      "size_bytes": 1091,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/SubTab.tsx": {
+      "sha256": "b809e474e48e3814b771151fab86da3c4c80ff3522d81f53cb4552894812dfd7",
+      "size_bytes": 440,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/ToastHost.tsx": {
+      "sha256": "8a12d4bd3845a0a8b4c768c90197b2c2941ed8f93a8764eaf4171d25b61f4f01",
+      "size_bytes": 6535,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/UpdateStockDialog.tsx": {
+      "sha256": "e67849774af24e71e3efbc18894d811fa32ea64e354a1f214b0ae019690ae55b",
+      "size_bytes": 1730,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/ViewInvoiceDialog.tsx": {
+      "sha256": "c1b40109dfa50779b51a6ccd7624376968bae07cd1e2a4a80934251bd4b0e12d",
+      "size_bytes": 31825,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/components/shared/WhatsAppReminderButton.tsx": {
+      "sha256": "dc743960df8b066307984293bacd00609c5c3dc1f551e403a21848becae9e66c",
+      "size_bytes": 4562,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/constants.ts": {
+      "sha256": "caba3f8b80117c848391b7e37a04beecee5cebb6285cb7cb562014498e075bc2",
+      "size_bytes": 21159,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/features/import/sampleFile.ts": {
+      "sha256": "04253519fbb64d2c18c3c1d1b90f831c97915521d4a52a37c9391a7204332188",
+      "size_bytes": 19113,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/hooks/useInventoryStore.ts": {
+      "sha256": "bec1c7519195ed11efadc0ce5b3e315aee0504ec6425ad8cc7473fba7dbfbf85",
+      "size_bytes": 79288,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/hooks/useNow.ts": {
+      "sha256": "137850b6ca23bb71335da2ad0d86054f6452b2e5ac3405d805b2a26ba8175ed7",
+      "size_bytes": 1871,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/hooks/useWedgeScanner.ts": {
+      "sha256": "9123b8f821337b00b16bc839a5963efc87238ce673efddd5e2f0d4d249be4b4d",
+      "size_bytes": 3689,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/index.css": {
+      "sha256": "b9a65afe5516e57e99665ea813c5cbe27798438168664439f91938ada628ed86",
+      "size_bytes": 4636,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/locales.ts": {
+      "sha256": "deee2b01284a0c274063037f5b44df687b00ef816323170df444e19f04475bf3",
+      "size_bytes": 130800,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/main.tsx": {
+      "sha256": "5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b",
+      "size_bytes": 231,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Adjustments.tsx": {
+      "sha256": "dd586a63d2c2bccc2ae8801f24039bf47c65fcbe78f1b4a01b30ae76ec26fbdd",
+      "size_bytes": 7610,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Analytics.tsx": {
+      "sha256": "2f04e20eb5dcd9f9ecccae09d33c346e454867288d321b9c6d469edf7980245a",
+      "size_bytes": 245,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/AuditLogs.tsx": {
+      "sha256": "bb477cb60de2862c5f749ed1dd7edb3c8793acf4c852c68f25fca5add1f0758b",
+      "size_bytes": 19421,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Batches.tsx": {
+      "sha256": "d179e74280ee973fdb5f81b7a37a95bbe557bd98bc989747430260b1b01a4f2e",
+      "size_bytes": 34419,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Billing.tsx": {
+      "sha256": "7aaabe92f27c10f16a00773c0def12491f304732c01eb1d21ddc713b2d4fa612",
+      "size_bytes": 32444,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/BranchSync.tsx": {
+      "sha256": "d1968e369c2f0c1b2d239ad3e305507f65ba8d96e8570be69b7e4478b445e027",
+      "size_bytes": 254,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Consumption.tsx": {
+      "sha256": "651a315f2ff7aebfc50fe500c27055d23e2782d511888d8330554ff6be84ba8f",
+      "size_bytes": 4337,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Dashboard.tsx": {
+      "sha256": "0cd49b759769bdc4fc339ba0d06d8fec862af0ffcfcba11d23b7ae2b83d7e560",
+      "size_bytes": 12435,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/DataBackup.tsx": {
+      "sha256": "976700d1bbcf925f0aba61b2cab1b4f57d7dfbd8f8647c353bb6740cac5d1737",
+      "size_bytes": 38153,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/DeadStock.tsx": {
+      "sha256": "649ff3505b6b0cd0295d11e4410cded450ab6382b30f0117aab196678bcaf623",
+      "size_bytes": 245,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/ItemMaster.tsx": {
+      "sha256": "75a9a0577a15e12dfeabc9fd619526eef93f8c3eab6c73dd5a2650587a047df3",
+      "size_bytes": 19933,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Planning.tsx": {
+      "sha256": "2914e6dafc33cad107fad1eabef62b5cb3c685bd4f24f5c02d3425d8353d00eb",
+      "size_bytes": 4248,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Purchase.tsx": {
+      "sha256": "4c130bfe74f47fa88a97fbbffca695c6185ed8b3320266d9cc1149a7de61789b",
+      "size_bytes": 22256,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Sales.tsx": {
+      "sha256": "dd9541afd8b6d06cd95387967b9c2c4adab3271b4fd9243399d731f9ee071fce",
+      "size_bytes": 29160,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/SelfTest.tsx": {
+      "sha256": "8250436b8ee31176c3424dc201439db45d7627569bd1a68a71a7d216858f98a2",
+      "size_bytes": 217,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Staff.tsx": {
+      "sha256": "c83365af204a7e5ffdffac84c6140510aec67cde00a83cbb9486489bc26b45ce",
+      "size_bytes": 1868,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/pages/Warehouses.tsx": {
+      "sha256": "d81c9c34696025dc49c80401fc11ec3733774e5645967c06fe3454922df9531f",
+      "size_bytes": 16390,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/persistence/snapshot.ts": {
+      "sha256": "2788e192db16c4f5f887c8b68b45ef4fb035f4969a0b44aaf324807fdbf4f87a",
+      "size_bytes": 76957,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/persistence/snapshotStorage.ts": {
+      "sha256": "9cd712246c5a857961be9e160b1d07e8fb54a52db11c013aff6a069228804303",
+      "size_bytes": 9568,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/repositories/memoryAdapter.ts": {
+      "sha256": "c71bbd13888fd8456d8b15b465ae249a53f7140f112023dcead6f53e071545fe",
+      "size_bytes": 6331,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/repositories/types.ts": {
+      "sha256": "b5c01f4f4c0f643860fcdb529941314e403dc1ac582c6cd7c4353193857d9c0f",
+      "size_bytes": 2328,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/__tests__/clockInjection.test.ts": {
+      "sha256": "05822deed4875ffe84d0d698e44dd4c8ade655065b8ff2b943af1c6f60e8e93a",
+      "size_bytes": 2722,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/__tests__/ewayBillRules.test.ts": {
+      "sha256": "e6c701ba53b12d61c547136ee8586a820dfb3b7f1d17c1c195a9c0242b4dea23",
+      "size_bytes": 16924,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/__tests__/i18nParity.test.ts": {
+      "sha256": "30f86f9dfafee766a9b1355574fef097f75a6da09e544a7ba62e7584f56c0d35",
+      "size_bytes": 1145,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/__tests__/manualExamples.test.ts": {
+      "sha256": "11419b4bd7f2b8c9d46bc4a47964c08e4db75578b8bbf4bf360622b7c1e11802",
+      "size_bytes": 3549,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/__tests__/scenarios.test.ts": {
+      "sha256": "89492ede172bf495a68c651bef528ad5557a2a0439a97991baccf463036adf2e",
+      "size_bytes": 9505,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/aging.ts": {
+      "sha256": "b60146bc087c73189877e8e162bc502259f2fe85d91a852e45f6954ca493eb05",
+      "size_bytes": 1205,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/audit.ts": {
+      "sha256": "60149f6b632b18d807fcfce8e58965fba933602ef7d1fac8305f0c20063ac9c9",
+      "size_bytes": 2294,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/barcodeGeneration.ts": {
+      "sha256": "6ca7d6b8404965ffb37f392c535932c37523a6010c6210b5f1cada1b03a01e4d",
+      "size_bytes": 18155,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/clock.ts": {
+      "sha256": "1675d0cb05e98727d45f29a0bd497d2a8d4898bc431c790387ad31d980fca530",
+      "size_bytes": 11239,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/derived.ts": {
+      "sha256": "48f173fa99abf13f7bf9abf9720d6c5041228376a2e8bdf1b71b8c38839bc604",
+      "size_bytes": 10413,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/einvoice.ts": {
+      "sha256": "c201c2c0d54c55d63d1ddceb9bdea0f6082a86cc096a55d3056f3adffa60b277",
+      "size_bytes": 25029,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/ewayBill.ts": {
+      "sha256": "3be16aca3fc99b0f853b99def4b49954796eaf6ed860fbf56b009d927b1da197",
+      "size_bytes": 13256,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/expiry.ts": {
+      "sha256": "1ac1a5209247a77ffe3522d9424562f708d226327bf2cfe21ff3df519b34f174",
+      "size_bytes": 1764,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/gstRates.ts": {
+      "sha256": "9089e2e7be3140fdcf0698f6e61aa9324b3d6c37bd5e80088a83e2de966439fd",
+      "size_bytes": 11335,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/invoice.ts": {
+      "sha256": "7ff86b524b4f43f2b77288afdfbd6ac13c1e8bb09b200d48a29342ec8836d474",
+      "size_bytes": 5143,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/paymentReminder.ts": {
+      "sha256": "680911c3c06c3b917fc1e053751fba784380112943bf4b8e34b759110bdb040d",
+      "size_bytes": 10132,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/permissions.ts": {
+      "sha256": "f0dfb16852672716dce18a221d6ce7db451f7c639d92241c136fa21278859d39",
+      "size_bytes": 22639,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/reorderPo.ts": {
+      "sha256": "540fed71b2d09c4f11553c4c35320988acdd00941554c2369808383c96983d1c",
+      "size_bytes": 2659,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/scanParsing.ts": {
+      "sha256": "d0a328f146bd28e9d921a20c50681ccf5696ef38052e360c133684d3b3e5fb69",
+      "size_bytes": 5398,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/stock.ts": {
+      "sha256": "d7a3263e16d377b7f32a859a2fbacaff1d5367a0ff3f036415f8decef684516c",
+      "size_bytes": 4498,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/tax.ts": {
+      "sha256": "86e6dc057e7c0583ee1ae5a1ef83fcf519bd0bc8256b87371a43f54712c26f67",
+      "size_bytes": 8737,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/valuation.ts": {
+      "sha256": "03f7b5151f325e4b44a07852383691a124cea6fbb60cab863bb6330e6500fde3",
+      "size_bytes": 3998,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/rules/wedgeBuffer.ts": {
+      "sha256": "c100d9ea03724893470d98a87d1d3632247daa47004b0d4ff1db1c9965b9fd59",
+      "size_bytes": 3075,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/services/barcodeScanner.ts": {
+      "sha256": "5bce5c732e9d5a1ce8c181066602186073c133981ac556d0e6903d11ae75044d",
+      "size_bytes": 18908,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/services/ewayBillProvider.ts": {
+      "sha256": "75f00a4bce5f7d757d6863b552f74346fb46f21b47ae5b647f904d84e4a306b0",
+      "size_bytes": 11392,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/ledger.ts": {
+      "sha256": "37dda5207f0e4246be5321c327b0d1dd29bc15b8af70d84db2128ade9ecae1bb",
+      "size_bytes": 20010,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/model.ts": {
+      "sha256": "acfd6a040007b1ccf2fda7417d07b138c7f6f5540191b07755027b5897035125",
+      "size_bytes": 13810,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/movements.ts": {
+      "sha256": "082d9cc6425947183eeeff83ab97f20116c4a16440644c1e3684c2102dfaf5d1",
+      "size_bytes": 6487,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/reconciliation.ts": {
+      "sha256": "bca2857e14b88f2a4f15483f7c3aa6d3747ffa50a015acb46c1013ccd6812cd6",
+      "size_bytes": 15332,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/reconciliationReview.ts": {
+      "sha256": "9cc0c977976acd71e85c4a96b80e80303a46e78069d7ea707fd7387172cef714",
+      "size_bytes": 22797,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/stock/selectors.ts": {
+      "sha256": "d668eb6b4fe93b0d4b559d9494b38be3e29e8c09661a2d7c03e77aab2c789d1b",
+      "size_bytes": 6614,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/types.ts": {
+      "sha256": "2667640bc7a226a92d7878a19edda16f5f7984e9ce1e27c1652a97436a55744e",
+      "size_bytes": 10831,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/barcodeRendering.ts": {
+      "sha256": "c203efdeaa20b09c6bb385b8c4bd4787f4eb4eb2ad6af00c01f73b7ae8685460",
+      "size_bytes": 39494,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/batchImport.ts": {
+      "sha256": "385095b9274cf3141a2ee5c68a354e6abb0908766c419e58203e58f702d935d1",
+      "size_bytes": 20655,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/bulkImport.ts": {
+      "sha256": "cbf3755c59059095fffcad32f00bf98cd31afb5665b08f0a73ee83e2bee05b52",
+      "size_bytes": 31044,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/documentPdf.ts": {
+      "sha256": "a5c33630bb87a2227b52ee112911ae65af083216e7fc3c8a901ccc212c3fbf81",
+      "size_bytes": 43690,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/lazyWithRetry.ts": {
+      "sha256": "a93cd9e08c9cd44d59abd3ec6b4e7122c85bd40d4143f352ed578efe6b33bd0e",
+      "size_bytes": 1314,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/notificationCenter.ts": {
+      "sha256": "a74810c985e310cfa889fac6f640e837033957eefd9b153f28dd84525f92df8e",
+      "size_bytes": 21723,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/printElement.ts": {
+      "sha256": "b94a533b0e99a3111f4c3ea73fb52f284f013febffce0a7937cda648de7b04a4",
+      "size_bytes": 16688,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "src/utils/toastBus.ts": {
+      "sha256": "041a03460352dcac5f4994c2e9bd9c1b4432e219db0172b84196cf9082aa68f3",
+      "size_bytes": 6474,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/acceptance.test.ts": {
+      "sha256": "2f36e2b411506e7623dd5d4944d37c787a4ed724714522f19f1b54d512db2fd3",
+      "size_bytes": 9718,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/actionGate.test.ts": {
+      "sha256": "14cfca7123cc607b84de9dcfa7858c7a61b0d138bddbcac8467b8922eef8e794",
+      "size_bytes": 10298,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/alertAudit.test.ts": {
+      "sha256": "9da5059677bfc6cb9ecd89318bce0489be272a00977bcd0b3e7c1e7a54f3ba49",
+      "size_bytes": 1297,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/barcodeGeneration.test.ts": {
+      "sha256": "50e63ebca72dea6d3911be6a1263e3ee75040a4b2257a0b91fa1b17a109ad142",
+      "size_bytes": 22753,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/barcodeScanner.test.ts": {
+      "sha256": "4cc39e6b66fceea8147cbf81d3819f3c490b52bb58b4fdfc577b08c99fc6caf2",
+      "size_bytes": 6697,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/batchAcceptance.test.ts": {
+      "sha256": "7e0b8edef6356871551fb29783fef4737c19bc5f17da1cd62f47aad7665d6047",
+      "size_bytes": 10281,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/batchImportValidation.test.ts": {
+      "sha256": "0fdc6b91060cbb56511660b0db9e2e50d3fd80958464a6359a089cb193d44d55",
+      "size_bytes": 8451,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/bulkImport.test.ts": {
+      "sha256": "5b5a5077185bafcd318d7cc0b421fc7c70536ee01c5d952dcd93f11b990b31c9",
+      "size_bytes": 13958,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/bulkImportValidation.test.ts": {
+      "sha256": "80e183f33babdd2381460cd8c5d3f105a2481dd029e8553421b39a1db09d7703",
+      "size_bytes": 12531,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/bundleSecrets.test.ts": {
+      "sha256": "d9144bee49c03112dadb28b61cef71b2ddcaffefac5cded7b15cc4cc8d3ff095",
+      "size_bytes": 914,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/dateAudit.test.ts": {
+      "sha256": "a984f0600d4acd5f0992800d8302b10043433190b864e7805c4f5d047fd18de9",
+      "size_bytes": 1871,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/derived.test.ts": {
+      "sha256": "7f96257e21880167c719320f6d41d489bce2742504c32df6d56948b5d30fab46",
+      "size_bytes": 15723,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/einvoice.test.ts": {
+      "sha256": "abb0bc5780d2ef41a04b6fafa4ed3312287f6d6e0ac43ff94f82479adcd1969f",
+      "size_bytes": 13030,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/ewayBill.test.ts": {
+      "sha256": "fa908dc634e62854cf9977129b70670a2ee6402a5ef824f2f39f91ca991c6bd8",
+      "size_bytes": 27770,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/gstRates.test.ts": {
+      "sha256": "0cec5b0265404e33077a5afdf9c57775743d126126a0e8ddaf90fe4974487403",
+      "size_bytes": 11823,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/gstinAndNic.test.ts": {
+      "sha256": "51bcff53ea344e9969ec80d370cafce9f5b3748a642a76de3e77e14ad2b70f02",
+      "size_bytes": 11432,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/lazyWithRetry.test.ts": {
+      "sha256": "42b5452a377f707e1e40cd236cee1a1c2a9a43c69974a6bb363e6754cb375b5c",
+      "size_bytes": 1199,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/lockfileCheck.test.ts": {
+      "sha256": "91c3b324239e8c379442843215adf791543aa7c4544313f6e5ce77f9e29c5a39",
+      "size_bytes": 4780,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/mergePlan.test.ts": {
+      "sha256": "3a0555a0a7f8f0f65fcd468f5a015fbe8e2edeee304003ca32a5ce8ed0f0a36c",
+      "size_bytes": 17065,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/notification.test.ts": {
+      "sha256": "1c9ce45f448bdd86cb94dd208ffae0c152d71658e69988a02d178bd498d6d9f1",
+      "size_bytes": 15717,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/paymentReminder.test.ts": {
+      "sha256": "a98e6d985d16a0b14fcd7196468db6545df9c65d94ef67d4b282aa52553558eb",
+      "size_bytes": 18456,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/permissionsMatrix.test.ts": {
+      "sha256": "9d26bc54a74c658c47afb6f490007800a7468a3197380c00355b78645bc5f188",
+      "size_bytes": 8600,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/printElement.test.ts": {
+      "sha256": "854fd0d8a7777ecab67a0e71e5922d744d2864b16b7145a29a97ffac96fdab6e",
+      "size_bytes": 34024,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/relativeSeedData.test.ts": {
+      "sha256": "424e6f164922d30de87970bcf3435b82a78585bd01b987fb11129467fffd8a95",
+      "size_bytes": 4770,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/reorderPo.test.ts": {
+      "sha256": "a4d622af6c25e718ac53fd7ef62dd9f7f03871f62465f48b3fe1748c378ce303",
+      "size_bytes": 10325,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/roleEnforcement.test.ts": {
+      "sha256": "cd5d9bcaee3b6d33e5d27843c6d398fa4df2dddf6535c0f555919203e8830be4",
+      "size_bytes": 8036,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/sampleFile.test.ts": {
+      "sha256": "ed24b13178d3193e123ac9b2f1ae554a9ae8bc93fd2612da5fe072a527076527",
+      "size_bytes": 13144,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/scanParsing.test.ts": {
+      "sha256": "e130915ba63f2949065387fd687936bd11a6e3796024f9ba53c84c2570960471",
+      "size_bytes": 5599,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/snapshot.test.ts": {
+      "sha256": "7ce91ac20b225a29550b06b59a0ed6810ab5c62741c65cf9d935da961e78ff2b",
+      "size_bytes": 7907,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/snapshotStorage.test.ts": {
+      "sha256": "16a4e6d793eed3ac7db566ca40eb85dfc4c26d10d7aa84ef41a5a8cca62ce856",
+      "size_bytes": 8233,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockCheckpointInvariants.test.ts": {
+      "sha256": "4b09e68da02369f3b04c2ffdf73927bb440eb156756ec5cde20b897dff244b9d",
+      "size_bytes": 12304,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockLedger.test.ts": {
+      "sha256": "9acf80fe07829923f5242a2033084267c92710e380b543e7b63985cd4513efed",
+      "size_bytes": 14667,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockMovements.test.ts": {
+      "sha256": "f7645a01fe53814e541bda6cb98ac7b14f70410cb57a37b69dcbd2c20b8c7d80",
+      "size_bytes": 19977,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockProjectionInvariants.test.ts": {
+      "sha256": "f0f91549f23786328339e30e4b873c43b5fcdea06557d4f81fd78b34e1a5e55f",
+      "size_bytes": 12981,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliation.test.ts": {
+      "sha256": "aecb71bab614f11e03ac4c8b6b4472ada5e837dee85023a943f16cb69d69dfe4",
+      "size_bytes": 16057,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliationIntegration.test.ts": {
+      "sha256": "4c591e106fe77447a08f61262f1b5b196b84f2fdd30577b3aff4008a6b516f68",
+      "size_bytes": 20969,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliationPreview.test.ts": {
+      "sha256": "bb54c16450b079fbc420b69e21499f412a440c584eb5101b0ff3d2573c2a211c",
+      "size_bytes": 25785,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliationReview.test.ts": {
+      "sha256": "7d20529f28e1bfd35e291dd591e458c1cd5e1b956d3cf43495ff9f1f8ae50ef1",
+      "size_bytes": 24518,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliationSession.test.ts": {
+      "sha256": "20a5c865dcd993f69a70b2403e2e0d67030234227821c3305f247a70b179780c",
+      "size_bytes": 28268,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReconciliationView.test.ts": {
+      "sha256": "fcc0c756f279094e151aa4a9f446f1717d0705f38fc9f41684830ae418f58737",
+      "size_bytes": 17520,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockReplayInvariants.test.ts": {
+      "sha256": "26b7b93431b2ec36e5201a4a1cf07ee27c313f7c07887ce2c923f85a4c7f035f",
+      "size_bytes": 13771,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/stockSelectors.test.ts": {
+      "sha256": "2febef7dd807f883bedeacc833b24073e9201b495dccb09dc7e5dc2d569b70fa",
+      "size_bytes": 7307,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/toastSystem.test.ts": {
+      "sha256": "3e911b367405ea3ea5dbd467d99dc56ff43d201fa5f8cd6713edcbdeafb8dae8",
+      "size_bytes": 17819,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/wedgeBuffer.test.ts": {
+      "sha256": "6ffd9f3fb9e78509b026dbfd5ee696a7a55bea2a040cfa7d0dff7a79afa444cb",
+      "size_bytes": 3619,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tests/wordingAudit.test.ts": {
+      "sha256": "103899663f8d4216d8b7ba27eadd5ca31dfc72abe27f381af1ff0e59001c15ae",
+      "size_bytes": 2989,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "tsconfig.json": {
+      "sha256": "e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4",
+      "size_bytes": 508,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "vercel.json": {
+      "sha256": "0ecff71cc2ad5da02ba9cdae5333431044f59c4b7f9376e50356e856fec2e20a",
+      "size_bytes": 96,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "vite.config.ts": {
+      "sha256": "4b09bb8d796cce40a12c16412c79651003c37bb80a937e9ebecc8e80e019ec08",
+      "size_bytes": 2217,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    },
+    "vitest.config.ts": {
+      "sha256": "60939bb5e8c671a73467d3d50d76aec61b64c54ceeb2672749917a74310d6b9f",
+      "size_bytes": 316,
+      "provenance": "Accepted project file; copied byte-for-byte"
+    }
+  },
+  "self_hash_note": "This manifest does not hash itself. All other archive files are listed above; complete ZIP SHA-256 is reported separately."
+}

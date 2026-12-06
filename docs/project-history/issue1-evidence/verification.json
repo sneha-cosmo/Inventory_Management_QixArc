@@ -1,0 +1,38 @@
+{
+  "scope": "P0 issue 1 only; uploaded ZIP copy; no GitHub operations",
+  "original_zip_sha256": "597cc6975ea2d5106a553882ce9574e75a2156c2f3eb3624039a74fae5209bed",
+  "original_project_file_count": 168,
+  "modified_project_files": [
+    {
+      "path": "package-lock.json",
+      "before_sha256": "38ea85cf45762a2818d171616fd216bb2684d0bc699e3a4f35b5c5e19b9090ff",
+      "after_sha256": "702c549a38be2f9a3dddd585e7f1feb0d990e2dbcd988c4d0b57e6fdb8dd902c"
+    },
+    {
+      "path": "scripts/check-lockfile.mjs",
+      "before_sha256": "1c9171aa14e4b7cba04ae5867805af00d9f71c3b39a127463bce128e1a33c0e3",
+      "after_sha256": "720e9fc78bd34be6fbabc23bb5ee064798d99c49567ce0811d596ce279f44f48"
+    },
+    {
+      "path": "tests/lockfileCheck.test.ts",
+      "before_sha256": "101cfb78b79bd40c382de2c7ba6f9c3a21889825857a9d2dba226d193b52ff39",
+      "after_sha256": "91c3b324239e8c379442843215adf791543aa7c4544313f6e5ce77f9e29c5a39"
+    }
+  ],
+  "lockfile_records": {
+    "before": 334,
+    "after": 411,
+    "modified_existing": 0,
+    "removed": 0
+  },
+  "validation_environment": {
+    "os": "Linux x86_64",
+    "node": "24.22.3",
+    "npm": "11.19.1"
+  },
+  "tests": {
+    "passed": 340,
+    "files_passed": 38,
+    "new_tests": 5
+  }
+}
