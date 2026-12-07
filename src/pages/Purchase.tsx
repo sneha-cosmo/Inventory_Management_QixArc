@@ -22,7 +22,7 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { InventoryItem, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
+import { AuditLog, Category, InventoryItem, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
 import ReplenishmentPlanner, { type CreatePlannerDrafts } from '../components/ReplenishmentPlanner';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
@@ -33,6 +33,8 @@ import { notify } from '../utils/toastBus';
 export default function PurchasePage({
   purchaseOrders,
   salesOrders = [],
+  categories,
+  auditLogs,
   onCreatePlannerDrafts,
   suppliers,
   inventory,
@@ -50,6 +52,8 @@ export default function PurchasePage({
 }: {
   purchaseOrders: PurchaseOrder[];
   salesOrders?: SalesOrder[];
+  categories?: Category[];
+  auditLogs?: AuditLog[];
   onCreatePlannerDrafts?: CreatePlannerDrafts;
   suppliers: Supplier[];
   inventory: InventoryItem[];
@@ -181,6 +185,8 @@ export default function PurchasePage({
       suppliers={suppliers}
       purchaseOrders={purchaseOrders}
       salesOrders={salesOrders}
+      categories={categories}
+      auditLogs={auditLogs}
       now={effectiveNow}
       canCreate={canCreatePO}
       createReason={poTooltip}

@@ -741,6 +741,8 @@ function AppInner({
                 <PurchasePage
                   purchaseOrders={purchaseOrders}
                   salesOrders={salesOrders}
+                  categories={categories}
+                  auditLogs={auditLogs}
                   onCreatePlannerDrafts={store.handleCreatePlannerDrafts}
                   suppliers={suppliers}
                   inventory={inventory}

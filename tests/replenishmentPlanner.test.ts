@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   amountPaise, buildReplenishmentRows, parseBudget, planReplenishment, validatePlannerDrafts
 } from '../src/rules/replenishmentPlanner';
-import type { InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../src/types';
+import type { AuditLog, InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../src/types';
 
 const now = new Date('2026-12-07T09:00:00+05:30');
 const item = {
@@ -85,6 +85,49 @@ describe('replenishment recommendations', () => {
     expect(row.offers[1]).toMatchObject({ rate: 2, leadDays: 21, onTimeRatio: 0 });
   });
 
+  it('includes unpriced category suppliers stored as names or identifiers, including Threads', () => {
+    const categories = [{ id: 'cat-2', name: 'Threads' }, { id: 'cat-3', name: 'Accessories' }];
+    const suppliers = [
+      { ...supplier, id: 'threads-name', category: ' Threads ' },
+      { ...supplier, id: 'threads-id', category: 'cat-2' },
+      { ...supplier, id: 'accessories', category: 'accessories' }
+    ];
+    const rows = buildReplenishmentRows({
+      ...data([{ ...item, categoryId: 'cat-2' }, { ...item, id: 'buttons', categoryId: 'cat-3' }], []),
+      categories, suppliers
+    });
+    expect(rows.find(row => row.item.id === item.id)?.offers.map(offer => offer.supplierId))
+      .toEqual(['threads-id', 'threads-name']);
+    expect(rows.find(row => row.item.id === 'buttons')?.offers.map(offer => offer.supplierId))
+      .toEqual(['accessories']);
+    expect(rows.flatMap(row => row.offers).every(offer => offer.rate === null)).toBe(true);
+    expect(planReplenishment(rows, {}, null).requests).toHaveLength(0);
+  });
+
+  it('counts one audited completion per PO and ignores partial, conflicting and mismatched evidence', () => {
+    const orders = ['a', 'b', 'c', 'conflict', 'partial'].map(id =>
+      po(id, item.id, { expectedDate: '2026-11-05' }));
+    const event = (entityId: string, day: string, status: string, detailId = entityId): AuditLog => ({
+      id: [entityId, day, status, detailId].join('-'), action: 'Goods Receipt', entityType: 'PurchaseOrder',
+      entityId, timestamp: '2026-11-' + day + 'T08:00:00Z',
+      details: 'Goods received for PO ' + detailId + ': 5 kg of Thread delivered to Central under Batch Lot #1. Status updated to ' + status + '.'
+    });
+    const auditLogs = [
+      event('a', '02', 'partially_received'), event('a', '03', 'received'), event('a', '03', 'received'),
+      event('b', '05', 'received'), event('c', '07', 'received'),
+      event('conflict', '05', 'received'), event('conflict', '06', 'received'),
+      event('partial', '03', 'partially_received'), event('partial', '04', 'received', 'other')
+    ];
+    const source = { ...data([item], orders), auditLogs };
+    const [offer] = buildReplenishmentRows(source)[0].offers;
+    expect(offer).toMatchObject({ leadDays: 4, leadSamples: 3, reliabilitySamples: 3 });
+    expect(offer.onTimeRatio).toBeCloseTo(2 / 3);
+    const [unknown] = buildReplenishmentRows({
+      ...source, auditLogs: auditLogs.filter(log => log.entityId !== 'c')
+    })[0].offers;
+    expect(unknown).toMatchObject({ leadDays: null, onTimeRatio: null, leadSamples: 2 });
+  });
+
   it('does not manufacture a price, lead time or reliability from drafts or incomplete receipts', () => {
     const [row] = buildReplenishmentRows(data([item], [po('draft', item.id, { status: 'cancelled' }),
       po('old', item.id, { date: '2023-01-01' }),
@@ -112,6 +155,25 @@ describe('budget, grouped preview and draft validation', () => {
     expect(parseBudget('12.345')).toBeUndefined();
     expect(parseBudget('12.34')).toBe(1_234);
     expect(amountPaise(3, 0.01)).toBe(3);
+  });
+
+  it('rounds decimal line totals half up and applies the same boundary to the budget', () => {
+    expect(amountPaise(1, 1.005)).toBe(101);
+    expect(amountPaise(1, 1.015)).toBe(102);
+    expect(amountPaise(0.5, 2.01)).toBe(101);
+    expect(amountPaise(10_000, 123_456.789)).toBe(123_456_789_000);
+    expect(amountPaise(1, 1e-7)).toBe(0);
+    expect(amountPaise(Number.MAX_SAFE_INTEGER, 100)).toBe(Infinity);
+    expect(parseBudget('90071992547409.91')).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseBudget('90071992547409.92')).toBeUndefined();
+
+    const fractionalRate = data([item], [po('fractional-price', item.id, {
+      items: [{ itemId: item.id, quantity: 10, rate: 1.005 }]
+    })]);
+    const draft = planReplenishment(buildReplenishmentRows(fractionalRate), { [item.id]: { quantity: '1' } }, 101);
+    expect(draft.totalPaise).toBe(101);
+    expect(validatePlannerDrafts(draft.requests, 100, fractionalRate)).toBe(false);
+    expect(validatePlannerDrafts(draft.requests, 101, fractionalRate)).toBe(true);
   });
 
   it('enforces user-entered MOQ and refuses to silently change manual over-budget quantities', () => {

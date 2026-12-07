@@ -3,6 +3,17 @@
  */
 import { Clock } from './clock';
 
+// The namespace separates browser sessions and tabs. The sequence guarantees uniqueness within a session.
+let auditNamespace: string | undefined;
+let auditSequence = 0n;
+
+function nextAuditId(): string {
+  auditNamespace ??= Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  auditSequence += 1n;
+  return 'LOG-' + auditNamespace + '-' + auditSequence.toString(36);
+}
+
 export interface AuditEventParams {
   action: string;             // 1. Action Type
   entityType: string;         // 2. Entity Model Type (Item Reference)
@@ -43,7 +54,7 @@ export function createAuditEvent(params: AuditEventParams): StrictAuditEvent {
   const entityType = params.entityType?.trim() || 'General';
 
   return {
-    id: `LOG-${Clock.getCurrentDate().getTime()}-${Math.floor(Math.random() * 1000)}`,
+    id: nextAuditId(),
     timestamp,
     operatorName,
     user: operatorName,

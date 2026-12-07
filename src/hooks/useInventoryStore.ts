@@ -81,6 +81,7 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
 import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
 import { amountPaise, validatePlannerDrafts, type PlannerDraftRequest } from '../rules/replenishmentPlanner';
@@ -131,7 +132,7 @@ export type MergeBackupResult =
 
 export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' };
 
-export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' };
+export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' | 'risk_reviews_unavailable' };
 
 function resolveDefaultAdminId(staffList: Staff[]): string {
   const primary = staffList.find(s => s.id === 'STF-001' && s.role === 'admin');
@@ -1379,7 +1380,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     if (plannerDraftBaseRef.current === purchaseOrders) return null;
     const createdAt = AppClock.getCurrentDate();
     if (!validatePlannerDrafts(requests, budgetPaise, {
-      inventory, suppliers, purchaseOrders, salesOrders, now: createdAt
+      inventory, suppliers, purchaseOrders, salesOrders, categories, auditLogs, now: createdAt
     })) return null;
 
     const usedIds = purchaseOrders.map(po => po.id);
@@ -2014,6 +2015,13 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleClearSavedData = async (): Promise<ClearSavedDataResult> => {
     if (!checkActionGate('clearSavedData')) return { ok: false, reason: 'denied' };
+
+    try {
+      await clearRiskInboxReviews();
+    } catch {
+      notify({ variant: 'error', messageKey: 'backup.clearRiskReviewsFailed' });
+      return { ok: false, reason: 'risk_reviews_unavailable' };
+    }
 
     try {
       await storageRef.current.clearAll();

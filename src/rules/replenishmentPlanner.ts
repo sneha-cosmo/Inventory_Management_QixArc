@@ -1,5 +1,6 @@
-import type { InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../types';
+import type { AuditLog, Category, InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../types';
 import { Clock } from './clock';
+import { purchaseReceiptEvidence } from './purchaseReceiptEvidence';
 import { DEFAULT_COVER_DAYS, hasDraftPoFor, onOrderQuantity, reorderLevel } from './reorderPo';
 
 const DEMAND_WINDOW_DAYS = 90;
@@ -11,6 +12,8 @@ export interface PlannerSource {
   suppliers: Supplier[];
   purchaseOrders: PurchaseOrder[];
   salesOrders: SalesOrder[];
+  categories?: Category[];
+  auditLogs?: AuditLog[];
   now: Date;
 }
 
@@ -68,17 +71,31 @@ function positive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+function decimalParts(value: number) {
+  const [decimal, exponent = '0'] = value.toString().split('e');
+  const [whole, fraction = ''] = decimal.split('.');
+  return { digits: BigInt(whole + fraction), scale: fraction.length - Number(exponent) };
+}
+
 export function amountPaise(quantity: number, rate: number): number {
-  const amount = Math.round(quantity * rate * 100);
-  return Number.isSafeInteger(amount) && amount >= 0 ? amount : Infinity;
+  if (!Number.isFinite(quantity) || !Number.isFinite(rate) || quantity < 0 || rate < 0) return Infinity;
+  const units = decimalParts(quantity);
+  const price = decimalParts(rate);
+  const product = units.digits * price.digits;
+  const scale = units.scale + price.scale - 2;
+  const divisor = 10n ** BigInt(Math.max(0, scale));
+  const rounded = scale > 0 ? (product + divisor / 2n) / divisor : product * 10n ** BigInt(-scale);
+  const amount = Number(rounded);
+  return Number.isSafeInteger(amount) ? amount : Infinity;
 }
 
 export function parseBudget(value: string): number | null | undefined {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (!/^(?:\d+|\d*\.\d{1,2}|\d+\.)$/.test(trimmed)) return undefined;
-  const amount = amountPaise(1, Number(trimmed));
-  return Number.isFinite(amount) ? amount : undefined;
+  const [whole, fraction = ''] = trimmed.split('.');
+  const amount = Number(BigInt((whole || '0') + fraction.padEnd(2, '0')));
+  return Number.isSafeInteger(amount) ? amount : undefined;
 }
 
 function calendarDate(value?: string): string | null {
@@ -115,14 +132,18 @@ function supplierOffers(
   item: InventoryItem,
   suppliers: Supplier[],
   receipts: PurchaseOrder[],
+  categoryNames: ReadonlyMap<string, string>,
+  receiptEvidence: ReturnType<typeof purchaseReceiptEvidence>,
   today: string,
   daysOnHand: number | null
 ): SupplierOffer[] {
   const earliest = Clock.offsetDaysString(-RECEIPT_WINDOW_DAYS, today);
   const itemReceipts = receipts.filter(order => order.items.some(line => line.itemId === item.id));
   const supplierIds = new Set(itemReceipts.map(order => order.supplierId));
+  const categoryName = categoryNames.get(item.categoryId)?.trim().toLowerCase();
   const options = suppliers.filter(supplier => supplierIds.has(supplier.id) ||
-    Boolean(item.categoryId && supplier.category === item.categoryId));
+    Boolean(item.categoryId && supplier.category === item.categoryId) ||
+    Boolean(categoryName && supplier.category?.trim().toLowerCase() === categoryName));
   return options.map(supplier => {
     const orders = itemReceipts.filter(order => order.supplierId === supplier.id);
     const leadDays: number[] = [];
@@ -132,8 +153,11 @@ function supplierOffers(
     for (const order of orders) {
       const ordered = calendarDate(order.date);
       if (!ordered || ordered < earliest || ordered > today) continue;
-      const actual = calendarDate(order.receivedDate);
-      if (actual && (actual < ordered || actual > today)) continue;
+      const explicitDate = calendarDate(order.receivedDate);
+      if (explicitDate && (explicitDate < ordered || explicitDate > today)) continue;
+      const completionDays = [...(receiptEvidence.get(order.id)?.completionDays ?? [])]
+        .filter(day => day >= ordered && day <= today);
+      const actual = explicitDate ?? (completionDays.length === 1 ? completionDays[0] : null);
       const expected = calendarDate(order.expectedDate);
       if (actual) {
         const duration = Clock.diffInDays(actual, ordered);
@@ -202,6 +226,8 @@ export function buildReplenishmentRows(source: PlannerSource): ReplenishmentRow[
   if (!today) return [];
   const sales = demandByItem(source.salesOrders, today);
   const receipts = uniqueOrders(source.purchaseOrders).filter(order => order.status === 'received');
+  const categoryNames = new Map(source.categories?.map(category => [category.id, category.name]));
+  const receiptEvidence = purchaseReceiptEvidence(source.auditLogs ?? []);
   const rows: ReplenishmentRow[] = [];
   for (const item of source.inventory) {
     if (!Number.isFinite(item.currentStock)) continue;
@@ -216,7 +242,7 @@ export function buildReplenishmentRows(source: PlannerSource): ReplenishmentRow[
       ? [...byDay.values()].reduce((sum, quantity) => sum + quantity, 0) / observedSpan : null;
     const dailyDemand = rawDemand !== null && positive(rawDemand) ? rawDemand : null;
     const daysOnHand = dailyDemand === null ? null : Math.max(0, item.currentStock) / dailyDemand;
-    const offers = supplierOffers(item, source.suppliers, receipts, today, daysOnHand);
+    const offers = supplierOffers(item, source.suppliers, receipts, categoryNames, receiptEvidence, today, daysOnHand);
     const incoming = onOrderQuantity(item.id, source.purchaseOrders);
     const row: ReplenishmentRow = {
       item, threshold, onOrder: incoming, dailyDemand, demandOrderDays: dates.length, daysOnHand, offers,

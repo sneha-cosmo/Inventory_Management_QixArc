@@ -52,14 +52,14 @@ function SupplierComparison({ offers }: { offers: SupplierOffer[] }) {
 }
 
 export default function ReplenishmentPlanner({
-  inventory, suppliers, purchaseOrders, salesOrders, now, canCreate, createReason, onCreateDrafts, onBack
+  inventory, suppliers, purchaseOrders, salesOrders, categories, auditLogs, now, canCreate, createReason, onCreateDrafts, onBack
 }: Props) {
   const [budget, setBudget] = useState('');
   const [selections, setSelections] = useState<Record<string, PlannerSelection>>({});
   const [preview, setPreview] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
-  const rows = useMemo(() => buildReplenishmentRows({ inventory, suppliers, purchaseOrders, salesOrders, now }),
-    [inventory, suppliers, purchaseOrders, salesOrders, now]);
+  const rows = useMemo(() => buildReplenishmentRows({ inventory, suppliers, purchaseOrders, salesOrders, categories, auditLogs, now }),
+    [inventory, suppliers, purchaseOrders, salesOrders, categories, auditLogs, now]);
   const budgetPaise = parseBudget(budget);
   const plan = planReplenishment(rows, selections, budgetPaise);
   const recommendedCost = plan.lines.reduce(
@@ -135,7 +135,7 @@ export default function ReplenishmentPlanner({
           )}
           <p className="text-xs text-slate-600">
             {estimatedDemandCount} {estimatedDemandCount === 1 ? 'item has' : 'items have'} enough delivered sales history for a demand estimate.
-            Orders with missing receipt dates cannot establish supplier lead time or reliability.
+            Supplier timing requires dated completion evidence. Reliability also requires recorded expected dates.
           </p>
         </CardContent>
       </Card>

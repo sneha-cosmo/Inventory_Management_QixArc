@@ -127,6 +127,30 @@ describe('Risk Inbox detection', () => {
     })).toEqual([expect.objectContaining({ category: 'below_cost', references: ['below', 'audit-only'] })]);
   });
 
+  it('retains earlier partial receipt evidence after another receipt and excludes sales before any receipt', () => {
+    const po = purchase('multiple-receipts', { receivedDate: '2026-04-12' });
+    const saleRows = [
+      sale('before-any', '2026-04-07', 80),
+      sale('between-receipts', '2026-04-10', 80),
+      sale('after-final', '2026-04-13', 80)
+    ];
+    const receipt = (day: string, status: string, quantity = 5) => ({
+      id: day, action: 'Goods Receipt', entityType: 'PurchaseOrder', entityId: po.id,
+      timestamp: day + 'T07:00:00Z',
+      details: 'Goods received for PO ' + po.id + ': ' + quantity +
+        ' pcs of Steel bolts delivered to Central under Batch Lot #1. Status updated to ' + status + '.'
+    });
+    const earlier = receipt('2026-04-08', 'partially_received');
+    const [prior] = detect({ salesOrders: saleRows.slice(0, 2),
+      purchaseOrders: [{ ...po, receivedDate: undefined, status: 'partially_received' }], auditLogs: [earlier] });
+    const later = detect({ salesOrders: saleRows, purchaseOrders: [po],
+      auditLogs: [earlier, receipt('2026-04-09', 'partially_received', 0), receipt('2026-04-12', 'received')] });
+    expect(later.map(alert => alert.references[0])).toEqual(['after-final', 'between-receipts']);
+    expect(later[1].id).toBe(prior.id);
+    expect(later[1].comparison).toContain('2026-04-08');
+    expect(later[0].comparison).toContain('2026-04-12');
+  });
+
   it('avoids cost assertions without prior receipt evidence or when the latest day has conflicting rates', () => {
     const salesOrders = [sale('below', '2026-04-10', 50)];
     expect(detect({ salesOrders, purchaseOrders: [

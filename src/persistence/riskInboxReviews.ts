@@ -65,6 +65,11 @@ export const indexedDbRiskReviews: RiskReviewStorage = {
   }
 };
 
+export async function clearRiskInboxReviews(): Promise<void> {
+  if (typeof globalThis.indexedDB === 'undefined') return;
+  await transaction('readwrite', store => store.clear());
+}
+
 export async function saveRiskReview(
   storage: RiskReviewStorage,
   user: UserLike | null | undefined,

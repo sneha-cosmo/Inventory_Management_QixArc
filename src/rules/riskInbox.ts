@@ -1,6 +1,7 @@
 import type { AuditLog, InventoryAdjustment, InventoryItem, Invoice, PurchaseOrder, SalesOrder, Supplier } from '../types';
 import { Clock } from './clock';
 import { formatCurrency } from './valuation';
+import { purchaseReceiptEvidence } from './purchaseReceiptEvidence';
 
 export const riskCategories = {
   stock_damage: 'Stock damage or write-off',
@@ -140,13 +141,8 @@ function byDateAndId<T extends { day: string; id: string }>(a: T, b: T): number 
 
 function taskAudit(logs: readonly AuditLog[]) {
   const operators = new Map<string, string>();
-  const receipts = new Map<string, string>();
   const knownActions = new Set(['Inventory Adjustment', 'Create Sales Order', 'Create Purchase Order', 'Create Invoice', 'Generate Invoice']);
   for (const log of logs) {
-    if (log.action === 'Goods Receipt' && log.entityType === 'PurchaseOrder') {
-      const day = dayOf(log.timestamp);
-      if (day && day > (receipts.get(log.entityId) ?? '')) receipts.set(log.entityId, day);
-    }
     if (knownActions.has(log.action) && log.operatorName && dayOf(log.timestamp)) {
       const key = JSON.stringify([log.entityType, log.entityId, dayOf(log.timestamp)]);
       const prior = operators.get(key);
@@ -154,7 +150,6 @@ function taskAudit(logs: readonly AuditLog[]) {
     }
   }
   return {
-    receipts,
     operatorFor: (type: string, id: string, day: string) =>
       operators.get(JSON.stringify([type, id, day])) || undefined
   };
@@ -236,21 +231,24 @@ function buildAdjustments(
 
 function buildReceiptRates(
   purchases: readonly DailyRecord<PurchaseOrder>[],
-  receipts: ReadonlyMap<string, string>,
+  receipts: ReturnType<typeof purchaseReceiptEvidence>,
   today: string
 ): Map<string, ReceiptRate[]> {
   const records = purchases.flatMap(({ day, record }) => {
     if (record.status !== 'received' && record.status !== 'partially_received') return [];
     const suppliedDay = dayOf(record.receivedDate);
-    const receiptDay = suppliedDay ?? receipts.get(record.id);
-    if (!receiptDay || receiptDay < day || receiptDay > today) return [];
+    const auditedDays = receipts.get(record.id)?.days ?? [];
     return record.items.flatMap((line, index) => {
-      if (!suppliedDay && index > 0) return [];
+      // The existing goods-receipt workflow records only the first PO line.
+      const receiptDays = new Set(index === 0 ? auditedDays : []);
+      if (suppliedDay) receiptDays.add(suppliedDay);
       const confirmedQuantity = line.receivedQuantity ??
         (suppliedDay && record.status === 'received' ? line.quantity : 0);
       return line.itemId && Number.isFinite(confirmedQuantity) && confirmedQuantity > 0 &&
         Number.isFinite(line.rate) && line.rate > 0
-        ? [{ id: record.id, itemId: line.itemId, day: receiptDay, rate: line.rate }] : [];
+        ? [...receiptDays].filter(receiptDay => receiptDay >= day && receiptDay <= today)
+          .map(receiptDay => ({ id: record.id, itemId: line.itemId, day: receiptDay, rate: line.rate }))
+        : [];
     });
   });
   const groups = groupBy(records.sort(byDateAndId), record => record.itemId);
@@ -393,7 +391,8 @@ export function detectRiskAlerts(input: RiskInput): RiskAlert[] {
   const today = Clock.formatDate(input.now);
   if (!today) return [];
   const items = new Map(input.inventory.map(item => [item.id, item]));
-  const { receipts, operatorFor } = taskAudit(input.auditLogs);
+  const { operatorFor } = taskAudit(input.auditLogs);
+  const receipts = purchaseReceiptEvidence(input.auditLogs);
   const purchases = uniqueRecords(input.purchaseOrders).flatMap(record => {
     const day = dayOf(record.date);
     return day && day <= today ? [{ day, record }] : [];
