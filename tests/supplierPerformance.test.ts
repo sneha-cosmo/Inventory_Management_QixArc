@@ -179,6 +179,96 @@ describe('supplier performance scorecard', () => {
     expect(result.rows[0].trend).toEqual([{ month: '2026-09', score: null }, { month: '2026-10', score: 100 }]);
   });
 
+  it.each([
+    { label: 'matching explicit units', purchaseUnit: 'PCS', invoiceUnit: 'PCS', issue: undefined },
+    { label: 'normalized whitespace and case', purchaseUnit: ' pCs ', invoiceUnit: 'pcs', issue: undefined },
+    { label: 'missing purchase unit', purchaseUnit: undefined, invoiceUnit: 'PCS', issue: 'missing' },
+    { label: 'missing invoice unit', purchaseUnit: 'PCS', invoiceUnit: undefined, issue: 'missing' },
+    { label: 'both units missing', purchaseUnit: undefined, invoiceUnit: undefined, issue: 'missing' },
+    { label: 'incompatible explicit units', purchaseUnit: 'PCS', invoiceUnit: 'BOX', issue: 'incompatible' },
+    { label: 'generic codes on both sides', purchaseUnit: 'OTH', invoiceUnit: 'OTH', issue: 'missing' },
+    { label: 'unknown codes on both sides', purchaseUnit: 'XYZ', invoiceUnit: 'XYZ', issue: 'missing' },
+    { label: 'invalid invoice unit type', purchaseUnit: 'PCS', invoiceUnit: 17, issue: 'missing' },
+    { label: 'blank invoice unit', purchaseUnit: 'PCS', invoiceUnit: '  ', issue: 'missing' }
+  ])('applies explicit unit evidence for $label', ({ purchaseUnit, invoiceUnit, issue }) => {
+    const orders = [po('a'), po('b'), po('c')];
+    const invoices = orders.map(order => bill(order));
+    for (const invoice of invoices) invoice.lines![0].uqc = invoiceUnit as string | undefined;
+    const row = buildSupplierPerformance({
+      ...source(orders, invoices), inventory: [{ ...item, uqc: purchaseUnit }]
+    }).rows[0];
+    expect(row.metrics.price).toEqual({ value: issue ? null : 100, samples: issue ? 0 : 3, eligible: 3 });
+    expect(row.orders.every(record => record.priceUnitIssue === issue)).toBe(true);
+    expect(row.metrics.delivery.value).toBe(100);
+    expect(row.metrics.quantity.value).toBe(100);
+    expect(row.metrics.completion.value).toBe(100);
+    expect(row.score).toBe(issue ? null : 100);
+    expect(row.needsAttention).toBe(false);
+  });
+
+  it('excludes an order when any invoice in a split bill lacks unit evidence', () => {
+    const order = po('split');
+    const first = { ...bill(order, 10, 2), id: 'a' };
+    const second = { ...bill(order, 10, 2), id: 'b' };
+    const valid = score([order], [first, second]);
+    expect(valid.orders[0].price).toBe(1);
+    second.lines![0].uqc = undefined;
+    const invalid = score([order], [first, second]);
+    expect(invalid.metrics.price).toEqual({ value: null, samples: 0, eligible: 1 });
+    expect(invalid.orders[0].priceUnitIssue).toBe('missing');
+  });
+
+  it('keeps invalid comparisons in the denominator for minimum evidence and coverage', () => {
+    const orders = Array.from({ length: 7 }, (_, index) => po('coverage-' + index));
+    const invoices = orders.map(order => bill(order));
+    for (const invoice of invoices) invoice.lines![0].uqc = undefined;
+    const check = (valid: number, value: number | null, overall: number | null) => {
+      for (const invoice of invoices.slice(0, valid)) invoice.lines![0].uqc = 'PCS';
+      const row = score(orders, invoices);
+      expect(row.metrics.price).toEqual({ samples: valid, eligible: 7, value });
+      expect(row.score).toBe(overall);
+    };
+    check(2, null, null);
+    check(3, 100, null);
+    check(4, 100, 100);
+  });
+
+  it.each([
+    { label: 'missing month', months: ['2026-08', '2026-10'], expected: [
+      { month: '2026-08', score: 100 }, { month: '2026-09', score: null }, { month: '2026-10', score: 100 }
+    ] },
+    { label: 'consecutive scored months', months: ['2026-09', '2026-10'], expected: [
+      { month: '2026-09', score: 100 }, { month: '2026-10', score: 100 }
+    ] },
+    { label: 'year boundary', months: ['2025-11', '2026-02'], expected: [
+      { month: '2025-11', score: 100 }, { month: '2025-12', score: null }, { month: '2026-01', score: null },
+      { month: '2026-02', score: 100 }
+    ] }
+  ])('preserves calendar continuity for $label', ({ months, expected }) => {
+    const orders = months.flatMap(month => [1, 2, 3].map(i => po(month + '-' + i, {
+      date: month + '-02', expectedDate: month + '-07', receivedDate: month + '-06'
+    })));
+    const invoices = orders.map(order => ({ ...bill(order), date: order.receivedDate! }));
+    const result = buildSupplierPerformance({
+      ...source(orders, invoices), period: { start: '2025-01-01', end: period.end }
+    });
+    expect(result.rows[0].trend).toEqual(expected);
+  });
+
+  it('does not connect scored cohorts through a month with purchases but too little evidence', () => {
+    const months = ['2026-08', '2026-09', '2026-10'];
+    const orders = months.flatMap(month => (month === months[1] ? [1] : [1, 2, 3]).map(i => po(month + '-' + i, {
+      date: month + '-02', expectedDate: month + '-07', receivedDate: month + '-06'
+    })));
+    const invoices = orders.map(order => ({ ...bill(order), date: order.receivedDate! }));
+    const result = buildSupplierPerformance({
+      ...source(orders, invoices), period: { start: '2026-08-01', end: period.end }
+    });
+    expect(result.rows[0].trend).toEqual([
+      { month: '2026-08', score: 100 }, { month: '2026-09', score: null }, { month: '2026-10', score: 100 }
+    ]);
+  });
+
   it('uses existing permissions and does not mutate the source records', () => {
     expect(canViewSupplierPerformance({ role: 'admin' })).toBe(true);
     expect(canViewSupplierPerformance({ role: 'viewer', permissions: { viewReports: false } })).toBe(false);

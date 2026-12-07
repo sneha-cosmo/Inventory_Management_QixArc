@@ -82,8 +82,12 @@ function OrderDetails({ evidence, inventory, onOpenOrder, onOpenInvoices }: {
       </div>
       <div>
         <p className="font-semibold">Unit price comparison</p>
-        {evidence.price === null && <p>Insufficient comparable billed quantities or price evidence.</p>}
-        {comparison?.lines.map(line => <div key={line.itemId} className="mt-2 break-words">
+        {evidence.price === null && <p>{evidence.priceUnitIssue === 'missing'
+          ? 'Price evidence unavailable. The linked item or an invoice line is missing a supported unit code.'
+          : evidence.priceUnitIssue === 'incompatible'
+            ? 'Price evidence unavailable. Invoice unit codes differ from the linked item unit.'
+            : 'Insufficient comparable billed quantities or price evidence.'}</p>}
+        {evidence.price !== null && comparison?.lines.map(line => <div key={line.itemId} className="mt-2 break-words">
           {line.label} · PO {line.poUnitPrice} · received {line.received} · billed {line.billed}
           {line.billPrices.map((price, index) => <p key={index} className="text-slate-600">
             {price.invoiceId} · billed {price.unitPrice} · difference {matchMoney(price.difference)}
@@ -118,6 +122,7 @@ function SupplierDetails({ row, props }: { row: SupplierPerformanceRow; props: P
           <Metric row={row} name={name} />
         </div>)}
       </div>
+      <p className="text-sm text-slate-600">Price consistency requires matching explicit unit codes on the linked item and every billed line. Missing evidence reduces coverage without counting as poor performance.</p>
       <section aria-label="Performance trend" className="min-w-0 space-y-2">
         <h3 className="font-semibold">Performance by PO month</h3>
         {trend.length >= 2 ? <>
@@ -128,10 +133,13 @@ function SupplierDetails({ row, props }: { row: SupplierPerformanceRow; props: P
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <ul className="flex flex-wrap gap-2 text-xs">
+        </> : <p className="text-sm text-slate-600">At least two PO months with sufficient evidence are needed for a comparable trend.</p>}
+        {!!row.trend.length && <>
+          <p className="text-xs text-slate-600">Months without enough evidence appear as gaps.</p>
+          <ul className="flex flex-wrap gap-2 text-xs" aria-label="Monthly evidence">
             {row.trend.map(point => <li key={point.month} className="rounded bg-blue-50 px-2 py-1">{point.month} · {scoreText(point.score)}</li>)}
           </ul>
-        </> : <p className="text-sm text-slate-600">At least two PO months with sufficient evidence are needed for a comparable trend.</p>}
+        </>}
       </section>
       <section aria-label="Historical purchase orders" className="space-y-2">
         <h3 className="font-semibold">Purchase orders and supporting records</h3>

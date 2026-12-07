@@ -2,6 +2,7 @@ import type { AuditLog, InventoryItem, Invoice, PurchaseOrder, Supplier } from '
 import { Clock } from './clock';
 import { can, type UserLike } from './permissions';
 import { purchaseReceiptEvidence } from './purchaseReceiptEvidence';
+import { OFFICIAL_GST_UQC_CODES } from './tax';
 import { comparePurchases, type ThreeWayMatch } from './threeWayMatching';
 
 export const supplierPerformanceRules = {
@@ -29,6 +30,7 @@ interface ReceiptRecord {
 }
 
 type QuantityStatus = 'Exact' | 'Over' | 'Short' | 'Unavailable';
+type PriceUnitIssue = 'missing' | 'incompatible';
 
 export interface SupplierOrderEvidence {
   order: PurchaseOrder;
@@ -42,6 +44,7 @@ export interface SupplierOrderEvidence {
   delivery: number | null;
   quantity: number | null;
   price: number | null;
+  priceUnitIssue?: PriceUnitIssue;
   comparison?: ThreeWayMatch;
 }
 
@@ -120,6 +123,24 @@ function actualArrival(order: PurchaseOrder, placed: string, today: string, rece
   return explicit ?? (order.items?.length === 1 ? completionDays[0] ?? null : null);
 }
 
+function comparableUnit(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^[A-Za-z]{3}$/.test(value.trim())) return undefined;
+  const code = value.trim().toUpperCase();
+  // "Other" does not identify a unit, even when explicitly present.
+  return code !== 'OTH' && OFFICIAL_GST_UQC_CODES.has(code) ? code : undefined;
+}
+
+function findPriceUnitIssue(comparison: ThreeWayMatch | undefined, purchaseUnits: ReadonlyMap<string, string>): PriceUnitIssue | undefined {
+  for (const invoice of comparison?.invoices ?? []) {
+    for (const line of Array.isArray(invoice.lines) ? invoice.lines : []) {
+      const purchaseUnit = purchaseUnits.get(line?.itemId);
+      const billedUnit = comparableUnit(line?.uqc);
+      if (!purchaseUnit || !billedUnit) return 'missing';
+      if (purchaseUnit !== billedUnit) return 'incompatible';
+    }
+  }
+}
+
 function getPriceScore(comparison: ThreeWayMatch | undefined, placed: string, today: string): number | null {
   if (!comparison?.lines.length || !comparison.invoices.length ||
       comparison.documents.length !== comparison.invoices.length) return null;
@@ -129,18 +150,7 @@ function getPriceScore(comparison: ThreeWayMatch | undefined, placed: string, to
       !['unpaid', 'partial', 'paid', 'overdue'].includes(invoice.status) || !Array.isArray(invoice.lines) ||
       invoice.lines.length === 0 || invoice.lines.some(line => !line?.itemId);
   })) return null;
-  // Use existing exact-decimal comparison output. A price score describes
-  // comparable billed units, independently of bill tax or freight totals.
-  const unitsByItem = new Map<string, Set<string>>();
-  for (const invoice of comparison.invoices) {
-    for (const line of invoice.lines ?? []) {
-      if (typeof line.uqc !== 'string' || !line.uqc.trim()) continue;
-      const units = unitsByItem.get(line.itemId) ?? new Set<string>();
-      units.add(line.uqc.trim().toUpperCase());
-      if (units.size > 1) return null;
-      unitsByItem.set(line.itemId, units);
-    }
-  }
+  // Use the existing exact-decimal comparison without treating tax or freight as unit price.
   const lines = comparison.lines;
   if (lines.some(line => line.billedDifference !== '0' || !(Number(line.received) > 0) ||
       !line.billPrices.length || line.billPrices.some(price => price.difference === undefined) ||
@@ -148,7 +158,7 @@ function getPriceScore(comparison: ThreeWayMatch | undefined, placed: string, to
   return lines.filter(line => line.billPrices.every(price => price.difference === 0n)).length / lines.length;
 }
 
-function orderEvidence(order: PurchaseOrder, placed: string, today: string, events: ReceiptRecord[], comparison?: ThreeWayMatch): SupplierOrderEvidence {
+function orderEvidence(order: PurchaseOrder, placed: string, today: string, events: ReceiptRecord[], purchaseUnits: ReadonlyMap<string, string>, comparison?: ThreeWayMatch): SupplierOrderEvidence {
   const closed = order.status === 'received';
   const receipts = events.filter(event => event.day >= placed).sort((a, b) =>
     a.day.localeCompare(b.day) || a.audit.timestamp.localeCompare(b.audit.timestamp));
@@ -163,12 +173,14 @@ function orderEvidence(order: PurchaseOrder, placed: string, today: string, even
   });
   const allKnown = quantities.length > 0 && quantities.every(line => line.status !== 'Unavailable');
   const actual = actualArrival(order, placed, today, receipts);
+  const priceUnitIssue = findPriceUnitIssue(comparison, purchaseUnits);
   return {
     order, placed, expected, actual, closed, overdueOpen: Boolean(!closed && expected && expected < today),
     receipts, quantities, comparison,
     delivery: actual && expected ? Number(actual <= expected) : null,
     quantity: closed && allKnown ? quantities.filter(line => line.status === 'Exact').length / quantities.length : null,
-    price: closed ? getPriceScore(comparison, placed, today) : null
+    priceUnitIssue,
+    price: closed && !priceUnitIssue ? getPriceScore(comparison, placed, today) : null
   };
 }
 
@@ -199,6 +211,25 @@ function summarize(orders: SupplierOrderEvidence[]): Summary {
   return { metrics, score };
 }
 
+function buildTrend(history: SupplierOrderEvidence[]): SupplierPerformanceRow['trend'] {
+  if (!history.length) return [];
+  const byMonth = group(history, row => row.placed.slice(0, 7));
+  const orderMonthIndex = (record: SupplierOrderEvidence) => {
+    const [year, month] = record.placed.split('-').map(Number);
+    return year * 12 + month - 1;
+  };
+  // History is sorted newest first.
+  const first = orderMonthIndex(history[history.length - 1]);
+  const last = orderMonthIndex(history[0]);
+  const trend: SupplierPerformanceRow['trend'] = [];
+  for (let index = first; index <= last; index++) {
+    const month = String(Math.floor(index / 12)).padStart(4, '0') + '-' + String(index % 12 + 1).padStart(2, '0');
+    const records = byMonth.get(month);
+    trend.push({ month, score: records ? summarize(records).score : null });
+  }
+  return trend;
+}
+
 export function buildSupplierPerformance({ suppliers, orders, invoices, inventory, auditLogs, now, period }: Source) {
   const today = Clock.formatDate(now);
   const validRange = recordDay(period.start) === period.start && recordDay(period.end) === period.end &&
@@ -224,22 +255,25 @@ export function buildSupplierPerformance({ suppliers, orders, invoices, inventor
   });
   const byOrder = new Map(comparisons.filter(match => match.order).map(match => [match.key, match]));
   const receipts = groupReceipts(auditLogs, today);
+  // PO lines link to the item master and do not store a separate unit code.
+  const purchaseUnits = new Map<string, string>();
+  for (const [itemId, records] of group(inventory, item => item?.id)) {
+    const unit = records.length === 1 ? comparableUnit(records[0].uqc) : undefined;
+    if (unit) purchaseUnits.set(itemId, unit);
+  }
   const evidence = cohort.map(({ order, placed }) =>
-    orderEvidence(order, placed, today, receipts.get(order.id) ?? [], byOrder.get(order.id)));
+    orderEvidence(order, placed, today, receipts.get(order.id) ?? [], purchaseUnits, byOrder.get(order.id)));
   const bySupplier = group(evidence, row => row.order.supplierId);
 
   const rows = distinctSuppliers.map(supplier => {
     const history = (bySupplier.get(supplier.id) ?? []).sort((a, b) =>
       b.placed.localeCompare(a.placed) || a.order.id.localeCompare(b.order.id));
     const summary = summarize(history);
-    const months = group(history, row => row.placed.slice(0, 7));
-    const trend = [...months.entries()].sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, records]) => ({ month, score: summarize(records).score }));
     const needsAttention = (summary.score !== null && summary.score < supplierPerformanceRules.attentionThreshold) ||
       history.some(row => row.overdueOpen || row.delivery === 0 || row.quantity !== null && row.quantity < 1 ||
         row.quantities.some(line => line.status === 'Over') || row.price !== null && row.price < 1);
     return {
-      supplier, orders: history, ...summary, trend, needsAttention,
+      supplier, orders: history, ...summary, trend: buildTrend(history), needsAttention,
       completedOrders: history.filter(row => row.closed).length,
       receiptCount: history.reduce((total, row) => total + row.receipts.length, 0)
     };
