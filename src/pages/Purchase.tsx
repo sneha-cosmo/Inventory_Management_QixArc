@@ -22,8 +22,10 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { AuditLog, Category, InventoryItem, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
+import { AuditLog, Category, InventoryItem, Invoice, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
 import ReplenishmentPlanner, { type CreatePlannerDrafts } from '../components/ReplenishmentPlanner';
+import ThreeWayMatching from '../components/ThreeWayMatching';
+import { canViewThreeWayMatch, type MatchAudit } from '../rules/threeWayMatching';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { purchaseOrderLateness } from '../rules/derived';
@@ -35,6 +37,8 @@ export default function PurchasePage({
   salesOrders = [],
   categories,
   auditLogs,
+  invoices,
+  onAuditThreeWayMatch,
   onCreatePlannerDrafts,
   suppliers,
   inventory,
@@ -54,6 +58,8 @@ export default function PurchasePage({
   salesOrders?: SalesOrder[];
   categories?: Category[];
   auditLogs?: AuditLog[];
+  invoices?: Invoice[];
+  onAuditThreeWayMatch?: MatchAudit;
   onCreatePlannerDrafts?: CreatePlannerDrafts;
   suppliers: Supplier[];
   inventory: InventoryItem[];
@@ -72,6 +78,9 @@ export default function PurchasePage({
   const effectiveNow = now ?? AppClock.getCurrentDate();
   const [openPO, setOpenPO] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [matchingOpen, setMatchingOpen] = useState(false);
+  const [focusedPurchase, setFocusedPurchase] = useState<string>();
+  const matchingAvailable = invoices !== undefined && canViewThreeWayMatch(currentUser);
   const [openSup, setOpenSup] = useState(false);
   const createPOGate = useActionGate(currentUser, 'createPurchaseOrder', language);
   const supplierGate = useActionGate(currentUser, 'createSupplier', language);
@@ -106,6 +115,7 @@ export default function PurchasePage({
           expectedDate: AppClock.offsetDaysString(targetItem?.leadTime || 7)
         });
         setPlannerOpen(false);
+        setMatchingOpen(false);
         setOpenPO(true);
       }
       if (onClearPreloadedPO) {
@@ -163,7 +173,7 @@ export default function PurchasePage({
   };
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const filteredPurchaseOrders = normalizedSearch
+  const filteredPurchaseOrders = focusedPurchase ? purchaseOrders.filter(po => po.id === focusedPurchase) : normalizedSearch
     ? purchaseOrders.filter(po => {
         if (po.id.toLowerCase().includes(normalizedSearch)) return true;
         const supplierName = suppliers.find(s => s.id === po.supplierId)?.name || '';
@@ -178,6 +188,13 @@ export default function PurchasePage({
         });
       })
     : purchaseOrders;
+
+  if (matchingOpen && matchingAvailable && invoices) {
+    return <ThreeWayMatching orders={purchaseOrders} invoices={invoices} suppliers={suppliers} inventory={inventory}
+      auditLogs={auditLogs ?? []} user={currentUser} onAudit={onAuditThreeWayMatch}
+      onBack={() => setMatchingOpen(false)}
+      onOpenPurchase={id => { onClearSearch?.(); setFocusedPurchase(id); setMatchingOpen(false); }} />;
+  }
 
   if (plannerOpen && onCreatePlannerDrafts) {
     return <ReplenishmentPlanner
@@ -199,16 +216,16 @@ export default function PurchasePage({
     <div className="space-y-6">
       <div className="inv-operation-bar">
         <div>
-          {searchQuery && (
+          {(focusedPurchase || searchQuery) && (
             <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl">
               <span className="text-sm font-medium text-indigo-700">
                 {language === 'ta' ? 'வடிகட்டப்பட்டது:' : 'Filtering by:'}{' '}
-                <span className="font-bold">{searchQuery}</span>
+                <span className="font-bold">{focusedPurchase || searchQuery}</span>
               </span>
-              {onClearSearch && (
+              {(focusedPurchase || onClearSearch) && (
                 <button
                   type="button"
-                  onClick={onClearSearch}
+                  onClick={focusedPurchase ? () => setFocusedPurchase(undefined) : onClearSearch}
                   aria-label="Clear search filter"
                   className="text-indigo-500 hover:text-indigo-700 cursor-pointer"
                 >
@@ -219,6 +236,9 @@ export default function PurchasePage({
           )}
         </div>
         <div className="flex flex-wrap justify-end gap-2 ml-auto">
+        {matchingAvailable && (
+          <Button type="button" variant="outline" onClick={() => setMatchingOpen(true)}>Three-Way Matching</Button>
+        )}
         {onCreatePlannerDrafts && (
           <Button type="button" variant="outline" onClick={() => setPlannerOpen(true)}>
             Replenishment Planner

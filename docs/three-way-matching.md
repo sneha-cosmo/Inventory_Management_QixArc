@@ -1,0 +1,22 @@
+# Three-Way Matching
+
+Open **Purchase → Three-Way Matching**. Search by order, supplier or bill, or filter by matching status. Inspect a comparison to see quantities, prices, source references and exception notes. **Open purchase order** returns to the existing purchase register with that order selected. The receipt and bill disclosure panels display the linked records without editing them.
+
+## Available records
+
+- A purchase order supplies the supplier reference, ordered quantity and unit price on each line. Receiving records cumulative `receivedQuantity` on the PO. InvPredict currently receives against the first PO line. A missing stored receipt quantity is unknown, even on a legacy PO with status Received. Goods Receipt audit entries give event history; they are not summed on top of the cumulative quantity.
+- A supplier bill in this workspace is an existing active purchase invoice with `orderType: 'purchase'` and `orderId` linking it to a PO. Draft and void invoices are excluded. This generic invoice shape can arrive via a compatible backup. The current app creates sales invoices but has no native supplier bill entry, original supplier invoice number field, independent bill supplier reference, or receipt allocation to a bill. The workspace shows when it derives the supplier from the PO link. If an imported record carries a contradictory supplier reference, the comparison is flagged without including that bill’s amounts.
+- Items match by exact item ID. Repeated PO lines with conflicting prices require review because the source lacks stable line references. An item master unit code can flag a reported unit disagreement. The workspace never converts quantities between unrelated units.
+- Tax checks reconcile the bill’s declared taxable amounts, GST rates, components and totals. There is no independent PO tax, freight, or additional-charge breakdown to compare with the bill. A difference between bill header and line totals is shown as unexplained, with no assumption about its cause.
+
+## Calculations and status
+
+Quantities and rates are compared using exact decimal arithmetic on the available numeric record values. Financial comparisons use half-up rounding to paise and a per-session absolute tolerance, initially ₹0.01. Tolerance applies to unit differences, subtotals and recorded tax differences. Open partial receipts and bills remain pending when quantities are merely incomplete. Billing more than received and receiving more than ordered are discrepancies. A closed PO with short receipts or under-billing is also a discrepancy.
+
+Matched means the recorded PO lines, cumulative receipts, and linked bill values agree within tolerance. It does not authorize payment or independently verify the physical documents. Missing, unsupported, or contradictory source evidence remains reviewable. Multiple linked active bills can contribute distinct quantities, while duplicate invoice IDs are excluded and flagged.
+
+Financial and report access is required to view matching data. Users who also have audit-management access may mark an exception reviewed or resolved with a reason. Notes append to the existing audit log, with an actor, timestamp, order reference and compact evidence fingerprint. Changed source data or tolerance leaves earlier notes in history and may require a new review. Review notes are included in existing backup export and reload through audit records. A reviewed or resolved exception keeps its calculated discrepancy status. The screen does not post stock, change invoices, create bills, record payments or alter supplier balances.
+
+## Proposed native supplier bill record
+
+A future bill entry workflow can add a bill ID, supplier ID, supplier invoice number, bill date, and a linked PO ID. Its lines should preserve a bill line ID, PO line reference, item ID, unit of measure, exact quantity, unit price, applicable tax components and explicit charge breakdown. A receipt allocation would refer to stable receipt line IDs when the application records them independently. Uniqueness needs to be checked against supplier and normalized invoice number. Review decisions should remain append-only with their actor, timestamp and evidence reference. Bill entry would require an approved permission and backup schema design. This feature leaves both systems intact and can compare already-recorded purchase invoices without generating new records.
