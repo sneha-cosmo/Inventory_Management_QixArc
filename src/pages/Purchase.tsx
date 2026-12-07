@@ -25,6 +25,8 @@ import {
 import { AuditLog, Category, InventoryItem, Invoice, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
 import ReplenishmentPlanner, { type CreatePlannerDrafts } from '../components/ReplenishmentPlanner';
 import ThreeWayMatching from '../components/ThreeWayMatching';
+import SupplierPerformance from '../components/SupplierPerformance';
+import { canViewSupplierPerformance } from '../rules/supplierPerformance';
 import { canViewThreeWayMatch, type MatchAudit } from '../rules/threeWayMatching';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
@@ -79,6 +81,10 @@ export default function PurchasePage({
   const [openPO, setOpenPO] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [matchingOpen, setMatchingOpen] = useState(false);
+  const [performanceOpen, setPerformanceOpen] = useState(false);
+  const [invoiceOrder, setInvoiceOrder] = useState<string>();
+  const [focusedSupplier, setFocusedSupplier] = useState<string>();
+  const performanceAvailable = canViewSupplierPerformance(currentUser);
   const [focusedPurchase, setFocusedPurchase] = useState<string>();
   const matchingAvailable = invoices !== undefined && canViewThreeWayMatch(currentUser);
   const [openSup, setOpenSup] = useState(false);
@@ -116,6 +122,7 @@ export default function PurchasePage({
         });
         setPlannerOpen(false);
         setMatchingOpen(false);
+        setPerformanceOpen(false);
         setOpenPO(true);
       }
       if (onClearPreloadedPO) {
@@ -189,11 +196,30 @@ export default function PurchasePage({
       })
     : purchaseOrders;
 
+  const openPurchaseRecord = (id: string) => {
+    onClearSearch?.();
+    setFocusedPurchase(id);
+    setMatchingOpen(false);
+    setPerformanceOpen(false);
+  };
+
+  if (performanceOpen && performanceAvailable) {
+    return <SupplierPerformance suppliers={suppliers} orders={purchaseOrders} invoices={invoices ?? []}
+      inventory={inventory} auditLogs={auditLogs ?? []} now={effectiveNow} user={currentUser}
+      onBack={() => setPerformanceOpen(false)} onOpenOrder={openPurchaseRecord}
+      onOpenInvoices={id => { setInvoiceOrder(id); setPerformanceOpen(false); setMatchingOpen(true); }}
+      onOpenSupplier={canManageSuppliers ? id => {
+        setFocusedSupplier(id);
+        setPerformanceOpen(false);
+        setOpenSup(true);
+      } : undefined} />;
+  }
+
   if (matchingOpen && matchingAvailable && invoices) {
     return <ThreeWayMatching orders={purchaseOrders} invoices={invoices} suppliers={suppliers} inventory={inventory}
       auditLogs={auditLogs ?? []} user={currentUser} onAudit={onAuditThreeWayMatch}
-      onBack={() => setMatchingOpen(false)}
-      onOpenPurchase={id => { onClearSearch?.(); setFocusedPurchase(id); setMatchingOpen(false); }} />;
+      onBack={() => setMatchingOpen(false)} initialInvoiceOrder={invoiceOrder}
+      onOpenPurchase={openPurchaseRecord} />;
   }
 
   if (plannerOpen && onCreatePlannerDrafts) {
@@ -237,7 +263,10 @@ export default function PurchasePage({
         </div>
         <div className="flex flex-wrap justify-end gap-2 ml-auto">
         {matchingAvailable && (
-          <Button type="button" variant="outline" onClick={() => setMatchingOpen(true)}>Three-Way Matching</Button>
+          <Button type="button" variant="outline" onClick={() => { setInvoiceOrder(undefined); setMatchingOpen(true); }}>Three-Way Matching</Button>
+        )}
+        {performanceAvailable && (
+          <Button type="button" variant="outline" onClick={() => setPerformanceOpen(true)}>Supplier Performance</Button>
         )}
         {onCreatePlannerDrafts && (
           <Button type="button" variant="outline" onClick={() => setPlannerOpen(true)}>
@@ -245,7 +274,7 @@ export default function PurchasePage({
           </Button>
         )}
         {canManageSuppliers ? (
-          <Button variant="outline" onClick={() => setOpenSup(true)} className="rounded-xl font-bold">
+          <Button variant="outline" onClick={() => { setFocusedSupplier(undefined); setOpenSup(true); }} className="rounded-xl font-bold">
             {language === 'ta' ? 'முன்னோடி சப்ளையர்கள்' : 'Manage Suppliers'}
           </Button>
         ) : (
@@ -495,7 +524,7 @@ export default function PurchasePage({
             <Separator />
             <div className="max-h-[200px] overflow-y-auto space-y-2">
               {suppliers.map(s => (
-                <div key={s.id} className="p-2 border rounded-lg flex justify-between items-center">
+                <div key={s.id} className={'p-2 border rounded-lg flex justify-between items-center' + (focusedSupplier === s.id ? ' border-indigo-500 bg-indigo-50' : '')}>
                   <div><p className="font-bold text-sm">{s.name}</p><p className="text-xs text-gray-500">{s.category}</p></div>
                   <Badge variant="outline">{s.contact}</Badge>
                 </div>
