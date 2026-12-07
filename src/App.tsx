@@ -757,6 +757,8 @@ function AppInner({
                   salesOrders={salesOrders}
                   categories={categories}
                   auditLogs={auditLogs}
+                  invoices={invoices}
+                  onAuditThreeWayMatch={addAuditLog}
                   onCreatePlannerDrafts={store.handleCreatePlannerDrafts}
                   suppliers={suppliers}
                   inventory={inventory}
