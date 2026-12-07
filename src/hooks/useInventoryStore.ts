@@ -81,8 +81,10 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
 import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
+import { amountPaise, validatePlannerDrafts, type PlannerDraftRequest } from '../rules/replenishmentPlanner';
 import {
   formatReminderInr,
   prepareCustomerPaymentReminder
@@ -130,7 +132,7 @@ export type MergeBackupResult =
 
 export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' };
 
-export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' };
+export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' | 'risk_reviews_unavailable' };
 
 function resolveDefaultAdminId(staffList: Staff[]): string {
   const primary = staffList.find(s => s.id === 'STF-001' && s.role === 'admin');
@@ -214,6 +216,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(
     () => initData?.purchaseOrders ?? INITIAL_PURCHASE_ORDERS
   );
+  const plannerDraftBaseRef = useRef<PurchaseOrder[] | null>(null);
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>(
     () => initData?.salesOrders ?? INITIAL_SALES_ORDERS
   );
@@ -1372,6 +1375,39 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     return newPo.id;
   };
 
+  const handleCreatePlannerDrafts = (requests: PlannerDraftRequest[], budgetPaise: number | null): string[] | null => {
+    if (!checkActionGate('createPurchaseOrder')) return null;
+    if (plannerDraftBaseRef.current === purchaseOrders) return null;
+    const createdAt = AppClock.getCurrentDate();
+    if (!validatePlannerDrafts(requests, budgetPaise, {
+      inventory, suppliers, purchaseOrders, salesOrders, categories, auditLogs, now: createdAt
+    })) return null;
+
+    const usedIds = purchaseOrders.map(po => po.id);
+    const timestamp = createdAt.getTime();
+    const date = AppClock.formatDate(createdAt);
+    const drafts: PurchaseOrder[] = requests.map((request, index) => {
+      const id = ensureUniqueId('PO-' + timestamp + '-RP-' + (index + 1), usedIds, 'PO-', timestamp);
+      usedIds.push(id);
+      return {
+        id, date, supplierId: request.supplierId, status: 'draft',
+        items: [{ itemId: request.itemId, quantity: request.quantity, rate: request.rate, receivedQuantity: 0 }],
+        // The planner validates the paise limit before converting to the snapshot's rupee number.
+        totalAmount: amountPaise(request.quantity, request.rate) / 100
+      };
+    });
+    // Prevent repeat confirmation against the same order state before React commits the update.
+    plannerDraftBaseRef.current = purchaseOrders;
+    setPurchaseOrders(previous => [...drafts, ...previous]);
+    for (const draft of drafts) {
+      const line = draft.items[0];
+      addAuditLog('Draft PO created from replenishment planner', 'PurchaseOrder', draft.id,
+        'Item ' + line.itemId + ': ' + line.quantity + ' units from supplier ' + draft.supplierId +
+        ' (estimated total: ₹' + draft.totalAmount.toLocaleString('en-IN') + ').');
+    }
+    return drafts.map(draft => draft.id);
+  };
+
   const handleAddSupplier = (s: Supplier) => {
     if (!checkActionGate('createSupplier')) return;
     setSuppliers([...suppliers, s]);
@@ -1982,6 +2018,13 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     if (!checkActionGate('clearSavedData')) return { ok: false, reason: 'denied' };
 
     try {
+      await clearRiskInboxReviews();
+    } catch {
+      notify({ variant: 'error', messageKey: 'backup.clearRiskReviewsFailed' });
+      return { ok: false, reason: 'risk_reviews_unavailable' };
+    }
+
+    try {
       await storageRef.current.clearAll();
     } catch {
       // Continue resetting in-memory state even if storage clear fails
@@ -2128,6 +2171,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleAddBatch,
     handleRecallBatch,
     handleAddPO,
+    handleCreatePlannerDrafts,
     handleCreateDraftPoFromAlert,
     handleAddSupplier,
     handleReceivePO,
