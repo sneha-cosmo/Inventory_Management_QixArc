@@ -740,6 +740,8 @@ function AppInner({
               {activeTab === 'purchase' && (
                 <PurchasePage
                   purchaseOrders={purchaseOrders}
+                  salesOrders={salesOrders}
+                  onCreatePlannerDrafts={store.handleCreatePlannerDrafts}
                   suppliers={suppliers}
                   inventory={inventory}
                   warehouses={warehouses}

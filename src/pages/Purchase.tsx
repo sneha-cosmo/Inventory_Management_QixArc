@@ -22,7 +22,8 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { InventoryItem, PurchaseOrder, Staff, Supplier, Warehouse } from '../types';
+import { InventoryItem, PurchaseOrder, SalesOrder, Staff, Supplier, Warehouse } from '../types';
+import ReplenishmentPlanner, { type CreatePlannerDrafts } from '../components/ReplenishmentPlanner';
 import { Language, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { purchaseOrderLateness } from '../rules/derived';
@@ -31,6 +32,8 @@ import { notify } from '../utils/toastBus';
 
 export default function PurchasePage({
   purchaseOrders,
+  salesOrders = [],
+  onCreatePlannerDrafts,
   suppliers,
   inventory,
   warehouses,
@@ -46,6 +49,8 @@ export default function PurchasePage({
   onClearSearch
 }: {
   purchaseOrders: PurchaseOrder[];
+  salesOrders?: SalesOrder[];
+  onCreatePlannerDrafts?: CreatePlannerDrafts;
   suppliers: Supplier[];
   inventory: InventoryItem[];
   warehouses: Warehouse[];
@@ -62,6 +67,7 @@ export default function PurchasePage({
 }) {
   const effectiveNow = now ?? AppClock.getCurrentDate();
   const [openPO, setOpenPO] = useState(false);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   const [openSup, setOpenSup] = useState(false);
   const createPOGate = useActionGate(currentUser, 'createPurchaseOrder', language);
   const supplierGate = useActionGate(currentUser, 'createSupplier', language);
@@ -95,6 +101,7 @@ export default function PurchasePage({
           rate: '50',
           expectedDate: AppClock.offsetDaysString(targetItem?.leadTime || 7)
         });
+        setPlannerOpen(false);
         setOpenPO(true);
       }
       if (onClearPreloadedPO) {
@@ -168,6 +175,20 @@ export default function PurchasePage({
       })
     : purchaseOrders;
 
+  if (plannerOpen && onCreatePlannerDrafts) {
+    return <ReplenishmentPlanner
+      inventory={inventory}
+      suppliers={suppliers}
+      purchaseOrders={purchaseOrders}
+      salesOrders={salesOrders}
+      now={effectiveNow}
+      canCreate={canCreatePO}
+      createReason={poTooltip}
+      onCreateDrafts={onCreatePlannerDrafts}
+      onBack={() => setPlannerOpen(false)}
+    />;
+  }
+
   return (
     <div className="space-y-6">
       <div className="inv-operation-bar">
@@ -192,6 +213,11 @@ export default function PurchasePage({
           )}
         </div>
         <div className="flex flex-wrap justify-end gap-2 ml-auto">
+        {onCreatePlannerDrafts && (
+          <Button type="button" variant="outline" onClick={() => setPlannerOpen(true)}>
+            Replenishment Planner
+          </Button>
+        )}
         {canManageSuppliers ? (
           <Button variant="outline" onClick={() => setOpenSup(true)} className="rounded-xl font-bold">
             {language === 'ta' ? 'முன்னோடி சப்ளையர்கள்' : 'Manage Suppliers'}
