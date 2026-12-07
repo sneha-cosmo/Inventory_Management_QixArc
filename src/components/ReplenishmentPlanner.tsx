@@ -8,7 +8,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle
 } from '@/components/ui/dialog';
 import {
-  amountPaise, buildReplenishmentRows, parseBudget, planReplenishment,
+  amountPaise, buildReplenishmentRows, isSupportedPlannerPaise, MAX_PLANNER_PAISE, parseBudget, planReplenishment,
   type PlannerDraftRequest, type PlannerSelection, type PlannerSource, type SupplierOffer
 } from '../rules/replenishmentPlanner';
 
@@ -22,6 +22,7 @@ interface Props extends PlannerSource {
 }
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const currencyLimit = money.format(MAX_PLANNER_PAISE / 100);
 const unitPrice = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 6 });
 const units = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const inputStyle = 'h-9 w-full rounded-lg border border-input bg-background px-2 text-sm';
@@ -113,15 +114,16 @@ export default function ReplenishmentPlanner({
           <p id="planner-budget-help" className="text-xs text-slate-600">
             Estimates use recorded unit rates and exclude additional taxes, freight and fees. An empty budget applies no limit.
           </p>
-          {budgetPaise === undefined && <p role="alert" className="text-sm text-rose-700">Enter a nonnegative budget with up to two decimal places.</p>}
+          {budgetPaise === undefined && <p role="alert" className="text-sm text-rose-700">Enter a nonnegative budget with up to two decimal places and a maximum of {currencyLimit}.</p>}
+          {plan.overCurrencyLimit && <p role="alert" className="text-sm text-rose-700">Selected draft totals exceed the currency limit of {currencyLimit}.</p>}
           {plan.overBudget && <p role="alert" className="text-sm text-rose-700">Edited quantities exceed the budget. Reduce quantities or update the budget before previewing.</p>}
           {!canCreate && <p className="text-sm text-amber-800">{createReason || 'Purchase order creation permission is required to create drafts.'}</p>}
           {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-rose-700' : 'text-emerald-800'}>{notice.text}</p>}
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               ['Items at reorder threshold', String(rows.length)],
-              ['Priced recommendation', Number.isSafeInteger(recommendedCost) ? money.format(recommendedCost / 100) : 'Out of range'],
-              ['Selected draft estimates', Number.isSafeInteger(plan.totalPaise) ? money.format(plan.totalPaise / 100) : 'Out of range'],
+              ['Priced recommendation', isSupportedPlannerPaise(recommendedCost) ? money.format(recommendedCost / 100) : 'Out of range'],
+              ['Selected draft estimates', !plan.overCurrencyLimit ? money.format(plan.totalPaise / 100) : 'Out of range'],
               ['Items without a selected price', String(missingPrices)]
             ].map(([label, value]) => (
               <div key={label} className="min-w-0 rounded-xl border border-blue-100 bg-blue-50/70 p-3">
@@ -130,7 +132,7 @@ export default function ReplenishmentPlanner({
               </div>
             ))}
           </dl>
-          {budgetPaise !== null && budgetPaise !== undefined && !plan.overBudget && (
+          {budgetPaise !== null && budgetPaise !== undefined && !plan.overBudget && !plan.overCurrencyLimit && (
             <p className="text-sm text-slate-600">Remaining estimated budget: {money.format((budgetPaise - plan.totalPaise) / 100)}.</p>
           )}
           <p className="text-xs text-slate-600">

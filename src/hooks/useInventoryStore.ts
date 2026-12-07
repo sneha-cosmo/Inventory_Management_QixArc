@@ -1392,6 +1392,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       return {
         id, date, supplierId: request.supplierId, status: 'draft',
         items: [{ itemId: request.itemId, quantity: request.quantity, rate: request.rate, receivedQuantity: 0 }],
+        // The planner validates the paise limit before converting to the snapshot's rupee number.
         totalAmount: amountPaise(request.quantity, request.rate) / 100
       };
     });

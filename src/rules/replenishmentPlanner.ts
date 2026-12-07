@@ -7,6 +7,10 @@ const DEMAND_WINDOW_DAYS = 90;
 const DELIVERY_SAMPLE_MIN = 3;
 const RECEIPT_WINDOW_DAYS = 365;
 
+// Below 2^46 rupees, adjacent Number values are less than one paise apart.
+// The endpoint itself is exact, so every cent through it survives JSON serialization.
+export const MAX_PLANNER_PAISE = 2 ** 46 * 100;
+
 export interface PlannerSource {
   inventory: InventoryItem[];
   suppliers: Supplier[];
@@ -71,6 +75,10 @@ function positive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+export function isSupportedPlannerPaise(amount: number): boolean {
+  return Number.isSafeInteger(amount) && amount >= 0 && amount <= MAX_PLANNER_PAISE;
+}
+
 function decimalParts(value: number) {
   const [decimal, exponent = '0'] = value.toString().split('e');
   const [whole, fraction = ''] = decimal.split('.');
@@ -86,7 +94,7 @@ export function amountPaise(quantity: number, rate: number): number {
   const divisor = 10n ** BigInt(Math.max(0, scale));
   const rounded = scale > 0 ? (product + divisor / 2n) / divisor : product * 10n ** BigInt(-scale);
   const amount = Number(rounded);
-  return Number.isSafeInteger(amount) ? amount : Infinity;
+  return isSupportedPlannerPaise(amount) ? amount : Infinity;
 }
 
 export function parseBudget(value: string): number | null | undefined {
@@ -95,7 +103,7 @@ export function parseBudget(value: string): number | null | undefined {
   if (!/^(?:\d+|\d*\.\d{1,2}|\d+\.)$/.test(trimmed)) return undefined;
   const [whole, fraction = ''] = trimmed.split('.');
   const amount = Number(BigInt((whole || '0') + fraction.padEnd(2, '0')));
-  return Number.isSafeInteger(amount) ? amount : undefined;
+  return isSupportedPlannerPaise(amount) ? amount : undefined;
 }
 
 function calendarDate(value?: string): string | null {
@@ -128,11 +136,29 @@ function demandByItem(salesOrders: SalesOrder[], today: string) {
   return byItem;
 }
 
+function categoryKey(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
+  return undefined;
+}
+
+function categoryLabels(categories: readonly Category[]): Map<string, string | undefined> {
+  const labels = new Map<string, string | undefined>();
+  for (const category of categories) {
+    const key = categoryKey(category?.id);
+    if (!key) continue;
+    const label = typeof category.name === 'string' ? category.name.trim().toLowerCase() || undefined : undefined;
+    if (!labels.has(key) || labels.get(key) === label) labels.set(key, label);
+    else labels.set(key, undefined);
+  }
+  return labels;
+}
+
 function supplierOffers(
   item: InventoryItem,
   suppliers: Supplier[],
   receipts: PurchaseOrder[],
-  categoryNames: ReadonlyMap<string, string>,
+  categoryNames: ReadonlyMap<string, string | undefined>,
   receiptEvidence: ReturnType<typeof purchaseReceiptEvidence>,
   today: string,
   daysOnHand: number | null
@@ -140,10 +166,17 @@ function supplierOffers(
   const earliest = Clock.offsetDaysString(-RECEIPT_WINDOW_DAYS, today);
   const itemReceipts = receipts.filter(order => order.items.some(line => line.itemId === item.id));
   const supplierIds = new Set(itemReceipts.map(order => order.supplierId));
-  const categoryName = categoryNames.get(item.categoryId)?.trim().toLowerCase();
-  const options = suppliers.filter(supplier => supplierIds.has(supplier.id) ||
-    Boolean(item.categoryId && supplier.category === item.categoryId) ||
-    Boolean(categoryName && supplier.category?.trim().toLowerCase() === categoryName));
+  const itemCategory = categoryKey(item.categoryId);
+  const itemLabel = itemCategory ? categoryNames.get(itemCategory) : undefined;
+  const options = suppliers.filter(supplier => {
+    if (supplierIds.has(supplier.id)) return true;
+    const supplierCategory = categoryKey(supplier.category);
+    if (!itemCategory || !supplierCategory) return false;
+    if (supplierCategory === itemCategory) return true;
+    // Numeric values and recognized IDs do not double as category labels.
+    return typeof supplier.category === 'string' && !categoryNames.has(supplierCategory) &&
+      supplierCategory.toLowerCase() === itemLabel;
+  });
   return options.map(supplier => {
     const orders = itemReceipts.filter(order => order.supplierId === supplier.id);
     const leadDays: number[] = [];
@@ -226,7 +259,7 @@ export function buildReplenishmentRows(source: PlannerSource): ReplenishmentRow[
   if (!today) return [];
   const sales = demandByItem(source.salesOrders, today);
   const receipts = uniqueOrders(source.purchaseOrders).filter(order => order.status === 'received');
-  const categoryNames = new Map(source.categories?.map(category => [category.id, category.name]));
+  const categoryNames = categoryLabels(source.categories ?? []);
   const receiptEvidence = purchaseReceiptEvidence(source.auditLogs ?? []);
   const rows: ReplenishmentRow[] = [];
   for (const item of source.inventory) {
@@ -314,7 +347,7 @@ export function planReplenishment(
       }
     }
     const plannedCost = amountPaise(quantity, offer?.rate ?? 0);
-    if (!Number.isFinite(plannedCost)) issue = 'This line exceeds the supported amount.';
+    if (!Number.isFinite(plannedCost)) issue = 'This line exceeds the planner currency limit.';
     const costPaise = issue ? 0 : plannedCost;
     remaining -= costPaise;
     return { row, offer, quantity, maximumSuggestedQuantity: preferred, minimumQuantity, costPaise, issue, budgetNote };
@@ -335,10 +368,12 @@ export function planReplenishment(
       rate: offer.rate, minimumQuantity: line.minimumQuantity
     });
   }
+  const overCurrencyLimit = !isSupportedPlannerPaise(totalPaise);
   return {
-    lines, groups: [...groups.values()], requests, totalPaise,
+    lines, groups: [...groups.values()], requests, totalPaise, overCurrencyLimit,
     overBudget: budgetPaise !== null && budgetPaise !== undefined && totalPaise > budgetPaise,
-    hasErrors: budgetPaise === undefined || !Number.isSafeInteger(totalPaise) ||
+    hasErrors: budgetPaise === undefined || (budgetPaise !== null && !isSupportedPlannerPaise(budgetPaise)) ||
+      overCurrencyLimit ||
       lines.some(line => Boolean(line.issue && line.issue !== 'No usable received-order price for this supplier.'))
   };
 }
@@ -348,7 +383,7 @@ export function validatePlannerDrafts(
   budgetPaise: number | null,
   source: PlannerSource
 ): boolean {
-  if (!requests.length || (budgetPaise !== null && (!Number.isSafeInteger(budgetPaise) || budgetPaise < 0))) return false;
+  if (!requests.length || (budgetPaise !== null && !isSupportedPlannerPaise(budgetPaise))) return false;
   const rows = new Map(buildReplenishmentRows(source).map(row => [row.item.id, row]));
   const seen = new Set<string>();
   let total = 0;
@@ -360,7 +395,7 @@ export function validatePlannerDrafts(
     if (request.minimumQuantity !== null && (!Number.isSafeInteger(request.minimumQuantity) ||
         request.minimumQuantity < 1 || request.quantity < request.minimumQuantity)) return false;
     total += amountPaise(request.quantity, request.rate);
-    if (!Number.isSafeInteger(total) || (budgetPaise !== null && total > budgetPaise)) return false;
+    if (!isSupportedPlannerPaise(total) || (budgetPaise !== null && total > budgetPaise)) return false;
     seen.add(request.itemId);
   }
   return true;

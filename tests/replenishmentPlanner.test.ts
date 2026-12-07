@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  amountPaise, buildReplenishmentRows, parseBudget, planReplenishment, validatePlannerDrafts
+  amountPaise, buildReplenishmentRows, MAX_PLANNER_PAISE, parseBudget, planReplenishment, validatePlannerDrafts
 } from '../src/rules/replenishmentPlanner';
 import type { AuditLog, InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../src/types';
 
@@ -104,6 +104,30 @@ describe('replenishment recommendations', () => {
     expect(planReplenishment(rows, {}, null).requests).toHaveLength(0);
   });
 
+  it('uses legacy numeric IDs only as IDs and ignores missing or malformed category values', () => {
+    const numericItem: InventoryItem = JSON.parse(JSON.stringify({ ...item, categoryId: 17 }));
+    const labelItem = { ...item, id: 'label-item', categoryId: 'label-category' };
+    const noCategoryItem: InventoryItem = JSON.parse(JSON.stringify({ ...item, id: 'no-category', categoryId: null }));
+    const categories = [{ id: '17', name: 'Legacy threads' }, { id: 'label-category', name: '17' }];
+    const suppliers: Supplier[] = JSON.parse(JSON.stringify([
+      { ...supplier, id: 'numeric', category: 17 },
+      { ...supplier, id: 'string-id', category: '17' },
+      { ...supplier, id: 'label', category: ' Legacy Threads ' },
+      { ...supplier, id: 'null', category: null },
+      { ...supplier, id: 'missing', category: undefined },
+      { ...supplier, id: 'boolean', category: true },
+      { ...supplier, id: 'object', category: { id: 17 } },
+      { ...supplier, id: 'array', category: [17] },
+      { ...supplier, id: 'fractional', category: 17.1 }
+    ]));
+    const rows = buildReplenishmentRows({ ...data([numericItem, labelItem, noCategoryItem], []), categories, suppliers });
+    expect(rows.find(row => row.item.id === item.id)?.offers.map(offer => offer.supplierId))
+      .toEqual(['label', 'numeric', 'string-id']);
+    expect(rows.find(row => row.item.id === labelItem.id)?.offers).toEqual([]);
+    expect(rows.find(row => row.item.id === noCategoryItem.id)?.offers).toEqual([]);
+    expect(rows.flatMap(row => row.offers).every(offer => offer.rate === null)).toBe(true);
+  });
+
   it('counts one audited completion per PO and ignores partial, conflicting and mismatched evidence', () => {
     const orders = ['a', 'b', 'c', 'conflict', 'partial'].map(id =>
       po(id, item.id, { expectedDate: '2026-11-05' }));
@@ -164,7 +188,7 @@ describe('budget, grouped preview and draft validation', () => {
     expect(amountPaise(10_000, 123_456.789)).toBe(123_456_789_000);
     expect(amountPaise(1, 1e-7)).toBe(0);
     expect(amountPaise(Number.MAX_SAFE_INTEGER, 100)).toBe(Infinity);
-    expect(parseBudget('90071992547409.91')).toBe(Number.MAX_SAFE_INTEGER);
+    expect(parseBudget('90071992547409.91')).toBeUndefined();
     expect(parseBudget('90071992547409.92')).toBeUndefined();
 
     const fractionalRate = data([item], [po('fractional-price', item.id, {
@@ -174,6 +198,36 @@ describe('budget, grouped preview and draft validation', () => {
     expect(draft.totalPaise).toBe(101);
     expect(validatePlannerDrafts(draft.requests, 100, fractionalRate)).toBe(false);
     expect(validatePlannerDrafts(draft.requests, 101, fractionalRate)).toBe(true);
+  });
+
+  it('enforces the exact rupee-number ceiling for budgets, line previews and combined drafts', () => {
+    expect(parseBudget('70368744177663.99')).toBe(MAX_PLANNER_PAISE - 1);
+    expect(parseBudget('70368744177664.00')).toBe(MAX_PLANNER_PAISE);
+    expect(parseBudget('70368744177664.01')).toBeUndefined();
+    expect(amountPaise(MAX_PLANNER_PAISE - 1, 0.01)).toBe(MAX_PLANNER_PAISE - 1);
+    expect(amountPaise(MAX_PLANNER_PAISE, 0.01)).toBe(MAX_PLANNER_PAISE);
+    expect(amountPaise(MAX_PLANNER_PAISE + 1, 0.01)).toBe(Infinity);
+    expect(amountPaise(Number.MAX_SAFE_INTEGER, 0.01)).toBe(Infinity);
+
+    const rated = (id: string, itemId: string) => po(id, itemId, { items: [{ itemId, quantity: 10, rate: 0.01 }] });
+    const source = data([item, second], [rated('low-rate', item.id), rated('second-rate', second.id)]);
+    const candidates = buildReplenishmentRows(source);
+    const selection = { [item.id]: { quantity: String(MAX_PLANNER_PAISE - 1) }, [second.id]: { quantity: '1' } };
+    const atLimit = planReplenishment(candidates, selection, MAX_PLANNER_PAISE);
+    expect(atLimit).toMatchObject({ totalPaise: MAX_PLANNER_PAISE, hasErrors: false, overBudget: false });
+    expect(validatePlannerDrafts(atLimit.requests, MAX_PLANNER_PAISE, source)).toBe(true);
+    expect(validatePlannerDrafts(atLimit.requests, MAX_PLANNER_PAISE - 1, source)).toBe(false);
+
+    const overTotal = planReplenishment(candidates, { ...selection, [second.id]: { quantity: '2' } }, null);
+    expect(overTotal).toMatchObject({ overCurrencyLimit: true, hasErrors: true });
+    expect(validatePlannerDrafts(overTotal.requests, null, source)).toBe(false);
+
+    const unsafeLine = planReplenishment(candidates,
+      { ...selection, [item.id]: { quantity: String(Number.MAX_SAFE_INTEGER) } }, null);
+    expect(unsafeLine.hasErrors).toBe(true);
+    expect(unsafeLine.lines.find(line => line.row.item.id === item.id)?.issue).toContain('currency limit');
+    const request = atLimit.requests.find(draft => draft.itemId === item.id)!;
+    expect(validatePlannerDrafts([{ ...request, quantity: Number.MAX_SAFE_INTEGER }], null, source)).toBe(false);
   });
 
   it('enforces user-entered MOQ and refuses to silently change manual over-budget quantities', () => {
