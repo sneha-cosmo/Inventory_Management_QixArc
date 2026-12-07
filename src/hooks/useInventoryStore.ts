@@ -83,6 +83,7 @@ import {
 import { createAuditEvent } from '../rules/audit';
 import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
+import { amountPaise, validatePlannerDrafts, type PlannerDraftRequest } from '../rules/replenishmentPlanner';
 import {
   formatReminderInr,
   prepareCustomerPaymentReminder
@@ -214,6 +215,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(
     () => initData?.purchaseOrders ?? INITIAL_PURCHASE_ORDERS
   );
+  const plannerDraftBaseRef = useRef<PurchaseOrder[] | null>(null);
   const [salesOrders, setSalesOrders] = useState<SalesOrder[]>(
     () => initData?.salesOrders ?? INITIAL_SALES_ORDERS
   );
@@ -1372,6 +1374,38 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     return newPo.id;
   };
 
+  const handleCreatePlannerDrafts = (requests: PlannerDraftRequest[], budgetPaise: number | null): string[] | null => {
+    if (!checkActionGate('createPurchaseOrder')) return null;
+    if (plannerDraftBaseRef.current === purchaseOrders) return null;
+    const createdAt = AppClock.getCurrentDate();
+    if (!validatePlannerDrafts(requests, budgetPaise, {
+      inventory, suppliers, purchaseOrders, salesOrders, now: createdAt
+    })) return null;
+
+    const usedIds = purchaseOrders.map(po => po.id);
+    const timestamp = createdAt.getTime();
+    const date = AppClock.formatDate(createdAt);
+    const drafts: PurchaseOrder[] = requests.map((request, index) => {
+      const id = ensureUniqueId('PO-' + timestamp + '-RP-' + (index + 1), usedIds, 'PO-', timestamp);
+      usedIds.push(id);
+      return {
+        id, date, supplierId: request.supplierId, status: 'draft',
+        items: [{ itemId: request.itemId, quantity: request.quantity, rate: request.rate, receivedQuantity: 0 }],
+        totalAmount: amountPaise(request.quantity, request.rate) / 100
+      };
+    });
+    // Prevent repeat confirmation against the same order state before React commits the update.
+    plannerDraftBaseRef.current = purchaseOrders;
+    setPurchaseOrders(previous => [...drafts, ...previous]);
+    for (const draft of drafts) {
+      const line = draft.items[0];
+      addAuditLog('Draft PO created from replenishment planner', 'PurchaseOrder', draft.id,
+        'Item ' + line.itemId + ': ' + line.quantity + ' units from supplier ' + draft.supplierId +
+        ' (estimated total: ₹' + draft.totalAmount.toLocaleString('en-IN') + ').');
+    }
+    return drafts.map(draft => draft.id);
+  };
+
   const handleAddSupplier = (s: Supplier) => {
     if (!checkActionGate('createSupplier')) return;
     setSuppliers([...suppliers, s]);
@@ -2128,6 +2162,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleAddBatch,
     handleRecallBatch,
     handleAddPO,
+    handleCreatePlannerDrafts,
     handleCreateDraftPoFromAlert,
     handleAddSupplier,
     handleReceivePO,

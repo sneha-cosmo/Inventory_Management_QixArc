@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import {
+  amountPaise, buildReplenishmentRows, parseBudget, planReplenishment, validatePlannerDrafts
+} from '../src/rules/replenishmentPlanner';
+import type { InventoryItem, PurchaseOrder, SalesOrder, Supplier } from '../src/types';
+
+const now = new Date('2026-12-07T09:00:00+05:30');
+const item = {
+  id: 'thread', sku: 'THREAD', name: 'Thread', categoryId: 'fiber', unit: 'kg',
+  currentStock: 5, minStock: 10, dailyConsumption: 1, leadTime: 5, safetyStock: 2
+} satisfies InventoryItem;
+const supplier = { id: 'a', name: 'Alpha', category: 'fiber', contact: '', email: '' } satisfies Supplier;
+const quickerSupplier = { ...supplier, id: 'b', name: 'Beta' };
+
+function po(
+  id: string, itemId = item.id, patch: Partial<PurchaseOrder> = {}
+): PurchaseOrder {
+  return {
+    id, supplierId: supplier.id, date: '2026-11-01', status: 'received', totalAmount: 100,
+    items: [{ itemId, quantity: 10, rate: 10 }], ...patch
+  };
+}
+
+function sale(id: string, date: string, patch: Partial<SalesOrder> = {}): SalesOrder {
+  return {
+    id, customerId: 'customer', customerName: 'Company', date, status: 'delivered',
+    items: [{ itemId: item.id, quantity: 20, rate: 50 }], totalAmount: 1000, ...patch
+  };
+}
+
+function data(inventory = [item], purchaseOrders = [po('received')], salesOrders: SalesOrder[] = []) {
+  return { inventory, purchaseOrders, salesOrders, suppliers: [supplier, quickerSupplier], now };
+}
+
+describe('replenishment recommendations', () => {
+  it('lists stock at and below the configured threshold and excludes healthy stock', () => {
+    const rows = buildReplenishmentRows(data([
+      item, { ...item, id: 'at', currentStock: 10 }, { ...item, id: 'above', currentStock: 11 }
+    ]));
+    expect(rows.map(row => [row.item.id, row.threshold])).toEqual([['thread', 10], ['at', 10]]);
+    expect(rows[0].suggestedQuantity).toBe(6);
+    expect(rows[0].dailyDemand).toBeNull();
+    expect(rows[0].offers[0]).toMatchObject({ rate: 10, priceOrderId: 'received', leadDays: null, onTimeRatio: null });
+  });
+
+  it('uses delivered sales over an observed window and requires distinct order days over a meaningful span', () => {
+    const fourDays = [
+      sale('1', '2026-11-01'), sale('2', '2026-11-08'),
+      sale('3', '2026-11-15'), sale('4', '2026-11-24')
+    ];
+    const histories = [...fourDays, sale('future', '2026-12-08'),
+      sale('cancelled', '2026-11-29', { status: 'cancelled' }), sale('way-old', '2026-07-01')];
+    const [row] = buildReplenishmentRows(data([item], [po('received')], histories));
+    expect(row.demandOrderDays).toBe(4);
+    expect(row.dailyDemand).toBeCloseTo(80 / 37);
+    expect(row.suggestedQuantity).toBeGreaterThan(30);
+    expect(buildReplenishmentRows(data([item], [], fourDays.slice(0, 3)))[0].dailyDemand).toBeNull();
+    expect(buildReplenishmentRows(data([item], [], [
+      ...fourDays, { ...fourDays[0] }
+    ]))[0].demandOrderDays).toBe(3);
+  });
+
+  it('uses incoming quantities and suppresses items that already have a draft or sufficient open stock', () => {
+    const [covered] = buildReplenishmentRows(data([item], [po('open', item.id, { status: 'pending' })]));
+    expect(covered).toMatchObject({ onOrder: 10, blocked: 'Covered by incoming stock', suggestedQuantity: 0 });
+    const [receivedPart] = buildReplenishmentRows(data([item], [po('partial', item.id, {
+      status: 'partially_received', items: [{ itemId: item.id, quantity: 10, rate: 10, receivedQuantity: 8 }]
+    })]));
+    expect(receivedPart).toMatchObject({ onOrder: 2, suggestedQuantity: 4 });
+    const [drafted] = buildReplenishmentRows(data([item], [po('draft', item.id, { status: 'draft' })]));
+    expect(drafted.blocked).toBe('Existing draft');
+  });
+
+  it('ranks eligible suppliers using actual lead time, reliability, and price evidence', () => {
+    const sales = ['01', '08', '15', '24'].map(day => sale(day, '2026-11-' + day));
+    const receipts = [1, 2, 3].flatMap(i => [
+      po('slow-' + i, item.id, { expectedDate: '2026-11-02', receivedDate: '2026-11-22',
+        items: [{ itemId: item.id, quantity: 10, rate: 2 }] }),
+      po('fast-' + i, item.id, { supplierId: quickerSupplier.id, expectedDate: '2026-11-03',
+        receivedDate: '2026-11-02', items: [{ itemId: item.id, quantity: 10, rate: 12 }] })
+    ]);
+    const [row] = buildReplenishmentRows(data([item], receipts, sales));
+    expect(row.offers.map(offer => offer.supplierId)).toEqual(['b', 'a']);
+    expect(row.offers[0]).toMatchObject({ rate: 12, leadDays: 1, onTimeRatio: 1 });
+    expect(row.offers[1]).toMatchObject({ rate: 2, leadDays: 21, onTimeRatio: 0 });
+  });
+
+  it('does not manufacture a price, lead time or reliability from drafts or incomplete receipts', () => {
+    const [row] = buildReplenishmentRows(data([item], [po('draft', item.id, { status: 'cancelled' }),
+      po('old', item.id, { date: '2023-01-01' }),
+      po('missing', item.id, { items: [{ itemId: item.id, quantity: 10, rate: 0 }] })]));
+    expect(row.offers.every(offer => offer.rate === null && offer.leadDays === null && offer.onTimeRatio === null)).toBe(true);
+    const plan = planReplenishment([row], {}, null);
+    expect(plan.requests).toHaveLength(0);
+    expect(plan.lines[0].issue).toContain('No usable');
+  });
+});
+
+describe('budget, grouped preview and draft validation', () => {
+  const second = { ...item, id: 'buttons', currentStock: 0 };
+  const source = data([item, second], [po('order1'), po('order2', second.id)]);
+  const rows = buildReplenishmentRows(source);
+
+  it('prioritizes stockouts and explains reductions and exclusions under a budget', () => {
+    const plan = planReplenishment(rows, {}, 8_000);
+    expect(plan.lines.map(line => [line.row.item.id, line.quantity])).toEqual([['buttons', 8], ['thread', 0]]);
+    expect(plan.lines[0].budgetNote).toContain('reduced');
+    expect(plan.lines[1].budgetNote).toContain('Excluded');
+    expect(plan.overBudget).toBe(false);
+    expect(plan.totalPaise).toBe(8_000);
+    expect(parseBudget('0')).toBe(0);
+    expect(parseBudget('12.345')).toBeUndefined();
+    expect(parseBudget('12.34')).toBe(1_234);
+    expect(amountPaise(3, 0.01)).toBe(3);
+  });
+
+  it('enforces user-entered MOQ and refuses to silently change manual over-budget quantities', () => {
+    const constrained = planReplenishment(rows, { buttons: { minimums: { a: '9' } } }, 8_000);
+    expect(constrained.lines[0].quantity).toBe(0);
+    const manuallyEdited = planReplenishment(rows, { buttons: { quantity: '10' } }, 8_000);
+    expect(manuallyEdited.lines[0].quantity).toBe(10);
+    expect(manuallyEdited.overBudget).toBe(true);
+    expect(planReplenishment(rows, { buttons: { quantity: '4', minimums: { a: '5' } } }, null).hasErrors).toBe(true);
+    const expanded = planReplenishment(rows, { buttons: { minimums: { a: '13' } } }, null);
+    expect(expanded.requests[0].quantity).toBe(13);
+  });
+
+  it('groups edited purchase quantities under the chosen supplier with accurate total', () => {
+    const plan = planReplenishment(rows, { thread: { quantity: '2', supplierId: 'a' } }, null);
+    expect(plan.groups).toHaveLength(1);
+    expect(plan.groups[0].supplier.supplierId).toBe('a');
+    expect(plan.groups[0].lines).toHaveLength(2);
+    expect(plan.groups[0].totalPaise).toBe(13_000);
+    expect(plan.requests.find(request => request.itemId === item.id)?.quantity).toBe(2);
+    const manualSupplier = planReplenishment(rows, { thread: { supplierId: 'b' } }, null);
+    expect(manualSupplier.lines.find(line => line.row.item.id === item.id)?.offer?.supplierId).toBe('b');
+    expect(manualSupplier.requests.every(request => request.itemId !== item.id)).toBe(true);
+  });
+
+  it('revalidates a complete explicit submission against current stock, supplier rates and budget', () => {
+    const plan = planReplenishment(rows, {}, null);
+    const first = plan.requests[0];
+    const before = JSON.stringify(source);
+    expect(validatePlannerDrafts(plan.requests, plan.totalPaise, source)).toBe(true);
+    expect(validatePlannerDrafts(plan.requests, plan.totalPaise - 1, source)).toBe(false);
+    expect(validatePlannerDrafts([first, first], null, source)).toBe(false);
+    expect(validatePlannerDrafts([{ ...first, rate: 5 }], null, source)).toBe(false);
+    expect(validatePlannerDrafts([{ ...first, minimumQuantity: first.quantity + 1 }], null, source)).toBe(false);
+    expect(validatePlannerDrafts([first], null, data([item, { ...second, currentStock: 20 }]))).toBe(false);
+    expect(validatePlannerDrafts([first], null, {
+      ...source,
+      purchaseOrders: [...source.purchaseOrders, po('already-drafted', first.itemId, { status: 'draft' })]
+    })).toBe(false);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+});
