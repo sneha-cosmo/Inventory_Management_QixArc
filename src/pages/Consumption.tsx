@@ -69,14 +69,14 @@ export default function ConsumptionPage({
   };
 
   return (
-    <Card className="shadow-sm border-gray-200 max-w-2xl mx-auto">
+    <Card className="inv-production-form">
       <CardHeader>
         <CardTitle>{tText('Record Actual Consumption', language)}</CardTitle>
         <CardDescription>{tText('Define the expected quantities and costs for a new production run.', language)}</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="grid grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="orderId">{tText('Order ID', language)}</Label>
               <Input id="orderId" placeholder="e.g. ORD-001" value={orderId} onChange={e => setOrderId(e.target.value)} required />

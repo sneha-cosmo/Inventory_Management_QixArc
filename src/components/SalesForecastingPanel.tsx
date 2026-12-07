@@ -534,15 +534,15 @@ export default function SalesForecastingPanel({
                             <stop offset="95%" stopColor="#14B8A6" stopOpacity={0.01}/>
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e3eafa" />
                         <XAxis 
                           dataKey="month" 
-                          stroke="#94A3B8" 
+                          stroke="#526683"
                           fontSize={10} 
                           tickLine={false}
                         />
                         <YAxis 
-                          stroke="#94A3B8" 
+                          stroke="#526683"
                           fontSize={10} 
                           tickLine={false} 
                           tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`}
@@ -586,7 +586,7 @@ export default function SalesForecastingPanel({
                           type="monotone"
                           dataKey={(v) => v.isForecast ? null : v.revenue}
                           name="Actual Historical Revenue"
-                          stroke="#4F46E5"
+                          stroke="#145af0"
                           strokeWidth={3}
                           dot={{ r: 4, strokeWidth: 2, fill: '#FFFFFF' }}
                           activeDot={{ r: 6 }}

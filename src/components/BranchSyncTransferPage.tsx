@@ -427,20 +427,23 @@ export default function BranchSyncTransferPage({
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-indigo-600" />
           <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Dashboard:</span>
-          <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50">
+          <div className="inv-segments">
             <button 
+              aria-pressed={activeSubTab === 'transfers'}
               onClick={() => setActiveSubTab('transfers')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'transfers' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <Truck className="w-3.5 h-3.5" /> Transfer Logistics
             </button>
             <button 
+              aria-pressed={activeSubTab === 'matrix'}
               onClick={() => setActiveSubTab('matrix')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'matrix' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <Layers className="w-3.5 h-3.5" /> Stock Distribution Matrix
             </button>
             <button 
+              aria-pressed={activeSubTab === 'sync'}
               onClick={() => setActiveSubTab('sync')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'sync' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
@@ -1052,7 +1055,7 @@ export default function BranchSyncTransferPage({
                 <CardContent>
                   <div className="h-60 w-full pt-4">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartWarehouseStockData} margin={{ left: -10, right: 5, top: 10, bottom: 5 }}>
+                      <BarChart data={chartWarehouseStockData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                         <XAxis dataKey="name" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
                         <YAxis tickLine={false} style={{ fontSize: '9px' }} stroke="#94A3B8" />

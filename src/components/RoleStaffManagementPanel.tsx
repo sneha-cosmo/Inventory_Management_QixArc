@@ -338,10 +338,10 @@ export default function RoleStaffManagementPanel({
       
       {/* Top Banner Context Widget */}
       <div className="bg-slate-50 border border-slate-200 p-5 rounded-3xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="flex items-start gap-3 w-full lg:w-4/5">
+        <div className="flex min-w-0 items-start gap-3 w-full lg:w-4/5">
           <KeyRound className="w-6 h-6 text-indigo-600 mt-1 flex-shrink-0" />
-          <div className="space-y-1">
-            <h5 className="text-xs font-bold text-slate-805 uppercase tracking-widest flex items-center gap-2">
+          <div className="min-w-0 space-y-1">
+            <h5 className="text-xs font-bold text-slate-805 uppercase tracking-widest flex flex-wrap items-center gap-2">
               Enterprise Role-Based Access Control (RBAC) Console
               <Badge className="bg-indigo-50 border-indigo-100 text-indigo-800 text-[9px] font-black uppercase">
                 Active Policy: ISO 27001 Multi-Signer
@@ -421,8 +421,9 @@ export default function RoleStaffManagementPanel({
 
 
       {/* Console Sub-tab switcher */}
-      <div className="flex gap-2 p-1.5 bg-slate-100 rounded-2xl w-full md:w-auto overflow-x-auto">
+      <div className="inv-segments">
         <button
+          aria-pressed={activeTab === 'roster'}
           onClick={() => setActiveTab('roster')}
           className={`px-5 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             activeTab === 'roster' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-indigo-600'
@@ -431,6 +432,7 @@ export default function RoleStaffManagementPanel({
           <Users className="w-4 h-4" /> Company Personnel Roster
         </button>
         <button
+          aria-pressed={activeTab === 'matrix'}
           onClick={() => setActiveTab('matrix')}
           className={`px-5 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             activeTab === 'matrix' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-indigo-600'
@@ -439,6 +441,7 @@ export default function RoleStaffManagementPanel({
           <Shield className="w-4 h-4" /> Fine-Grained Permission Matrix
         </button>
         <button
+          aria-pressed={activeTab === 'emulator'}
           onClick={() => setActiveTab('emulator')}
           className={`px-5 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             activeTab === 'emulator' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-indigo-600'
@@ -447,6 +450,7 @@ export default function RoleStaffManagementPanel({
           <Terminal className="w-4 h-4 animate-pulse text-indigo-600" /> Staff Sandbox Emulator
         </button>
         <button
+          aria-pressed={activeTab === 'templates'}
           onClick={() => setActiveTab('templates')}
           className={`px-5 py-2 text-xs font-bold rounded-xl transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             activeTab === 'templates' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-indigo-600'
@@ -461,10 +465,10 @@ export default function RoleStaffManagementPanel({
       
       {/* Tab 1: Personnel Roster with Filters & Statistics */}
       {activeTab === 'roster' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="inv-staff-roster">
           
-          {/* Left Block - Statistics Summary Cards */}
-          <div className="lg:col-span-1 space-y-6">
+          {/* Access charts */}
+          <div className="inv-staff-charts">
             
             {/* Pie layout of employee categories */}
             <Card className="border-slate-200 bg-white shadow-sm rounded-3xl">
@@ -486,6 +490,7 @@ export default function RoleStaffManagementPanel({
                         outerRadius={70}
                         paddingAngle={2}
                         dataKey="value"
+                        isAnimationActive={false}
                       >
                         {cohortStatsCount.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.color} />
@@ -520,11 +525,11 @@ export default function RoleStaffManagementPanel({
               <CardContent className="pt-4">
                 <div className="h-56">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={rbacChartMetrics} layout="vertical" margin={{ left: -15, top: 0, right: 10, bottom: 0 }}>
+                    <BarChart data={rbacChartMetrics} layout="vertical" margin={{ left: 4, top: 0, right: 10, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="2 2" stroke="#EEF2F6" />
                       <XAxis type="number" hide />
-                      <YAxis dataKey="name" type="category" width={90} style={{ fontSize: '9px', fontWeight: 'bold' }} />
-                      <Bar dataKey="value" fill="#4f46e5" radius={[0, 4, 4, 0]} barSize={10} />
+                      <YAxis dataKey="name" type="category" width={112} style={{ fontSize: '9px', fontWeight: 'bold' }} />
+                      <Bar dataKey="value" fill="#145af0" radius={[0, 4, 4, 0]} barSize={10} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -534,8 +539,8 @@ export default function RoleStaffManagementPanel({
           </div>
 
 
-          {/* Right Block - Directory Roster List */}
-          <div className="lg:col-span-2 space-y-6">
+          {/* Personnel directory */}
+          <div className="inv-staff-directory">
             <Card className="border-slate-200 bg-white shadow-sm rounded-3xl">
               <CardHeader className="pb-3 border-b border-slate-100">
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -548,7 +553,7 @@ export default function RoleStaffManagementPanel({
 
                   {/* Search and Filter controllers */}
                   <div className="flex items-center gap-2.5 w-full md:w-auto">
-                    <div className="relative flex-1 md:flex-none">
+                    <div className="relative min-w-0 flex-1 md:flex-none">
                       <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                       <Input
                         placeholder="Search name or mail..."

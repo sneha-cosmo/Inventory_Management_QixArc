@@ -711,10 +711,10 @@ export default function ProductionReorderHistoryPanel({
                     <div className="h-full flex items-center justify-center text-slate-400">No production logs found for selected filters.</div>
                   ) : (
                     <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={monthlyProductionChartData} margin={{ left: -10, right: 5, top: 10, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                        <XAxis dataKey="month" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
-                        <YAxis tickLine={false} style={{ fontSize: '9px' }} width={45} stroke="#94A3B8" tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
+                      <ComposedChart data={monthlyProductionChartData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e3eafa" />
+                        <XAxis dataKey="month" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#526683" />
+                        <YAxis tickLine={false} style={{ fontSize: '9px' }} width={45} stroke="#526683" tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
                         <Tooltip formatter={(value: number | string) => [`₹${Number(value).toLocaleString()}`, '']} />
                         <Legend wrapperStyle={{ fontSize: '10px' }} />
                         <Bar dataKey="variance" name="Cash Variance (Diff)" fill="#EEF2F6" radius={[4, 4, 0, 0]} barSize={35}>
@@ -723,7 +723,7 @@ export default function ProductionReorderHistoryPanel({
                             return <Bar key={`cell-${index}`} dataKey="variance" fill={isOverrun ? '#FEE2E2' : '#D1FAE5'} />;
                           })}
                         </Bar>
-                        <Line type="monotone" dataKey="planned" name="Planned Cost Budget" stroke="#4F46E5" strokeWidth={2.5} dot={{ r: 4 }} />
+                        <Line type="monotone" dataKey="planned" name="Planned Cost Budget" stroke="#145af0" strokeWidth={2.5} dot={{ r: 4 }} />
                         <Line type="monotone" dataKey="actual" name="Actual Cost Incurred" stroke="#10B981" strokeWidth={2.5} dot={{ r: 4 }} />
                       </ComposedChart>
                     </ResponsiveContainer>
@@ -749,11 +749,11 @@ export default function ProductionReorderHistoryPanel({
                   <div className="h-44 w-full mt-2 text-[10px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={averageVariancesByItem} layout="vertical" margin={{ left: 10, right: 10, top: 5, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#F1F5F9" />
-                        <XAxis type="number" style={{ fontSize: '8px' }} stroke="#94A3B8" tickFormatter={(tick) => `${tick}%`} />
-                        <YAxis dataKey="name" type="category" style={{ fontSize: '8px', fontWeight: 'bold' }} width={80} stroke="#94A3B8" />
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e3eafa" />
+                        <XAxis type="number" style={{ fontSize: '8px' }} stroke="#526683" tickFormatter={(tick) => `${tick}%`} />
+                        <YAxis dataKey="name" type="category" style={{ fontSize: '8px', fontWeight: 'bold' }} width={80} stroke="#526683" />
                         <Tooltip formatter={(value) => [`${value}% override`, 'Avg Variance']} />
-                        <Bar dataKey="avgVariancePct" fill="#4F46E5" radius={[0, 4, 4, 0]} barSize={14}>
+                        <Bar dataKey="avgVariancePct" fill="#145af0" radius={[0, 4, 4, 0]} barSize={14}>
                           {averageVariancesByItem.map((entry, index) => {
                             const isLoss = entry.avgVariancePct > 0;
                             return <Bar key={`cell-${index}`} dataKey="avgVariancePct" fill={isLoss ? '#EF4444' : '#10B981'} />;
@@ -1031,10 +1031,10 @@ export default function ProductionReorderHistoryPanel({
                     <div className="h-full flex items-center justify-center text-slate-400">No predictions feedback logs found for selected filter constraints.</div>
                   ) : (
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={reorderChartData} margin={{ left: -10, right: 5, top: 10, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                        <XAxis dataKey="date" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
-                        <YAxis tickLine={false} style={{ fontSize: '9px' }} width={35} stroke="#94A3B8" />
+                      <BarChart data={reorderChartData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e3eafa" />
+                        <XAxis dataKey="date" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#526683" />
+                        <YAxis tickLine={false} style={{ fontSize: '9px' }} width={35} stroke="#526683" />
                         <Tooltip />
                         <Legend wrapperStyle={{ fontSize: '10px' }} />
                         <Bar dataKey="predicted" name="Predicted Reorder levels" fill="#99F6E4" radius={[4, 4, 0, 0]} maxBarSize={30} />

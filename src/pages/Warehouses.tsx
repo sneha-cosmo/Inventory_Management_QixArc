@@ -122,7 +122,7 @@ export default function WarehousesPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
+      <div className="inv-operation-bar justify-end">
         <Dialog open={open && canManage} onOpenChange={(isOpen) => { if (canManage) setOpen(isOpen); }}>
           {canManage ? (
             <DialogTrigger render={<Button className="bg-indigo-600 text-white rounded-xl font-bold" />}>
@@ -152,14 +152,14 @@ export default function WarehousesPage({
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="inv-location-grid">
         {warehouses.map(wh => {
           const isIncomplete = wh.isIncomplete || (!wh.gstin || !wh.addressLines || wh.addressLines.length === 0 || !wh.stateCode || !wh.pin);
           return (
-            <Card key={wh.id} className={`shadow-sm ${isIncomplete ? 'border-amber-300 bg-amber-50/10' : 'border-gray-200'}`}>
+            <Card key={wh.id} className={`inv-location-card ${isIncomplete ? 'border-amber-300 bg-amber-50/10' : 'border-gray-200'}`}>
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <CardTitle>{wh.name}</CardTitle>
                     {isIncomplete && (
                       <Badge className="bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold">
@@ -169,7 +169,7 @@ export default function WarehousesPage({
                   </div>
                   <CardDescription>{wh.location}</CardDescription>
                 </div>
-                <Store className="text-indigo-600" />
+                <div className="inv-location-icon"><Store aria-hidden="true" size={24} /></div>
               </CardHeader>
               <CardContent className="space-y-4">
                 {isIncomplete && (

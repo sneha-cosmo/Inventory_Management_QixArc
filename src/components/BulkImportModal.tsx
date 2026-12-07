@@ -570,7 +570,7 @@ export default function BulkImportModal({
   return (
     <>
       <Dialog open={open} onOpenChange={handleClose}>
-        <DialogContent className="sm:max-w-[1000px] max-h-[90vh] flex flex-col p-0 overflow-hidden rounded-2xl border-slate-200">
+        <DialogContent className="inv-stage-one-dialog sm:max-w-[1000px] max-h-[90vh] flex flex-col p-0 overflow-hidden rounded-2xl border-slate-200">
           {/* Header & Step Tracker */}
           <div className="bg-slate-50 border-b border-slate-200 p-6 pb-4">
             <div className="flex justify-between items-start">
@@ -1213,7 +1213,7 @@ export default function BulkImportModal({
       {/* Row Quick Edit Sub-Dialog */}
       {editingRow && (
         <Dialog open={Boolean(editingRow)} onOpenChange={(open) => !open && setEditingRow(null)}>
-          <DialogContent className="sm:max-w-[480px] rounded-2xl">
+          <DialogContent className="inv-stage-one-dialog sm:max-w-[480px] rounded-2xl">
             <DialogHeader>
               <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Edit3 className="text-indigo-600 w-4 h-4" />

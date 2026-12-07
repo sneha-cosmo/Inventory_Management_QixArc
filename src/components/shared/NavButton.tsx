@@ -13,12 +13,10 @@ export function NavButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 ${
-        active
-          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-          : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900'
-      }`}
+      aria-current={active ? 'page' : undefined}
+      className="inv-nav-link"
     >
       {icon}
       <span className="font-medium text-sm">{label}</span>

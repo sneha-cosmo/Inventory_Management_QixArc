@@ -465,37 +465,40 @@ export default function TallySyncPanel({
     <div className="space-y-6 text-[#1A1A1A]">
       
       {/* Informative warning header banner */}
-      <div className="bg-indigo-50 border border-indigo-200 p-4 rounded-3xl flex items-start justify-between gap-3 shadow-xs">
+      <div className="bg-indigo-50 border border-indigo-200 p-4 rounded-3xl flex flex-col items-start justify-between gap-3 shadow-xs xl:flex-row">
         <div className="flex items-start gap-3">
           <Database className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
           <div className="text-xs text-indigo-950 leading-relaxed">
             <span className="font-extrabold tracking-tight uppercase">Tally ERP 9 / TallyPrime Bridge (Offline XML Export):</span> Convert invoices, purchases, and receipts into Tally XML ledger vouchers for manual offline import. Direct HTTP sync is simulated in-browser.
           </div>
         </div>
-        <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[11px] whitespace-nowrap font-semibold">
+        <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 h-auto max-w-full whitespace-normal text-[11px] font-semibold">
           Export Only — Not certified for official statutory filing
         </Badge>
       </div>
 
       {/* Ribbon Control bar with custom submenu tabs */}
       <div className="flex flex-col md:flex-row justify-between items-center bg-white border border-gray-200 rounded-3xl p-4 gap-4 shadow-xs">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Activity className="w-4 h-4 text-indigo-600" />
           <span className="text-xs font-bold text-slate-700 uppercase tracking-widest">Tally Integration Modules:</span>
-          <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50">
+          <div className="inv-panel-tabs">
             <button 
+              aria-pressed={activeSubTab === 'vouchers'}
               onClick={() => setActiveSubTab('vouchers')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'vouchers' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <FileCode className="w-3.5 h-3.5" /> Voucher Exchange Queue
             </button>
             <button 
+              aria-pressed={activeSubTab === 'mapping'}
               onClick={() => setActiveSubTab('mapping')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'mapping' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <Layers2 className="w-3.5 h-3.5" /> Ledger Mappings Config
             </button>
             <button 
+              aria-pressed={activeSubTab === 'settings'}
               onClick={() => setActiveSubTab('settings')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeSubTab === 'settings' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >

@@ -707,10 +707,10 @@ export default function SplitMergePanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="inv-pos-layout">
         
         {/* Left Grid: Seating / Draft Ledger Stations */}
-        <div className="lg:col-span-1 space-y-5">
+        <div className="inv-pos-stations space-y-4">
           <Card className="border-slate-200 shadow-sm bg-white rounded-3xl">
             <CardHeader className="pb-3 border-b border-slate-100">
               <CardTitle className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
@@ -729,7 +729,8 @@ export default function SplitMergePanel({
                     <button
                       key={t.id}
                       onClick={() => setSelectedTableId(t.id)}
-                      className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all relative ${
+                      aria-pressed={isSelected}
+                      className={`inv-station flex flex-col items-start p-3 rounded-2xl border text-left transition-all relative ${
                         isSelected 
                           ? 'border-indigo-600 bg-indigo-50/20 ring-1 ring-indigo-500' 
                           : 'border-slate-200 bg-white hover:border-slate-350 hover:bg-slate-50'
@@ -813,7 +814,7 @@ export default function SplitMergePanel({
 
 
         {/* Right Columns: Active station Billing statement breakdown */}
-        <div className="lg:col-span-2 space-y-5">
+        <div className="inv-pos-bill space-y-4">
           {activeSelectedTable && (
             <Card className="border-slate-200 shadow-sm bg-white rounded-3xl">
               

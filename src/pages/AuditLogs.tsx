@@ -153,7 +153,7 @@ export default function AuditLogsPage({
 
   return (
     <div className="space-y-6 text-[#1A1A1A]">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="inv-metric-band grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{language === 'ta' ? 'மொத்த தணிக்கை பதிவுகள்' : 'Total Trace Logs'}</p>
@@ -337,7 +337,7 @@ export default function AuditLogsPage({
                 <div className="space-y-4">
                   <div className="h-48 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={chartData} margin={{ left: -15, right: 5, top: 5, bottom: 5 }}>
+                      <BarChart data={chartData} margin={{ left: 4, right: 5, top: 5, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                         <XAxis dataKey="name" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
                         <YAxis tickLine={false} style={{ fontSize: '9px' }} width={25} stroke="#94A3B8" />

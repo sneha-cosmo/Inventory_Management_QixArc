@@ -312,7 +312,7 @@ export default function CustomerHistoryDialog({
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-hidden">
-          <div className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
+          <div className="inv-workspace-dialog bg-white rounded-3xl w-full max-w-5xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden text-[#1D1D21] border border-gray-150 animate-in fade-in zoom-in-95 duration-200">
             <div ref={printRef} className="flex flex-col flex-1 min-h-0 overflow-hidden">
             {/* Header section */}
             <div className="p-4 sm:p-6 bg-[#FAFAFC] border-b border-gray-150 rounded-t-3xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
@@ -436,7 +436,7 @@ export default function CustomerHistoryDialog({
                   <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">Spend Velocity Run</span>
                   <div className="h-28 w-full font-mono text-[9px]">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={summary.timelineChartData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
+                      <AreaChart data={summary.timelineChartData} margin={{ top: 5, right: 5, left: 4, bottom: 0 }}>
                         <defs>
                           <linearGradient id="spendGrad" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="#6366F1" stopOpacity={0.4}/>

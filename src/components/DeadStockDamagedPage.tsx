@@ -429,14 +429,16 @@ export default function DeadStockDamagedPage({
         <div className="flex items-center gap-2">
           <Settings className="w-4 h-4 text-rose-600" />
           <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Tracking Module:</span>
-          <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50">
+          <div className="inv-segments">
             <button 
+              aria-pressed={activeTab === 'dead'}
               onClick={() => setActiveTab('dead')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeTab === 'dead' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
             >
               <PieChart className="w-3.5 h-3.5 text-indigo-600" /> Dead Stock Analyzer
             </button>
             <button 
+              aria-pressed={activeTab === 'damaged'}
               onClick={() => setActiveTab('damaged')}
               className={`px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 ${activeTab === 'damaged' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
             >
@@ -446,8 +448,8 @@ export default function DeadStockDamagedPage({
         </div>
 
         {/* Global search query search */}
-        <div className="flex items-center gap-3 w-full md:w-auto">
-          <div className="relative flex-1 md:w-60">
+        <div className="inv-dead-filters">
+          <div className="relative min-w-0 flex-1 md:w-60">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input 
               placeholder={`Search by SKU or Name...`}
@@ -471,7 +473,7 @@ export default function DeadStockDamagedPage({
           )}
 
           {activeTab === 'dead' && (
-            <div className="flex items-center gap-1.5">
+            <div className="inv-age-filter">
               <span className="text-[10px] uppercase font-bold text-slate-500 whitespace-nowrap">Age Threshold:</span>
               <select
                 className="text-xs h-9 border border-slate-200 rounded-2xl bg-white font-bold px-2 py-1 text-indigo-600 cursor-pointer"
@@ -967,7 +969,7 @@ export default function DeadStockDamagedPage({
                   ) : (
                     <div className="h-44 w-full mt-2">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={damagesByWarehouseChartData} margin={{ left: -10, right: 5, top: 10, bottom: 5 }}>
+                        <BarChart data={damagesByWarehouseChartData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                           <XAxis dataKey="name" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
                           <YAxis tickLine={false} style={{ fontSize: '9px' }} width={35} stroke="#94A3B8" />

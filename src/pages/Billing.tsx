@@ -338,8 +338,9 @@ export default function BillingPage({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="inv-billing-kpis">
         <StatCard
+          appearance="dashboard"
           title="Total Outstanding"
           value={`₹${stats.totalOutstanding.toLocaleString()}`}
           subtitle="Amount yet to be collected"
@@ -347,6 +348,7 @@ export default function BillingPage({
           icon={<History className="text-red-600" />}
         />
         <StatCard
+          appearance="dashboard"
           title="Total Cash Received"
           value={`₹${stats.totalReceived.toLocaleString()}`}
           subtitle="Direct collection amount"
@@ -354,6 +356,7 @@ export default function BillingPage({
           icon={<ArrowUpRight className="text-green-600" />}
         />
         <StatCard
+          appearance="dashboard"
           title="Overdue Accounts"
           value={`${stats.overdueCount} (₹${stats.overdueAmount.toLocaleString()})`}
           subtitle={stats.overdueCount > 0 ? 'Past due balance requiring follow-up' : 'No overdue invoices'}
@@ -362,8 +365,8 @@ export default function BillingPage({
         />
       </div>
 
-      <div className="flex justify-between items-center bg-white p-2 border border-gray-200 rounded-2xl shadow-sm">
-        <div className="flex gap-1 overflow-x-auto">
+      <div className="inv-billing-toolbar">
+        <div className="inv-segments">
           <SubTab active={billingTab === 'invoices'} onClick={() => setBillingTab('invoices')} label="Invoices" />
           <SubTab active={billingTab === 'payments'} onClick={() => setBillingTab('payments')} label="Payment History" />
           <SubTab active={billingTab === 'customers'} onClick={() => setBillingTab('customers')} label="Customers" />

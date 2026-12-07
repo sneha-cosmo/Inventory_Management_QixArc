@@ -170,7 +170,7 @@ export default function PurchasePage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="inv-operation-bar">
         <div>
           {searchQuery && (
             <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl">
@@ -191,7 +191,7 @@ export default function PurchasePage({
             </div>
           )}
         </div>
-        <div className="flex justify-end gap-3 ml-auto">
+        <div className="flex flex-wrap justify-end gap-2 ml-auto">
         {canManageSuppliers ? (
           <Button variant="outline" onClick={() => setOpenSup(true)} className="rounded-xl font-bold">
             {language === 'ta' ? 'முன்னோடி சப்ளையர்கள்' : 'Manage Suppliers'}
@@ -224,7 +224,7 @@ export default function PurchasePage({
         </div>
       </div>
 
-      <Card className="shadow-sm border-gray-200">
+      <Card className="inv-register">
         <CardHeader><CardTitle>{tText('Purchase Orders', language)}</CardTitle></CardHeader>
         <CardContent>
           <Table>

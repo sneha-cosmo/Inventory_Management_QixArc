@@ -201,7 +201,7 @@ export default function BatchesPage({
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="inv-metric-band inv-batch-kpis grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         <Card className="shadow-sm border-gray-200 bg-white">
           <CardHeader className="pb-2"><CardTitle className="text-xs font-semibold text-gray-500 uppercase">{language === 'ta' ? 'மொத்த தொகுதிகள்' : 'Total Lot Registers'}</CardTitle></CardHeader>
           <CardContent>

@@ -271,7 +271,7 @@ export default function SalesPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end gap-3">
+      <div className="inv-operation-bar justify-end">
         {scanToSellGate.allowed ? (
           <ScannerDialog
             inventory={inventory}
@@ -309,12 +309,12 @@ export default function SalesPage({
         )}
       </div>
 
-      <Card className="shadow-sm border-gray-200">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+      <Card className="inv-register">
+        <CardHeader className="flex flex-wrap items-center justify-between pb-3">
           <CardTitle>{tText('Sales Orders', language)}</CardTitle>
           <div className="flex items-center gap-2">
             <select
-              className="text-xs border border-slate-200 rounded-xl bg-white font-bold px-3 py-1 text-slate-600 cursor-pointer h-8"
+              className="inv-register-filter text-xs border border-slate-200 rounded-xl bg-white font-bold px-3 py-1 text-slate-600 cursor-pointer h-8"
               value={filterStatus}
               onChange={e => setFilterStatus(e.target.value)}
             >

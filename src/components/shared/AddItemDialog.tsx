@@ -133,7 +133,7 @@ export function AddItemDialog({
           </div>
         </div>
       ))}
-      <DialogContent className="sm:max-w-[600px]">
+      <DialogContent className="inv-stage-one-dialog sm:max-w-[600px]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Add New Inventory Item</DialogTitle>

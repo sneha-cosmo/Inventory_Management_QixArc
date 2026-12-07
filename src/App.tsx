@@ -18,6 +18,8 @@ import {
   Users,
   FlaskConical,
   Database,
+  Menu,
+  Search,
   X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -221,6 +223,15 @@ function AppInner({
   } = store;
 
   const t = LOCALES[language];
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+
+  const closeNavigation = () => {
+    setNavigationOpen(false);
+    navigationToggle.current?.focus();
+  };
+
   const [draftPoItem, setDraftPoItem] = useState<InventoryItem | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState<string | null>(null);
 
@@ -250,18 +261,28 @@ function AppInner({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-[#1A1A1A] font-sans">
-      {/* Sidebar Navigation */}
-      <div className="fixed left-0 top-0 h-full w-64 bg-white border-r border-gray-200 flex flex-col z-10 hidden lg:flex">
-        <div className="flex items-center gap-3 p-6 pb-4 shrink-0">
-          <div className="bg-indigo-600 p-2 rounded-lg">
-            <Package className="text-white w-6 h-6" />
-          </div>
-          <h1 className="font-bold text-xl tracking-tight">InvPredict</h1>
+    <div className="inv-shell font-sans">
+      {navigationOpen && <div className="inv-nav-backdrop" onClick={closeNavigation} aria-hidden="true" />}
+      <aside id="workspace-navigation" className="inv-sidebar" data-open={navigationOpen}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && navigationOpen) closeNavigation();
+        }}
+      >
+        <div className="inv-brand">
+          <div className="inv-brand-icon"><Package aria-hidden="true" /></div>
+          <span>InvPredict</span>
+          <button type="button" className="inv-nav-close" onClick={closeNavigation}
+            aria-label={language === 'ta' ? 'வழிசெலுத்தலை மூடு' : 'Close navigation'}>
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto px-6 py-2">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">Main</p>
+        <nav className="inv-navigation" aria-label={language === 'ta' ? 'முதன்மை வழிசெலுத்தல்' : 'Main navigation'}
+          onClick={event => {
+            if (navigationOpen && (event.target as Element).closest('button')) closeNavigation();
+          }}
+        >
+          <p className="inv-nav-group">Main</p>
           <NavButton
             active={activeTab === 'overview'}
             onClick={() => setActiveTab('overview')}
@@ -275,9 +296,7 @@ function AppInner({
             label={t.analytics}
           />
 
-          <div className="pt-4 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">Inventory</p>
-          </div>
+          <p className="inv-nav-group">Inventory</p>
           <NavButton
             active={activeTab === 'inventory_mgmt'}
             onClick={() => setActiveTab('inventory_mgmt')}
@@ -315,9 +334,7 @@ function AppInner({
             label={t.deadDamagedStock}
           />
 
-          <div className="pt-4 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">Orders</p>
-          </div>
+          <p className="inv-nav-group">Orders</p>
           <NavButton
             active={activeTab === 'purchase'}
             onClick={() => setActiveTab('purchase')}
@@ -331,9 +348,7 @@ function AppInner({
             label={t.salesOrders}
           />
 
-          <div className="pt-4 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">Financials</p>
-          </div>
+          <p className="inv-nav-group">Financials</p>
           <NavButton
             active={activeTab === 'billing'}
             onClick={() => setActiveTab('billing')}
@@ -341,9 +356,7 @@ function AppInner({
             label={t.billingPayments}
           />
 
-          <div className="pt-4 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">Production</p>
-          </div>
+          <p className="inv-nav-group">Production</p>
           <NavButton
             active={activeTab === 'planning'}
             onClick={() => setActiveTab('planning')}
@@ -357,9 +370,7 @@ function AppInner({
             label={t.consumption}
           />
 
-          <div className="pt-4 pb-2">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-4">System</p>
-          </div>
+          <p className="inv-nav-group">System</p>
           <NavButton
             active={activeTab === 'staff'}
             onClick={() => setActiveTab('staff')}
@@ -390,28 +401,31 @@ function AppInner({
           )}
         </nav>
 
-        <div className="p-6 pt-3 shrink-0 border-t border-gray-100 bg-white">
-          <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100">
-            <p className="text-xs font-semibold text-indigo-600 uppercase tracking-wider mb-1">{t.systemStatus}</p>
+        <div className="inv-sidebar-footer">
+          <div className="inv-system-status">
+            <p className="inv-system-label">{t.systemStatus}</p>
             <div className="flex items-center gap-2">
               <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-              <span className="text-sm font-medium text-indigo-900">{t.liveMonitoring}</span>
+              <span className="text-sm font-medium text-white">{t.liveMonitoring}</span>
             </div>
           </div>
         </div>
-      </div>
+      </aside>
 
-      {/* Main Content */}
-      <main className="lg:ml-64 p-8">
-        <header className="flex justify-between items-center mb-8">
-          <div>
+      <main className="inv-main" data-workspace-page={activeTab}>
+        <header className="inv-header">
+          <div className="inv-page-title" hidden={activeTab === 'inventory_mgmt'}>
             <h2 className="text-3xl font-bold tracking-tight">
-              {activeTab === 'overview' && t.dashboardOverview}
+              {activeTab === 'overview' && (
+                language === 'ta'
+                  ? `${currentUser.name}, மீண்டும் வரவேற்கிறோம்!`
+                  : `Welcome back, ${currentUser.name.split(' ')[0]}!`
+              )}
               {activeTab === 'planning' && t.productPlanning}
               {activeTab === 'consumption' && t.actualConsumption}
-              {activeTab === 'inventory_mgmt' && t.itemMasterList}
               {activeTab === 'reports' && t.analyticsReports}
               {activeTab === 'warehouses' && t.warehouseManagement}
+              {activeTab === 'branch_sync' && t.branchSync}
               {activeTab === 'adjustments' && t.inventoryAdjustments}
               {activeTab === 'batches' && t.batchExpiryTracking}
               {activeTab === 'purchase' && t.purchaseOrders}
@@ -427,9 +441,9 @@ function AppInner({
               {activeTab === 'overview' && t.realTimeMonitoring}
               {activeTab === 'planning' && t.enterPlannedItems}
               {activeTab === 'consumption' && t.recordActualQuantities}
-              {activeTab === 'inventory_mgmt' && t.manageYourItem}
               {activeTab === 'reports' && t.detailedBreakdownOfCost}
               {activeTab === 'warehouses' && t.trackStockAcross}
+              {activeTab === 'branch_sync' && t.trackStockAcross}
               {activeTab === 'adjustments' && t.recordStockCorrections}
               {activeTab === 'batches' && t.monitorBatchNumbers}
               {activeTab === 'purchase' && t.manageSuppliers}
@@ -443,90 +457,114 @@ function AppInner({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Interactive Sandbox Role Switcher */}
-            <div className="flex items-center gap-2 bg-indigo-50/70 border border-indigo-100 px-3 py-1.5 rounded-2xl shadow-sm">
-              <div className="hidden md:flex flex-col text-right">
-                <span className="text-xs font-bold text-slate-800 leading-none">{currentUser.name}</span>
-                <span className="text-[9px] font-bold text-indigo-600 uppercase tracking-wider mt-0.5">{currentUser.role.replace('_', ' ')}</span>
-              </div>
-              <select
-                className="h-8 text-xs font-semibold rounded-xl bg-white border border-indigo-200 text-slate-700 focus:outline-none px-2 py-0.5 cursor-pointer shadow-sm"
-                value={currentStaffId}
-                onChange={(e) => {
-                  const targetStaffId = e.target.value;
-                  setCurrentStaffId(targetStaffId);
-                  const selectedStaff = staff.find(s => s.id === targetStaffId);
-                  if (selectedStaff) {
-                    addAuditLog('Role Switch', 'User', selectedStaff.id, `Simulated login changed to ${selectedStaff.name} (Role: ${selectedStaff.role})`);
-                  }
-                }}
-              >
-                {staff.map(member => (
-                  <option key={member.id} value={member.id}>
-                    {member.name} ({member.role.replace('_', ' ')})
-                  </option>
-                ))}
-              </select>
-              <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white font-extrabold text-xs flex items-center justify-center shadow-md shadow-indigo-100 select-none">
-                {currentUser.name.split(' ').map(n => n[0]).join('')}
-              </div>
-            </div>
-
-            {/* Language Selector */}
-            <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/60 shadow-xs">
-              <button
-                onClick={() => {
-                  setLanguage('en');
-                  addAuditLog('Language Changed', 'System', 'en', 'System language updated to English');
-                }}
-                className={`px-2.5 py-1 text-[11px] font-extrabold rounded-xl transition-all ${language === 'en' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
-              >
-                EN
-              </button>
-              <button
-                onClick={() => {
-                  setLanguage('ta');
-                  addAuditLog('Language Changed', 'System', 'ta', 'மாநில மொழி தமிழுக்கு மாற்றப்பட்டது');
-                }}
-                className={`px-3 py-1 text-[11px] font-extrabold rounded-xl transition-all ${language === 'ta' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
-              >
-                தமிழ்
-              </button>
-            </div>
-
-            {/* Notification Center */}
-            <NotificationCenterPanel
-              notifications={notifications}
-              userState={currentUserNotifState}
-              onUpdateUserState={store.handleUpdateUserState}
-              currentUser={currentUser}
-              language={language}
-              onOpenSettings={() => setIsNotificationSettingsOpen(true)}
-              onActionNavigate={store.handleNotificationActionNavigate}
-              inventory={inventory}
-              purchaseOrders={purchaseOrders}
-              onRequestDraftPo={setDraftPoItem}
-            />
-
-            <ScannerDialog
-              inventory={inventory}
-              language={language}
-              currentUser={currentUser}
-              onAddNewItem={(barcode) => setNewItemBarcode(barcode)}
-              onScan={(item) => {
-                setActiveTab('inventory_mgmt');
-                setSearchQuery(item.sku);
-              }}
-            />
-            <button
-              onClick={() => setIsNotificationSettingsOpen(true)}
-              className="p-3 bg-white border border-gray-200 rounded-2xl shadow-sm text-gray-500 hover:text-indigo-600 transition-colors cursor-pointer"
-              title={t.notificationSettings}
-              aria-label={t.notificationSettings}
-            >
-              <Settings2 size={20} />
+          <div className="inv-topbar">
+            <button ref={navigationToggle} type="button" className="inv-nav-toggle"
+              aria-controls="workspace-navigation" aria-expanded={navigationOpen}
+              aria-label={language === 'ta' ? 'வழிசெலுத்தல்' : 'Navigation'}
+              onClick={() => {
+                setNavigationOpen(true);
+                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.inv-nav-close')?.focus());
+              }}>
+              <Menu size={20} aria-hidden="true" />
             </button>
+            {activeTab === 'overview' && (
+              <form className="inv-header-search" role="search" onSubmit={event => {
+                event.preventDefault();
+                const query = itemSearch.trim();
+                if (!query) return;
+                setSearchQuery(query);
+                setActiveTab('inventory_mgmt');
+                setItemSearch('');
+              }}>
+                <button type="submit" aria-label={language === 'ta' ? 'தேடு' : 'Search'}>
+                  <Search size={18} aria-hidden="true" />
+                </button>
+                <input type="search" aria-label={language === 'ta' ? 'பொருட்களைத் தேடு' : 'Search items'}
+                  placeholder={language === 'ta' ? 'பொருட்களைத் தேடு…' : 'Search items by name, SKU or barcode…'}
+                  value={itemSearch} onChange={event => setItemSearch(event.target.value)} />
+              </form>
+            )}
+            <div className="inv-topbar-actions">
+              {/* Interactive Sandbox Role Switcher */}
+              <div className="inv-profile">
+                <select
+                  className="inv-profile-select" aria-label={language === 'ta' ? 'பணியாளர் சுயவிவரம்' : 'Staff profile'}
+                  value={currentStaffId}
+                  onChange={(e) => {
+                    const targetStaffId = e.target.value;
+                    setCurrentStaffId(targetStaffId);
+                    const selectedStaff = staff.find(s => s.id === targetStaffId);
+                    if (selectedStaff) {
+                      addAuditLog('Role Switch', 'User', selectedStaff.id, `Simulated login changed to ${selectedStaff.name} (Role: ${selectedStaff.role})`);
+                    }
+                  }}
+                >
+                  {staff.map(member => (
+                    <option key={member.id} value={member.id}>
+                      {member.name} ({member.role.replace('_', ' ')})
+                    </option>
+                  ))}
+                </select>
+                <div className="inv-avatar" aria-hidden="true">
+                  {currentUser.name.split(' ').map(n => n[0]).join('')}
+                </div>
+              </div>
+
+              {/* Language Selector */}
+              <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/60 shadow-xs">
+                <button
+                  onClick={() => {
+                    setLanguage('en');
+                    addAuditLog('Language Changed', 'System', 'en', 'System language updated to English');
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-extrabold rounded-xl transition-all ${language === 'en' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  EN
+                </button>
+                <button
+                  onClick={() => {
+                    setLanguage('ta');
+                    addAuditLog('Language Changed', 'System', 'ta', 'மாநில மொழி தமிழுக்கு மாற்றப்பட்டது');
+                  }}
+                  className={`px-3 py-1 text-[11px] font-extrabold rounded-xl transition-all ${language === 'ta' ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  தமிழ்
+                </button>
+              </div>
+
+              {/* Notification Center */}
+              <NotificationCenterPanel
+                notifications={notifications}
+                userState={currentUserNotifState}
+                onUpdateUserState={store.handleUpdateUserState}
+                currentUser={currentUser}
+                language={language}
+                onOpenSettings={() => setIsNotificationSettingsOpen(true)}
+                onActionNavigate={store.handleNotificationActionNavigate}
+                inventory={inventory}
+                purchaseOrders={purchaseOrders}
+                onRequestDraftPo={setDraftPoItem}
+              />
+
+              <ScannerDialog
+                inventory={inventory}
+                language={language}
+                currentUser={currentUser}
+                onAddNewItem={(barcode) => setNewItemBarcode(barcode)}
+                onScan={(item) => {
+                  setActiveTab('inventory_mgmt');
+                  setSearchQuery(item.sku);
+                }}
+              />
+              <button
+                onClick={() => setIsNotificationSettingsOpen(true)}
+                className="p-3 bg-white border border-gray-200 rounded-2xl shadow-sm text-gray-500 hover:text-indigo-600 transition-colors cursor-pointer"
+                title={t.notificationSettings}
+                aria-label={t.notificationSettings}
+              >
+                <Settings2 size={20} />
+              </button>
+            </div>
           </div>
         </header>
 
@@ -585,6 +623,7 @@ function AppInner({
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
+            className={activeTab === 'overview' || activeTab === 'inventory_mgmt' ? undefined : 'inv-workspace-page'}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
@@ -598,6 +637,8 @@ function AppInner({
                   reorderPredictions={reorderPredictions}
                   varianceAnalysis={varianceAnalysis}
                   totalStats={totalStats}
+                  auditLogs={auditLogs}
+                  onViewAudit={() => handleTabChange('audit')}
                   language={language}
                   purchaseOrders={purchaseOrders}
                   currentUser={currentUser}
@@ -631,6 +672,7 @@ function AppInner({
                   currentUser={currentUser}
                   searchQuery={searchQuery}
                   onClearSearch={() => setSearchQuery('')}
+                  onSearchChange={setSearchQuery}
                   onUpdateStock={store.handleUpdateStock}
                   onAddItem={store.handleAddItem}
                   onBulkImport={store.handleBulkImport}

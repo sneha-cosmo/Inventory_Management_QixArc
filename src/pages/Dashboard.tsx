@@ -9,7 +9,9 @@ import {
   ShieldCheck,
   BarChart3,
   Package,
-  FilePlus2
+  FilePlus2,
+  Activity,
+  ArrowRight
 } from 'lucide-react';
 import {
   BarChart,
@@ -19,12 +21,15 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Legend
+  Legend,
+  PieChart,
+  Pie,
+  Cell
 } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatCard } from '../components/shared/StatCard';
-import { InventoryItem, PurchaseOrder, ReorderPrediction, Staff, VarianceAnalysis } from '../types';
+import { AuditLog, InventoryItem, PurchaseOrder, ReorderPrediction, Staff, VarianceAnalysis } from '../types';
 import { LOCALES, Language } from '../locales';
 import { formatCurrency } from '../rules/valuation';
 import { useActionGate } from '../hooks/useInventoryStore';
@@ -33,6 +38,8 @@ import { getDraftPoBlockTooltip } from '../components/DraftPoDialog';
 
 export interface DashboardPageProps {
   inventory: InventoryItem[];
+  auditLogs: AuditLog[];
+  onViewAudit: () => void;
   reorderPredictions: ReorderPrediction[];
   varianceAnalysis: VarianceAnalysis[];
   totalStats: {
@@ -52,6 +59,8 @@ export interface DashboardPageProps {
 
 export default function DashboardPage({
   inventory,
+  auditLogs,
+  onViewAudit,
   reorderPredictions,
   varianceAnalysis,
   totalStats,
@@ -63,28 +72,38 @@ export default function DashboardPage({
   const t = LOCALES[language];
   const draftPoGate = useActionGate(currentUser, 'createDraftPoFromAlert', language);
 
+  const stockChart = [
+    { name: language === 'ta' ? 'மறுஆர்டர் தேவை' : 'Needs reorder', value: totalStats.itemsToReorder, color: '#7658f6' },
+    { name: language === 'ta' ? 'மறுஆர்டர் தேவையில்லை' : 'Above reorder alert', value: inventory.length - totalStats.itemsToReorder, color: '#1475f8' }
+  ];
+  const recentActivity = [...auditLogs]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, 4);
+
   return (
-    <div className="space-y-6">
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+    <div className="inv-dashboard space-y-5">
+      <div className="inv-kpi-grid">
         <StatCard
-          title={t.totalPlannedCost}
-          value={`₹${totalStats.totalPlanned.toLocaleString()}`}
-          icon={<TrendingUp className="text-blue-600" />}
+          appearance="dashboard"
+          title={language === 'ta' ? 'மொத்த பொருட்கள்' : 'Total Items'}
+          value={inventory.length.toLocaleString()}
+          icon={<Package className="text-blue-600" />}
         />
         <StatCard
-          title={t.totalActualCost}
-          value={`₹${totalStats.totalActual.toLocaleString()}`}
-          icon={<TrendingUp className="text-indigo-600" />}
+          appearance="dashboard"
+          title={language === 'ta' ? 'மொத்த விற்பனை' : 'Total Sales'}
+          value={`₹${totalStats.totalSales.toLocaleString()}`}
+          subtitle={language === 'ta' ? 'விற்பனை ஆர்டர்களிலிருந்து வருவாய்' : 'Revenue from Sales Orders'}
+          icon={<ShoppingCart className="text-green-600" />}
         />
         <StatCard
-          title={t.totalVariance}
-          value={`₹${Math.abs(totalStats.totalVariance).toLocaleString()}`}
-          subtitle={totalStats.totalVariance > 0 ? (language === 'ta' ? 'கூடுதல் செலவு (இழப்பு)' : 'Extra Cost (Loss)') : (language === 'ta' ? 'சேமிப்பு (லாபம்)' : 'Savings (Profit)')}
-          trend={totalStats.totalVariance > 0 ? 'down' : 'up'}
-          icon={totalStats.totalVariance > 0 ? <ArrowUpRight className="text-red-600" /> : <ArrowDownRight className="text-green-600" />}
+          appearance="dashboard"
+          title={language === 'ta' ? 'மொத்த கொள்முதல்' : 'Total Purchases'}
+          value={`₹${totalStats.totalPurchases.toLocaleString()}`}
+          icon={<Truck className="text-violet-600" />}
         />
         <StatCard
+          appearance="dashboard"
           title={t.reorderAlerts}
           value={totalStats.itemsToReorder.toString()}
           subtitle={language === 'ta' ? 'மறுஆர்டர் வரம்பிற்கு கீழே உள்ள பொருட்கள்' : 'Items below reorder level'}
@@ -93,37 +112,14 @@ export default function DashboardPage({
         />
       </div>
 
-      {/* Financial Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <StatCard
-          title={language === 'ta' ? 'மொத்த விற்பனை' : 'Total Sales'}
-          value={`₹${totalStats.totalSales.toLocaleString()}`}
-          subtitle={language === 'ta' ? 'விற்பனை ஆர்டர்களிலிருந்து வருவாய்' : 'Revenue from Sales Orders'}
-          icon={<ShoppingCart className="text-green-600" />}
-        />
-        <StatCard
-          title={language === 'ta' ? 'மொத்த செலவுகள்' : 'Total Costs'}
-          value={`₹${(totalStats.totalPurchases + totalStats.totalActual).toLocaleString()}`}
-          subtitle={language === 'ta' ? 'கொள்முதல் + உற்பத்தி செலவுகள்' : 'Purchases + Production Costs'}
-          icon={<Truck className="text-red-600" />}
-        />
-        <StatCard
-          title={language === 'ta' ? 'நிகர லாபம் / இழப்பு' : 'Net Profit / Loss'}
-          value={formatCurrency(totalStats.netProfit)}
-          subtitle={totalStats.netProfit >= 0 ? (language === 'ta' ? 'நிகர ஆதாயம்' : 'Net Gain') : (language === 'ta' ? 'நிகர இழப்பு' : 'Net Loss')}
-          trend={totalStats.netProfit >= 0 ? 'up' : 'down'}
-          icon={<ShieldCheck className={totalStats.netProfit >= 0 ? 'text-green-600' : 'text-red-600'} />}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="inv-dashboard-overview">
         {/* Variance Chart */}
-        <Card className="lg:col-span-2 shadow-sm border-gray-200">
+        <Card className="inv-dashboard-card">
           <CardHeader>
             <CardTitle>Cost Variance by Item</CardTitle>
             <CardDescription>Comparison of planned vs actual costs</CardDescription>
           </CardHeader>
-          <CardContent className="h-[350px]">
+          <CardContent className="h-[235px]">
             {varianceAnalysis.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full text-slate-400">
                 <BarChart3 className="w-10 h-10 mb-2 opacity-40" />
@@ -141,16 +137,109 @@ export default function DashboardPage({
                     contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
                   />
                   <Legend />
-                  <Bar name="Planned" dataKey="plannedAmount" fill="#6366F1" radius={[4, 4, 0, 0]} />
-                  <Bar name="Actual" dataKey="actualAmount" fill="#F43F5E" radius={[4, 4, 0, 0]} />
+                  <Bar name="Planned" dataKey="plannedAmount" fill="#6151f4" radius={[4, 4, 0, 0]} />
+                  <Bar name="Actual" dataKey="actualAmount" fill="#05a7e9" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
           </CardContent>
         </Card>
 
+        <Card className="inv-dashboard-card">
+          <CardHeader>
+            <CardTitle>{language === 'ta' ? 'இருப்பு விநியோகம்' : 'Inventory Distribution'}</CardTitle>
+            <CardDescription>{language === 'ta' ? 'மறுஆர்டர் நிலை' : 'By reorder alert'}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {inventory.length > 0 && (
+              <div className="inv-donut">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={stockChart} dataKey="value" nameKey="name" innerRadius="60%" outerRadius="82%" stroke="none" isAnimationActive={false}>
+                      {stockChart.map(segment => <Cell key={segment.name} fill={segment.color} />)}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+                <strong aria-hidden="true">{inventory.length.toLocaleString()}</strong>
+              </div>
+            )}
+            <ul className="inv-chart-legend">
+              {stockChart.map(segment => (
+                <li key={segment.name}>
+                  <span style={{ backgroundColor: segment.color }} aria-hidden="true" />
+                  {segment.name}
+                  <b>{segment.value.toLocaleString()}</b>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+
+        <Card className="inv-dashboard-card">
+          <CardHeader><CardTitle>{language === 'ta' ? 'சமீபத்திய செயல்பாடு' : 'Recent Activity'}</CardTitle></CardHeader>
+          <CardContent className="flex flex-1 flex-col">
+            {recentActivity.length ? (
+              <ul className="inv-activity">
+                {recentActivity.map(entry => (
+                  <li key={entry.id}>
+                    <span className="inv-activity-icon"><Activity size={15} aria-hidden="true" /></span>
+                    <div>
+                      <strong>{entry.action}</strong>
+                      <span title={entry.details}>{entry.details}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted-foreground">{language === 'ta' ? 'செயல்பாடு இல்லை' : 'No activity yet'}</p>}
+            <Button variant="ghost" className="mt-auto self-end text-primary" onClick={onViewAudit}>
+              {t.auditLogs} <ArrowRight size={15} />
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="inv-secondary-kpis">
+        <StatCard
+          appearance="dashboard"
+          title={language === 'ta' ? 'மொத்த செலவுகள்' : 'Total Costs'}
+          value={`₹${(totalStats.totalPurchases + totalStats.totalActual).toLocaleString()}`}
+          subtitle={language === 'ta' ? 'கொள்முதல் + உற்பத்தி செலவுகள்' : 'Purchases + Production Costs'}
+          icon={<Truck className="text-red-600" />}
+        />
+        <StatCard
+          appearance="dashboard"
+          title={t.totalPlannedCost}
+          value={`₹${totalStats.totalPlanned.toLocaleString()}`}
+          icon={<TrendingUp className="text-blue-600" />}
+        />
+        <StatCard
+          appearance="dashboard"
+          title={t.totalActualCost}
+          value={`₹${totalStats.totalActual.toLocaleString()}`}
+          icon={<TrendingUp className="text-indigo-600" />}
+        />
+        <StatCard
+          appearance="dashboard"
+          title={t.totalVariance}
+          value={`₹${Math.abs(totalStats.totalVariance).toLocaleString()}`}
+          subtitle={totalStats.totalVariance > 0 ? (language === 'ta' ? 'கூடுதல் செலவு (இழப்பு)' : 'Extra Cost (Loss)') : (language === 'ta' ? 'சேமிப்பு (லாபம்)' : 'Savings (Profit)')}
+          trend={totalStats.totalVariance > 0 ? 'down' : 'up'}
+          icon={totalStats.totalVariance > 0 ? <ArrowUpRight className="text-red-600" /> : <ArrowDownRight className="text-green-600" />}
+        />
+        <StatCard
+          appearance="dashboard"
+          title={language === 'ta' ? 'நிகர லாபம் / இழப்பு' : 'Net Profit / Loss'}
+          value={formatCurrency(totalStats.netProfit)}
+          subtitle={totalStats.netProfit >= 0 ? (language === 'ta' ? 'நிகர ஆதாயம்' : 'Net Gain') : (language === 'ta' ? 'நிகர இழப்பு' : 'Net Loss')}
+          trend={totalStats.netProfit >= 0 ? 'up' : 'down'}
+          icon={<ShieldCheck className={totalStats.netProfit >= 0 ? 'text-green-600' : 'text-red-600'} />}
+        />
+      </div>
+
+      <div className="inv-stock-overview">
         {/* Critical Alerts */}
-        <Card className="shadow-sm border-gray-200">
+        <Card className="inv-dashboard-card">
           <CardHeader>
             <CardTitle>Critical Reorders</CardTitle>
             <CardDescription>Immediate action required</CardDescription>
@@ -231,31 +320,29 @@ export default function DashboardPage({
             )}
           </CardContent>
         </Card>
+        <Card className="inv-dashboard-card">
+          <CardHeader>
+            <CardTitle>Inventory Levels vs Reorder Points</CardTitle>
+            <CardDescription>Current stock compared to calculated reorder levels</CardDescription>
+          </CardHeader>
+          <CardContent className="h-[350px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={reorderPredictions}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                <XAxis dataKey="itemName" axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
+                <Tooltip
+                  cursor={{ fill: '#F3F4F6' }}
+                  contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
+                />
+                <Legend />
+                <Bar name="Current Stock" dataKey="currentStock" fill="#1475f8" radius={[4, 4, 0, 0]} />
+                <Bar name="Reorder Level" dataKey="reorderLevel" fill="#8859ee" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
       </div>
-
-      {/* Inventory Levels Graph */}
-      <Card className="shadow-sm border-gray-200">
-        <CardHeader>
-          <CardTitle>Inventory Levels vs Reorder Points</CardTitle>
-          <CardDescription>Current stock compared to calculated reorder levels</CardDescription>
-        </CardHeader>
-        <CardContent className="h-[350px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={reorderPredictions}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-              <XAxis dataKey="itemName" axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
-              <Tooltip
-                cursor={{ fill: '#F3F4F6' }}
-                contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}
-              />
-              <Legend />
-              <Bar name="Current Stock" dataKey="currentStock" fill="#10B981" radius={[4, 4, 0, 0]} />
-              <Bar name="Reorder Level" dataKey="reorderLevel" fill="#F59E0B" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
     </div>
   );
 }

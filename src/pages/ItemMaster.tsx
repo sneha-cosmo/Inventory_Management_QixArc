@@ -4,6 +4,8 @@ import {
   Barcode,
   FolderArchive,
   Printer,
+  Package,
+  Search,
   Trash2,
   UploadCloud,
   X
@@ -48,6 +50,7 @@ export default function ItemMasterPage({
   currentUser,
   searchQuery,
   onClearSearch,
+  onSearchChange,
   onUpdateStock,
   onAddItem,
   onBulkImport,
@@ -65,6 +68,7 @@ export default function ItemMasterPage({
   currentUser: Staff;
   searchQuery: string;
   onClearSearch: () => void;
+  onSearchChange: (query: string) => void;
   onUpdateStock: (id: string, stock: number) => void;
   onAddItem: (item: InventoryItem) => void;
   onBulkImport: React.ComponentProps<typeof BulkImportModal>['onImportComplete'];
@@ -187,29 +191,58 @@ export default function ItemMasterPage({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {searchQuery && (
-            <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-100 px-4 py-2 rounded-xl">
-              <span className="text-sm font-medium text-indigo-700">
-                {language === 'ta' ? 'வடிகட்டப்பட்டது:' : 'Filtering by:'}{' '}
-                <span className="font-bold">{searchQuery}</span>
-              </span>
-              <button
-                onClick={onClearSearch}
-                className="ml-2 p-1 hover:bg-indigo-100 rounded-full text-indigo-600"
+    <div className="inv-inventory">
+      <section className="inv-inventory-banner" aria-labelledby="item-master-title">
+        <div className="inv-inventory-heading">
+          <div>
+            <h2 id="item-master-title"><Package size={24} aria-hidden="true" /> {tText('Item Master List', language)}</h2>
+            <p>{tText('Manage your item master, SKUs, and categories.', language)}</p>
+          </div>
+          <div className="inv-inventory-primary">
+          {canEdit ? (
+            <Button
+              onClick={() => setImportOpen(true)}
+              variant="outline"
+              className="inv-import-button"
+            >
+              <UploadCloud className="mr-2 h-4 w-4 text-indigo-600" /> {language === 'ta' ? 'இறக்குமதி' : 'Import'}
+            </Button>
+          ) : (
+            <div title={editTooltip} className="relative group inline-block">
+              <Button
+                variant="outline"
+                disabled
+                className="rounded-xl border-dashed border-slate-300 text-slate-400 cursor-not-allowed opacity-60"
               >
-                <X size={14} />
-              </button>
+                <UploadCloud className="mr-2 h-4 w-4" /> {language === 'ta' ? 'இறக்குமதி' : 'Import'}
+              </Button>
+              <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
+                {editTooltip}
+              </div>
             </div>
           )}
+          <AddItemDialog onAdd={onAddItem} categories={categories} currentUser={currentUser} language={language} />
+          </div>
+        </div>
+        <div className="inv-inventory-filters">
+          <div className="inv-inventory-search">
+            <Search size={17} aria-hidden="true" />
+            <input type="search" aria-label={language === 'ta' ? 'பொருட்களைத் தேடு' : 'Search items'}
+              placeholder={language === 'ta' ? 'பொருட்களைத் தேடு…' : 'Search by item, SKU or barcode…'}
+              value={searchQuery} onChange={event => onSearchChange(event.target.value)} />
+            {searchQuery && (
+              <button type="button" onClick={onClearSearch} aria-label={language === 'ta' ? 'தேடலை அழி' : 'Clear search'}>
+                <X size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
           <Button
             type="button"
+            aria-pressed={onlyOutdatedGst}
             variant={onlyOutdatedGst ? 'default' : 'outline'}
             size="sm"
             onClick={() => setOnlyOutdatedGst(prev => !prev)}
-            className={`rounded-xl text-xs font-semibold ${
+            className={`inv-gst-filter rounded-xl text-xs font-semibold ${
               onlyOutdatedGst
                 ? 'bg-amber-600 hover:bg-amber-700 text-white'
                 : outdatedGstCount > 0
@@ -221,7 +254,29 @@ export default function ItemMasterPage({
             {language === 'ta' ? 'காலாவதியான GST விகிதம்' : 'Outdated GST rate'} ({outdatedGstCount})
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+      </section>
+
+      <BulkImportModal
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        inventory={inventory}
+        categories={categories}
+        warehouses={warehouses}
+        currentUser={currentUser}
+        language={language}
+        developerToolsEnabled={developerToolsEnabled}
+        taxSettings={taxSettings}
+        onImportComplete={onBulkImport}
+      />
+
+
+      <Card className="inv-inventory-card">
+        <CardHeader className="inv-inventory-tools">
+          <div>
+            <CardTitle>{language === 'ta' ? 'பொருட்கள்' : 'Items'}</CardTitle>
+            <CardDescription>{GST_ACCOUNTANT_CONFIRMATION_NOTE}</CardDescription>
+          </div>
+          <div className="inv-inventory-bulk">
           {exportGate.allowed ? (
             <>
               <Button
@@ -271,52 +326,9 @@ export default function ItemMasterPage({
             </div>
           )}
 
-          {canEdit ? (
-            <Button
-              onClick={() => setImportOpen(true)}
-              variant="outline"
-              className="border-indigo-200 text-indigo-700 hover:bg-indigo-50 hover:text-indigo-800 rounded-xl font-bold shadow-2xs"
-            >
-              <UploadCloud className="mr-2 h-4 w-4 text-indigo-600" /> {language === 'ta' ? 'இறக்குமதி' : 'Import'}
-            </Button>
-          ) : (
-            <div title={editTooltip} className="relative group inline-block">
-              <Button
-                variant="outline"
-                disabled
-                className="rounded-xl border-dashed border-slate-300 text-slate-400 cursor-not-allowed opacity-60"
-              >
-                <UploadCloud className="mr-2 h-4 w-4" /> {language === 'ta' ? 'இறக்குமதி' : 'Import'}
-              </Button>
-              <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover:block z-50 w-64 p-2 bg-slate-900 text-white text-[11px] rounded-lg shadow-lg text-center pointer-events-none">
-                {editTooltip}
-              </div>
-            </div>
-          )}
-          <AddItemDialog onAdd={onAddItem} categories={categories} currentUser={currentUser} language={language} />
-          <BulkImportModal
-            open={importOpen}
-            onOpenChange={setImportOpen}
-            inventory={inventory}
-            categories={categories}
-            warehouses={warehouses}
-            currentUser={currentUser}
-            language={language}
-            developerToolsEnabled={developerToolsEnabled}
-            taxSettings={taxSettings}
-            onImportComplete={onBulkImport}
-          />
-        </div>
-      </div>
-
-      <Card className="shadow-sm border-gray-200">
-        <CardHeader>
-          <CardTitle>{tText('Item Master List', language)}</CardTitle>
-          <CardDescription>
-            {tText('Manage your item master, SKUs, and categories.', language)} {GST_ACCOUNTANT_CONFIRMATION_NOTE}
-          </CardDescription>
+          </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="inv-inventory-table">
           <Table>
             <TableHeader>
               <TableRow>
@@ -329,8 +341,8 @@ export default function ItemMasterPage({
                     className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                   />
                 </TableHead>
-                <TableHead>{tText('SKU / Barcode', language)}</TableHead>
                 <TableHead>{tText('Item Name', language)}</TableHead>
+                <TableHead>{tText('SKU / Barcode', language)}</TableHead>
                 <TableHead>{tText('Category', language)}</TableHead>
                 <TableHead>{language === 'ta' ? 'GST விகிதம்' : 'GST Rate'}</TableHead>
                 <TableHead>{language === 'ta' ? 'தற்போதைய இருப்பு' : 'Stock Level'}</TableHead>
@@ -362,6 +374,9 @@ export default function ItemMasterPage({
                           className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                         />
                       </TableCell>
+                      <TableCell className="inv-product-name">
+                        <span><Package size={17} aria-hidden="true" /></span>{item.name}
+                      </TableCell>
                       <TableCell>
                         <div className="space-y-1">
                           <p className="font-mono text-xs text-gray-500">{item.sku}</p>
@@ -371,7 +386,6 @@ export default function ItemMasterPage({
                           />
                         </div>
                       </TableCell>
-                      <TableCell className="font-medium">{item.name}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className="bg-gray-50">
                           {categories.find(c => c.id === item.categoryId)?.name || 'Uncategorized'}
@@ -445,6 +459,9 @@ export default function ItemMasterPage({
               )}
             </TableBody>
           </Table>
+          <div className="inv-inventory-count">
+            {filteredInventory.length.toLocaleString()} / {inventory.length.toLocaleString()} {language === 'ta' ? 'பொருட்கள்' : 'items'}
+          </div>
         </CardContent>
       </Card>
 

@@ -372,9 +372,9 @@ export default function CategorySalesPanel({
             <div className="h-80 w-full text-xs font-sans">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={categoryAggregates} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                  <XAxis dataKey="name" stroke="#94A3B8" fontSize={9} tickLine={false} />
-                  <YAxis yAxisId="left" stroke="#4F46E5" fontSize={9} tickLine={false} tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e3eafa" />
+                  <XAxis dataKey="name" stroke="#526683" fontSize={9} tickLine={false} />
+                  <YAxis yAxisId="left" stroke="#145af0" fontSize={9} tickLine={false} tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`} />
                   <YAxis yAxisId="right" orientation="right" stroke="#14B8A6" fontSize={9} tickLine={false} />
                   <Tooltip 
                     contentStyle={{ backgroundColor: '#1E293B', color: '#F1F5F9', borderRadius: '12px' }}
@@ -385,7 +385,7 @@ export default function CategorySalesPanel({
                   />
                   <Legend wrapperStyle={{ fontSize: '10px' }} />
                   
-                  <Bar yAxisId="left" dataKey="revenue" name="Category Revenue" fill="#4F46E5" radius={[6, 6, 0, 0]} maxBarSize={35} />
+                  <Bar yAxisId="left" dataKey="revenue" name="Category Revenue" fill="#145af0" radius={[6, 6, 0, 0]} maxBarSize={35} />
                   <Bar yAxisId="right" dataKey="volume" name="Dispatched Volume" fill="#14B8A6" radius={[6, 6, 0, 0]} maxBarSize={35} />
                 </BarChart>
               </ResponsiveContainer>

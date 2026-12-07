@@ -28,7 +28,7 @@ export function UpdateStockDialog({
       <DialogTrigger render={<Button variant="outline" size="sm" className="text-indigo-600 border-indigo-200 hover:bg-indigo-50" />}>
         Adjust Stock
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[400px]">
+      <DialogContent className="inv-stage-one-dialog sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle>Update Stock: {item.name}</DialogTitle>
           <DialogDescription>

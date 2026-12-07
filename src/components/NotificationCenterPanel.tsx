@@ -226,7 +226,7 @@ export const NotificationCenterPanel: React.FC<NotificationCenterPanelProps> = (
       {isOpen && (
         <div
           ref={panelRef}
-          className="absolute right-0 mt-2 w-[390px] sm:w-[480px] bg-white rounded-3xl shadow-2xl border border-slate-200/80 z-50 flex flex-col overflow-hidden animate-scale-in"
+          className="inv-notification-panel absolute right-0 mt-2 w-[390px] sm:w-[480px] bg-white rounded-3xl shadow-2xl border border-slate-200/80 z-50 flex flex-col overflow-hidden animate-scale-in"
           style={{ maxHeight: '82vh' }}
         >
           {/* Panel Header */}

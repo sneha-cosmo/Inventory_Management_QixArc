@@ -421,50 +421,58 @@ export default function FinancialReportsPage({
         </div>
 
         {/* Sub Navigation Tabs */}
-        <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50 w-full md:w-auto">
+        <div className="inv-segments">
           <button 
+            aria-pressed={activeSubTab === 'pnl'}
             onClick={() => setActiveSubTab('pnl')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'pnl' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" /> Profit & Loss
           </button>
           <button 
+            aria-pressed={activeSubTab === 'margins'}
             onClick={() => setActiveSubTab('margins')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'margins' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <Layers className="w-3.5 h-3.5" /> Product Margins
           </button>
           <button 
+            aria-pressed={activeSubTab === 'customers'}
             onClick={() => setActiveSubTab('customers')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'customers' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <Users className="w-3.5 h-3.5" /> Customer Value
           </button>
           <button 
+            aria-pressed={activeSubTab === 'variance'}
             onClick={() => setActiveSubTab('variance')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'variance' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <ArrowRightLeft className="w-3.5 h-3.5" /> Production Variances
           </button>
           <button 
+            aria-pressed={activeSubTab === 'production_history'}
             onClick={() => setActiveSubTab('production_history')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'production_history' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <History className="w-3.5 h-3.5" /> Historical Analytics
           </button>
           <button 
+            aria-pressed={activeSubTab === 'valuation'}
             onClick={() => setActiveSubTab('valuation')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'valuation' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <Briefcase className="w-3.5 h-3.5" /> FIFO Valuation
           </button>
           <button 
+            aria-pressed={activeSubTab === 'forecasting'}
             onClick={() => setActiveSubTab('forecasting')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'forecasting' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
             <Sparkles className="w-3.5 h-3.5" /> Sales Forecasting
           </button>
           <button 
+            aria-pressed={activeSubTab === 'categories'}
             onClick={() => setActiveSubTab('categories')}
             className={`flex-1 md:flex-initial px-4 py-1.5 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${activeSubTab === 'categories' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
           >
@@ -658,25 +666,25 @@ export default function FinancialReportsPage({
               <CardContent>
                 <div className="h-48 w-full mt-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={revenueVsCostChartData} margin={{ left: -10, right: 5, top: 5, bottom: 5 }}>
+                    <AreaChart data={revenueVsCostChartData} margin={{ left: 4, right: 5, top: 5, bottom: 5 }}>
                       <defs>
                         <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#4F46E5" stopOpacity={0.15}/>
-                          <stop offset="95%" stopColor="#4F46E5" stopOpacity={0.01}/>
+                          <stop offset="5%" stopColor="#145af0" stopOpacity={0.15}/>
+                          <stop offset="95%" stopColor="#145af0" stopOpacity={0.01}/>
                         </linearGradient>
                         <linearGradient id="colorNet" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="#10B981" stopOpacity={0.15}/>
                           <stop offset="95%" stopColor="#10B981" stopOpacity={0.01}/>
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                      <XAxis dataKey="month" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
-                      <YAxis tickLine={false} style={{ fontSize: '9px' }} width={35} stroke="#94A3B8" />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e3eafa" />
+                      <XAxis dataKey="month" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#526683" />
+                      <YAxis tickLine={false} style={{ fontSize: '9px' }} width={45} stroke="#526683" />
                       <Tooltip 
                         contentStyle={{ borderRadius: '8px', border: '1px solid #E2E8F0', padding: '8px', fontSize: '10px' }}
                       />
                       <Legend style={{ fontSize: '9px' }} />
-                      <Area type="monotone" dataKey="Revenue" stroke="#4F46E5" fillOpacity={1} fill="url(#colorRev)" strokeWidth={2} />
+                      <Area type="monotone" dataKey="Revenue" stroke="#145af0" fillOpacity={1} fill="url(#colorRev)" strokeWidth={2} />
                       <Area type="monotone" dataKey="Net Profit" stroke="#10B981" fillOpacity={1} fill="url(#colorNet)" strokeWidth={2} />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -824,10 +832,10 @@ export default function FinancialReportsPage({
               <CardContent>
                 <div className="h-52 w-full mt-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={productMarginChartData} margin={{ left: -10, right: 5, top: 10, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                      <XAxis dataKey="name" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#94A3B8" />
-                      <YAxis tickLine={false} style={{ fontSize: '9px' }} width={25} stroke="#94A3B8" label={{ value: 'Margin %', angle: -90, position: 'insideLeft', style: { fontSize: '8px', fill: '#94A3B8' } }} />
+                    <BarChart data={productMarginChartData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e3eafa" />
+                      <XAxis dataKey="name" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#526683" />
+                      <YAxis tickLine={false} style={{ fontSize: '9px' }} width={41} stroke="#526683" label={{ value: 'Margin %', angle: -90, position: 'insideLeft', style: { fontSize: '8px', fill: '#94A3B8' } }} />
                       <Tooltip 
                         content={({ active, payload }) => {
                           if (active && payload && payload.length) {
@@ -842,7 +850,7 @@ export default function FinancialReportsPage({
                           return null;
                         }}
                       />
-                      <Bar dataKey="Margin %" fill="#4F46E5" radius={[4, 4, 0, 0]} barSize={25}>
+                      <Bar dataKey="Margin %" fill="#145af0" radius={[4, 4, 0, 0]} barSize={25}>
                         {productMarginChartData.map((entry, index) => {
                           const marginVal = entry['Margin %'];
                           const barColor = marginVal <= 15 ? '#F59E0B' : marginVal >= 40 ? '#10B981' : '#4F46E5';

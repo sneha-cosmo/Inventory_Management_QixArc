@@ -383,17 +383,17 @@ export default function EasyTaxFilingPanel({
       {/* Top Banner & Title */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex flex-wrap items-center gap-2 mb-1">
             <div className="p-2 bg-indigo-50 rounded-xl text-indigo-600">
               <Receipt className="w-6 h-6" />
             </div>
-            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+            <h2 className="min-w-0 flex-[1_1_12rem] text-xl font-bold tracking-tight text-slate-900">
               {language === 'ta' ? "ஜிஎஸ்டி போர்டல் & எளிதான வரி தாக்கல்" : "GST Portal & Easy Tax Filing"}
             </h2>
             <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">
               <CheckCircle2 className="w-3 h-3 mr-1" /> {LOCALES[language].gstr1Structure}
             </Badge>
-            <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
+            <Badge variant="outline" className="h-auto max-w-full whitespace-normal bg-amber-50 text-amber-800 border-amber-300 text-xs">
               {LOCALES[language].notCertifiedNotice}
             </Badge>
           </div>
@@ -553,8 +553,9 @@ export default function EasyTaxFilingPanel({
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="inv-panel-tabs">
         <button
+          aria-pressed={activeSubTab === 'summary'}
           onClick={() => setActiveSubTab('summary')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             activeSubTab === 'summary' 
@@ -565,6 +566,7 @@ export default function EasyTaxFilingPanel({
           {language === 'ta' ? "அடுக்கு சுருக்கம் (Slabs)" : "Tax Slab Breakdown"}
         </button>
         <button
+          aria-pressed={activeSubTab === 'b2b'}
           onClick={() => setActiveSubTab('b2b')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             activeSubTab === 'b2b' 
@@ -575,6 +577,7 @@ export default function EasyTaxFilingPanel({
           B2B Supplies ({totals.b2bCount})
         </button>
         <button
+          aria-pressed={activeSubTab === 'b2c'}
           onClick={() => setActiveSubTab('b2c')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             activeSubTab === 'b2c' 
@@ -585,6 +588,7 @@ export default function EasyTaxFilingPanel({
           B2C Small/Large ({totals.b2cCount})
         </button>
         <button
+          aria-pressed={activeSubTab === 'hsn'}
           onClick={() => setActiveSubTab('hsn')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             activeSubTab === 'hsn' 
@@ -595,6 +599,7 @@ export default function EasyTaxFilingPanel({
           HSN Summary Table 12 ({hsnSummary.length})
         </button>
         <button
+          aria-pressed={activeSubTab === 'itc'}
           onClick={() => setActiveSubTab('itc')}
           className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
             activeSubTab === 'itc' 

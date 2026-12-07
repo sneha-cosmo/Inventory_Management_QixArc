@@ -70,7 +70,7 @@ export default function AdjustmentsPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
+      <div className="inv-operation-bar justify-end">
         <Dialog open={open && canAdjust} onOpenChange={(val) => { if (canAdjust) setOpen(val); }}>
           {canAdjust ? (
             <DialogTrigger render={<Button className="bg-indigo-600 text-white rounded-xl font-bold" />}>
