@@ -21,6 +21,7 @@ interface Props {
   onAudit?: MatchAudit;
   onBack: () => void;
   onOpenPurchase: (id: string) => void;
+  initialInvoiceOrder?: string;
 }
 
 const empty: ThreeWayMatch[] = [];
@@ -49,12 +50,13 @@ function Status({ state }: { state: ThreeWayMatch['status'] }) {
   return <Badge className={statusStyle[state]}>{state}</Badge>;
 }
 
-function MatchDetails({ match, logs, user, onAudit, onOpenPurchase }: {
+function MatchDetails({ match, logs, user, onAudit, onOpenPurchase, showBills }: {
   match: ThreeWayMatch;
   logs: readonly AuditLog[];
   user?: Staff;
   onAudit?: MatchAudit;
   onOpenPurchase: Props['onOpenPurchase'];
+  showBills: boolean;
 }) {
   const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
@@ -131,7 +133,7 @@ function MatchDetails({ match, logs, user, onAudit, onOpenPurchase }: {
               </li>)}
             </ul> : <p className="mt-2 text-sm text-muted-foreground">No linked goods-receipt audit events.</p>}
           </details>
-          <details className="rounded-xl border border-border p-3">
+          <details className="rounded-xl border border-border p-3" open={showBills || undefined}>
             <summary className="cursor-pointer font-semibold">Open supplier bills ({match.invoices.length})</summary>
             {match.invoices.length ? <ul className="mt-2 space-y-2 text-sm">
               {match.invoices.map((invoice, index) => {
@@ -178,11 +180,11 @@ function MatchDetails({ match, logs, user, onAudit, onOpenPurchase }: {
   );
 }
 
-export default function ThreeWayMatching({ orders, invoices, suppliers, inventory, auditLogs, user, onAudit, onBack, onOpenPurchase }: Props) {
+export default function ThreeWayMatching({ orders, invoices, suppliers, inventory, auditLogs, user, onAudit, onBack, onOpenPurchase, initialInvoiceOrder }: Props) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All statuses');
   const [toleranceInput, setToleranceInput] = useState('0.01');
-  const [selectedKey, setSelectedKey] = useState<string | undefined>();
+  const [selectedKey, setSelectedKey] = useState(initialInvoiceOrder);
   const canView = canViewThreeWayMatch(user);
   const tolerance = parseMatchTolerance(toleranceInput);
   const matches = useMemo(() => canView && tolerance !== undefined
@@ -250,7 +252,7 @@ export default function ThreeWayMatching({ orders, invoices, suppliers, inventor
           </ul> : <p className="py-4 text-sm text-muted-foreground">No purchase documents meet these filters.</p>)}
         </CardContent>
       </Card>
-      {selected && <MatchDetails key={selected.key} match={selected} logs={auditLogs} user={user}
+      {selected && <MatchDetails key={selected.key} match={selected} logs={auditLogs} user={user} showBills={initialInvoiceOrder === selected.key}
         onAudit={onAudit} onOpenPurchase={onOpenPurchase} />}
     </section>
   );
