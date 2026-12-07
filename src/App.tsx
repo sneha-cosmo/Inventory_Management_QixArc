@@ -29,6 +29,7 @@ import { INITIAL_STAFF, INITIAL_AUDIT_LOGS } from './constants';
 import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
 import { canViewRiskInbox } from './rules/riskInboxAccess';
+import { canViewCustomerIntelligence } from './rules/customerIntelligenceAccess';
 import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
 import { BackupSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
@@ -48,6 +49,7 @@ import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const DashboardPage = lazyWithRetry(() => import('./pages/Dashboard'));
 const AnalyticsPage = lazyWithRetry(() => import('./pages/Analytics'));
+const CustomerIntelligencePage = lazyWithRetry(() => import('./pages/CustomerIntelligence'));
 const ItemMasterPage = lazyWithRetry(() => import('./pages/ItemMaster'));
 const WarehousesPage = lazyWithRetry(() => import('./pages/Warehouses'));
 const BranchSyncPage = lazyWithRetry(() => import('./pages/BranchSync'));
@@ -227,6 +229,7 @@ function AppInner({
 
   const t = LOCALES[language];
   const showRiskInbox = canViewRiskInbox(currentUser);
+  const showCustomerIntelligence = canViewCustomerIntelligence(currentUser);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -299,6 +302,15 @@ function AppInner({
             icon={<BarChart3 size={18} />}
             label={t.analytics}
           />
+
+          {showCustomerIntelligence && (
+            <NavButton
+              active={activeTab === 'customer_intelligence'}
+              onClick={() => handleTabChange('customer_intelligence')}
+              icon={<Users size={18} />}
+              label="Customer Intelligence"
+            />
+          )}
 
           <p className="inv-nav-group">Inventory</p>
           <NavButton
@@ -436,6 +448,7 @@ function AppInner({
               {activeTab === 'planning' && t.productPlanning}
               {activeTab === 'consumption' && t.actualConsumption}
               {activeTab === 'reports' && t.analyticsReports}
+              {activeTab === 'customer_intelligence' && showCustomerIntelligence && 'Customer Intelligence'}
               {activeTab === 'warehouses' && t.warehouseManagement}
               {activeTab === 'branch_sync' && t.branchSync}
               {activeTab === 'adjustments' && t.inventoryAdjustments}
@@ -455,6 +468,7 @@ function AppInner({
               {activeTab === 'planning' && t.enterPlannedItems}
               {activeTab === 'consumption' && t.recordActualQuantities}
               {activeTab === 'reports' && t.detailedBreakdownOfCost}
+              {activeTab === 'customer_intelligence' && showCustomerIntelligence && 'Review purchase history, payment risk, and customer segments'}
               {activeTab === 'warehouses' && t.trackStockAcross}
               {activeTab === 'branch_sync' && t.trackStockAcross}
               {activeTab === 'adjustments' && t.recordStockCorrections}
@@ -846,6 +860,21 @@ function AppInner({
                   addAuditLog={addAuditLog}
                   language={language}
                   onSimulateSwitchUser={setCurrentStaffId}
+                />
+              )}
+
+              {activeTab === 'customer_intelligence' && showCustomerIntelligence && (
+                <CustomerIntelligencePage
+                  customers={customers}
+                  salesOrders={salesOrders}
+                  invoices={invoices}
+                  payments={payments}
+                  inventory={inventory}
+                  warehouses={warehouses}
+                  taxSettings={taxSettings}
+                  language={language}
+                  currentUser={currentUser}
+                  now={now}
                 />
               )}
 
