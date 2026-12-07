@@ -34,19 +34,25 @@ import {
   AreaChart,
   Area
 } from 'recharts';
-import { InventoryItem, ProductionOrder, PurchaseOrder, SalesOrder, Customer, VarianceAnalysis, Batch, Category, Staff } from '../types';
+import { InventoryItem, ProductionOrder, PurchaseOrder, SalesOrder, Customer, VarianceAnalysis, Batch, Category, Staff, Invoice, Payment, Supplier } from '../types';
 import { Language } from '../locales';
-import { AuditLogWriter } from '../rules/permissions';
+import { AuditLogWriter, can } from '../rules/permissions';
 import FifoValuationPanel from './FifoValuationPanel';
 import SalesForecastingPanel from './SalesForecastingPanel';
 import CategorySalesPanel from './CategorySalesPanel';
+import CashFlowForecastPanel from './CashFlowForecastPanel';
 import ProductionReorderHistoryPanel from './ProductionReorderHistoryPanel';
 import { History } from 'lucide-react';
 
 interface FinancialReportsPageProps {
   inventory: InventoryItem[];
   salesOrders: SalesOrder[];
+  invoices: Invoice[];
+  payments: Payment[];
+  now: Date;
+  lastSavedAt: string | null;
   purchaseOrders: PurchaseOrder[];
+  suppliers: Supplier[];
   orders: ProductionOrder[];
   customers: Customer[];
   varianceAnalysis: VarianceAnalysis[];
@@ -62,7 +68,12 @@ interface FinancialReportsPageProps {
 export default function FinancialReportsPage({
   inventory,
   salesOrders,
+  invoices,
+  payments,
+  now,
+  lastSavedAt,
   purchaseOrders,
+  suppliers,
   orders,
   customers,
   varianceAnalysis,
@@ -75,7 +86,9 @@ export default function FinancialReportsPage({
   onApplyAdaptiveSettings = () => {}
 }: FinancialReportsPageProps) {
   const [period, setPeriod] = useState<'all' | 'last30' | 'q1' | 'ytd'>('all');
-  const [activeSubTab, setActiveSubTab] = useState<'pnl' | 'margins' | 'customers' | 'variance' | 'production_history' | 'valuation' | 'forecasting' | 'categories'>('pnl');
+  const [selectedSubTab, setActiveSubTab] = useState<'pnl' | 'margins' | 'customers' | 'variance' | 'production_history' | 'valuation' | 'forecasting' | 'categories' | 'cash_flow'>('pnl');
+  const canViewCashFlow = can(currentUser, 'viewFinancials') && can(currentUser, 'viewReports');
+  const activeSubTab = selectedSubTab === 'cash_flow' && !canViewCashFlow ? 'pnl' : selectedSubTab;
   const [sortField, setSortField] = useState<'revenue' | 'margin' | 'volume'>('revenue');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
 
@@ -380,16 +393,16 @@ export default function FinancialReportsPage({
   return (
     <div className="space-y-6 text-[#1A1A1A]">
       {/* Simulation Info Warning Banner */}
-      <div className="bg-amber-50/50 border border-amber-100 p-4 rounded-3xl flex items-start gap-3">
+      {activeSubTab !== 'cash_flow' && <div className="bg-amber-50/50 border border-amber-100 p-4 rounded-3xl flex items-start gap-3">
         <Sparkles className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
         <div className="text-xs text-amber-900 leading-relaxed">
           <span className="font-bold">FINANCIAL STATEMENTS REPORT:</span> Real-time profitability, Cost of Goods Sold (COGS), and operating margins are calculated dynamically below. Every purchase order status, manufacturing actual consumption rate, and completed sales invoice instantly updates the general ledger!
         </div>
-      </div>
+      </div>}
 
       {/* Header period control panel */}
       <div className="flex flex-col md:flex-row justify-between items-center bg-white border border-gray-200 rounded-3xl p-4 gap-4 shadow-sm">
-        <div className="flex items-center gap-2">
+        {activeSubTab !== 'cash_flow' && <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-indigo-600" />
           <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Accounting Period:</span>
           <div className="flex bg-slate-100 p-1 rounded-2xl border border-slate-200/50">
@@ -418,7 +431,7 @@ export default function FinancialReportsPage({
               Year to Date
             </button>
           </div>
-        </div>
+        </div>}
 
         {/* Sub Navigation Tabs */}
         <div className="inv-segments">
@@ -478,11 +491,18 @@ export default function FinancialReportsPage({
           >
             <Layers className="w-3.5 h-3.5" /> Category Reports
           </button>
+          {canViewCashFlow && (
+            <button type="button" aria-pressed={activeSubTab === 'cash_flow'}
+              onClick={() => setActiveSubTab('cash_flow')}
+              className="flex flex-1 items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-bold md:flex-initial">
+              <DollarSign className="w-3.5 h-3.5" /> Cash Flow Forecast
+            </button>
+          )}
         </div>
       </div>
 
       {/* Dynamic Summary Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      {activeSubTab !== 'cash_flow' && <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm space-y-2 relative overflow-hidden">
           <div className="flex justify-between items-start">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Gross Revenue</span>
@@ -530,7 +550,7 @@ export default function FinancialReportsPage({
             </Badge>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* --- Tab 1: P&L Statement --- */}
       {activeSubTab === 'pnl' && (
@@ -1142,6 +1162,19 @@ export default function FinancialReportsPage({
         <SalesForecastingPanel 
           inventory={inventory}
           salesOrders={salesOrders}
+        />
+      )}
+
+      {activeSubTab === 'cash_flow' && canViewCashFlow && (
+        <CashFlowForecastPanel
+          invoices={invoices}
+          payments={payments}
+          salesOrders={salesOrders}
+          customers={customers}
+          purchaseOrders={purchaseOrders}
+          suppliers={suppliers}
+          now={now}
+          lastSavedAt={lastSavedAt}
         />
       )}
 

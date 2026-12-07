@@ -820,8 +820,13 @@ function AppInner({
               {activeTab === 'reports' && (
                 <AnalyticsPage
                   inventory={inventory}
+                  invoices={invoices}
+                  payments={payments}
+                  now={now}
+                  lastSavedAt={persistence.lastSavedAt}
                   salesOrders={salesOrders}
                   purchaseOrders={purchaseOrders}
+                  suppliers={suppliers}
                   orders={orders}
                   customers={customers}
                   varianceAnalysis={varianceAnalysis}
