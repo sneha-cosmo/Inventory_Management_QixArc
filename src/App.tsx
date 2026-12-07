@@ -13,6 +13,7 @@ import {
   BarChart3,
   Layers,
   ShieldCheck,
+  ShieldAlert,
   ArrowLeftRight,
   Clock,
   Users,
@@ -27,6 +28,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_STAFF, INITIAL_AUDIT_LOGS } from './constants';
 import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
+import { canViewRiskInbox } from './rules/riskInboxAccess';
 import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
 import { BackupSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
@@ -59,6 +61,7 @@ const PlanningPage = lazyWithRetry(() => import('./pages/Planning'));
 const ConsumptionPage = lazyWithRetry(() => import('./pages/Consumption'));
 const StaffPage = lazyWithRetry(() => import('./pages/Staff'));
 const AuditLogsPage = lazyWithRetry(() => import('./pages/AuditLogs'));
+const RiskInboxPage = lazyWithRetry(() => import('./pages/RiskInbox'));
 const SelfTestPage = lazyWithRetry(() => import('./pages/SelfTest'));
 const DataBackupPage = lazyWithRetry(() => import('./pages/DataBackup'));
 const LazyAddItemDialog = lazyWithRetry(() =>
@@ -223,6 +226,7 @@ function AppInner({
   } = store;
 
   const t = LOCALES[language];
+  const showRiskInbox = canViewRiskInbox(currentUser);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -383,6 +387,14 @@ function AppInner({
             icon={<ShieldCheck size={18} />}
             label={t.auditLogs}
           />
+          {showRiskInbox && (
+            <NavButton
+              active={activeTab === 'risk_inbox'}
+              onClick={() => handleTabChange('risk_inbox')}
+              icon={<ShieldAlert size={18} />}
+              label="Risk Inbox"
+            />
+          )}
           {currentUser.role === 'admin' && (
             <>
               <NavButton
@@ -433,6 +445,7 @@ function AppInner({
               {activeTab === 'billing' && t.billingPayments}
               {activeTab === 'staff' && t.staffRolePermissions}
               {activeTab === 'audit' && t.systemAuditLogs}
+              {activeTab === 'risk_inbox' && 'Risk Inbox'}
               {activeTab === 'dead_damaged' && t.deadStockDamagedGoods}
               {activeTab === 'data_backup' && t.dataBackupNav}
               {activeTab === 'self_test' && 'Rules Diagnostic Self-Test (/self-test)'}
@@ -451,6 +464,7 @@ function AppInner({
               {activeTab === 'billing' && t.manageInvoices}
               {activeTab === 'staff' && t.configurePermissions}
               {activeTab === 'audit' && t.reviewAllSystem}
+              {activeTab === 'risk_inbox' && 'Review unusual activity and its supporting records'}
               {activeTab === 'dead_damaged' && t.agedObsoleteStock}
               {activeTab === 'data_backup' && t.dataBackupSubtitle}
               {activeTab === 'self_test' && 'Live verification of business formulas, FIFO valuation, GST calculations, and safety rules'}
@@ -802,6 +816,20 @@ function AppInner({
 
               {activeTab === 'audit' && (
                 <AuditLogsPage logs={auditLogs} language={language} />
+              )}
+
+              {activeTab === 'risk_inbox' && (
+                <RiskInboxPage
+                  inventory={inventory}
+                  adjustments={adjustments}
+                  salesOrders={salesOrders}
+                  purchaseOrders={purchaseOrders}
+                  invoices={invoices}
+                  auditLogs={auditLogs}
+                  suppliers={suppliers}
+                  currentUser={currentUser}
+                  now={now}
+                />
               )}
 
               {activeTab === 'staff' && (
