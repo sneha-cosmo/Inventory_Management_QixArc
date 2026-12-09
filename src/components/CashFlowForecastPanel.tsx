@@ -8,6 +8,7 @@ import {
   buildCashFlowForecast, cashFlowScenarios, type ForecastGrouping, type ForecastHorizon, type ForecastScenario
 } from '../rules/cashFlowForecast';
 import { formatCurrency } from '../rules/valuation';
+import { Language, LOCALES } from '../locales';
 
 interface CashFlowForecastPanelProps {
   invoices: readonly Invoice[];
@@ -18,6 +19,7 @@ interface CashFlowForecastPanelProps {
   suppliers: readonly Supplier[];
   now: Date;
   lastSavedAt: string | null;
+  language?: Language;
 }
 
 interface InvoiceEvidenceRow {
@@ -130,8 +132,9 @@ function InvoiceEvidence({ title, rows, payable }: { title: string; rows: Invoic
 }
 
 export default function CashFlowForecastPanel({
-  invoices, payments, salesOrders, customers, purchaseOrders, suppliers, now, lastSavedAt
+  invoices, payments, salesOrders, customers, purchaseOrders, suppliers, now, lastSavedAt, language = 'en'
 }: CashFlowForecastPanelProps) {
+  const t = LOCALES[language];
   const [horizon, setHorizon] = useState<ForecastHorizon>(30);
   const [grouping, setGrouping] = useState<ForecastGrouping>('weekly');
   const [scenario, setScenario] = useState<ForecastScenario>('baseline');
@@ -234,19 +237,56 @@ export default function CashFlowForecastPanel({
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4" aria-live="polite">
-        {metrics.map(metric => (
-          <Card key={metric.label}>
-            <CardHeader>
-              <CardTitle className="text-sm">{metric.label}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="break-words text-lg font-bold tabular-nums text-slate-900">{amountLabel(metric.value)}</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{metric.description}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {forecast.outflows === null ? (
+        <div className="space-y-3" aria-live="polite">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">{t['analytics.cashFlow.moneyComingIn']}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="break-words text-lg font-bold tabular-nums text-slate-900">
+                  {amountLabel(forecast.projectedReceipts)}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Estimated receipts under the selected scenario (scheduled due-date collections: {amountLabel(forecast.scheduledReceipts)}).
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">{t['analytics.cashFlow.moneyGoingOut']}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="break-words text-lg font-bold tabular-nums text-slate-900">
+                  {amountLabel(forecast.outflows)}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {t['analytics.cashFlow.moneyGoingOutEmpty']}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+          <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+            {t['analytics.cashFlow.supplierUnavailableNote']}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 xl:grid-cols-4" aria-live="polite">
+          {metrics.map(metric => (
+            <Card key={metric.label}>
+              <CardHeader>
+                <CardTitle className="text-sm">{metric.label}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="break-words text-lg font-bold tabular-nums text-slate-900">{amountLabel(metric.value)}</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{metric.description}</p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -314,9 +354,11 @@ export default function CashFlowForecastPanel({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader><CardTitle>Coverage and reliability</CardTitle></CardHeader>
-        <CardContent className="space-y-2 text-sm leading-relaxed text-slate-700">
+      <details className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-800">
+          {t['analytics.cashFlow.coverageTitle']}
+        </summary>
+        <div className="space-y-2 border-t border-slate-100 px-4 py-3 text-sm leading-relaxed text-slate-700">
           <p>Opening and closing cash are unavailable. Operating expenses, bank balances, and obligations without a recorded supplier invoice are outside the available data. Overdue supplier balances are shown as due now.</p>
           <p>
             {coverage.invoiceRecords} invoice records loaded. {coverage.openReceivables} open customer balances and {coverage.openPayables} open supplier balances included in the review.
@@ -344,8 +386,8 @@ export default function CashFlowForecastPanel({
           {coverage.balanceDisagreements > 0 && (
             <p>{coverage.balanceDisagreements} recorded invoice paid amounts differed from linked payments as of the calculation date. Linked payments take precedence where the balance is usable.</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </details>
 
       <InvoiceEvidence title="Customer invoice sources" rows={evidence.receivables} />
       <InvoiceEvidence title="Supplier invoice sources" rows={evidence.payables} payable />

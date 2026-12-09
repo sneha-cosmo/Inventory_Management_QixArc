@@ -15,11 +15,14 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { InventoryItem, Batch, PurchaseOrder } from '../types';
+import { Language } from '../locales';
+import { AdvancedSection } from './analytics/AdvancedSection';
 
 interface FifoValuationPanelProps {
   inventory: InventoryItem[];
   batches: Batch[];
   purchaseOrders: PurchaseOrder[];
+  language?: Language;
 }
 
 // Fallback pricing index so every item has a realistic, beautiful initial cost rate!
@@ -35,7 +38,8 @@ const DEFAULT_ITEM_COST_RATES: Record<string, number> = {
 export default function FifoValuationPanel({
   inventory,
   batches,
-  purchaseOrders
+  purchaseOrders,
+  language = 'en'
 }: FifoValuationPanelProps) {
   // Allow interactive overrides for purchase unit cost rates
   const [costOverrides, setCostOverrides] = useState<Record<string, number>>({});
@@ -433,54 +437,6 @@ export default function FifoValuationPanel({
                   )}
                 </div>
 
-                {/* FIFO Simulation tool */}
-                <div className="pt-4 border-t border-slate-100 space-y-3">
-                  <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-150/40">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2 font-sans flex items-center gap-1">
-                      <Gauge size={12} className="text-indigo-600" /> Interactive FIFO Sell-Out Simulator
-                    </span>
-                    <p className="text-[10px] text-slate-400 leading-relaxed mb-3">Model how an upcoming sales dispatch would consume these chronological batches.</p>
-                    
-                    <div className="flex gap-2 items-center">
-                      <div className="flex-1">
-                        <Input 
-                          type="number" 
-                          placeholder="Deduction quantity..." 
-                          value={simulationQty} 
-                          onChange={e => setSimulationQty(e.target.value)}
-                          className="h-8 rounded-lg text-xs"
-                        />
-                      </div>
-                      <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mr-1">
-                        {selectedItemData.unit}
-                      </span>
-                    </div>
-
-                    {/* Simulation output */}
-                    <div className="mt-3 space-y-1.5 pt-2 border-t border-slate-100">
-                      {simulatedFifoAllocation.map(simRow => (
-                        <div key={simRow.batchId} className="flex justify-between items-center text-[10px] py-1 border-b border-dashed border-slate-100 last:border-0">
-                          <span className="font-mono text-slate-700">{simRow.batchNumber}</span>
-                          <span className="flex items-center gap-1.5">
-                            {simRow.state === 'depleted' && (
-                              <Badge className="bg-red-50 text-red-700 border-red-100 text-[8px] py-0 px-1 font-bold">DEPLETED</Badge>
-                            )}
-                            {simRow.state === 'partial' && (
-                              <Badge className="bg-amber-50 text-amber-700 border-amber-100 text-[8px] py-0 px-1 font-bold">PARTIAL</Badge>
-                            )}
-                            {simRow.state === 'untouched' && (
-                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[8px] py-0 px-1 font-bold">STABLE</Badge>
-                            )}
-                            <span className="font-mono font-bold text-slate-900">
-                              {simRow.remainingAfterDeduction} {selectedItemData.unit}
-                            </span>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
               </CardContent>
             </Card>
           ) : (
@@ -488,6 +444,81 @@ export default function FifoValuationPanel({
               Select an inventory line item from the ledger to view its chronological FIFO lot pile.
             </div>
           )}
+        </div>
+
+      </div>
+
+      {/* Collapsed Advanced Tools: FIFO Sell-Out Simulator & Revaluation Ledger Trace */}
+      <AdvancedSection
+        language={language}
+        description="Interactive FIFO Sell-Out Simulator, Revaluation Ledger Trace"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* FIFO Simulation tool */}
+          <Card className="shadow-xs border-gray-200 bg-white">
+            <CardHeader className="pb-3 border-b border-gray-100">
+              <CardTitle className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                <Gauge size={13} className="text-indigo-600" /> Interactive FIFO Sell-Out Simulator
+              </CardTitle>
+              <CardDescription className="text-[11px] text-slate-500">
+                Model how an upcoming sales dispatch would consume these chronological batches.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3 text-xs">
+              {selectedItemData ? (
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-150/40">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs font-extrabold text-[#111827]">{selectedItemData.name}</span>
+                    <span className="text-[10px] font-mono font-bold text-[#2563EB]">
+                      Total: {selectedItemData.totalQuantity} {selectedItemData.unit}
+                    </span>
+                  </div>
+
+                  <div className="flex gap-2 items-center">
+                    <div className="flex-1">
+                      <Input
+                        type="number"
+                        placeholder="Deduction quantity..."
+                        value={simulationQty}
+                        onChange={e => setSimulationQty(e.target.value)}
+                        className="h-8 rounded-lg text-xs"
+                      />
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest mr-1">
+                      {selectedItemData.unit}
+                    </span>
+                  </div>
+
+                  {/* Simulation output */}
+                  <div className="mt-3 space-y-1.5 pt-2 border-t border-slate-100">
+                    {simulatedFifoAllocation.map(simRow => (
+                      <div key={simRow.batchId} className="flex justify-between items-center text-[10px] py-1 border-b border-dashed border-slate-100 last:border-0">
+                        <span className="font-mono text-slate-700">{simRow.batchNumber}</span>
+                        <span className="flex items-center gap-1.5">
+                          {simRow.state === 'depleted' && (
+                            <Badge className="bg-red-50 text-red-700 border-red-100 text-[8px] py-0 px-1 font-bold">DEPLETED</Badge>
+                          )}
+                          {simRow.state === 'partial' && (
+                            <Badge className="bg-amber-50 text-amber-700 border-amber-100 text-[8px] py-0 px-1 font-bold">PARTIAL</Badge>
+                          )}
+                          {simRow.state === 'untouched' && (
+                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[8px] py-0 px-1 font-bold">STABLE</Badge>
+                          )}
+                          <span className="font-mono font-bold text-slate-900">
+                            {simRow.remainingAfterDeduction} {selectedItemData.unit}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-6 bg-slate-50 rounded-2xl text-center text-slate-400 italic text-xs">
+                  Select an inventory line item from the ledger above to simulate FIFO depletion.
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {/* Audit logger feed */}
           <Card className="shadow-xs border-gray-200 bg-slate-900 text-slate-50 relative overflow-hidden flex flex-col h-64">
@@ -505,8 +536,7 @@ export default function FifoValuationPanel({
             </CardContent>
           </Card>
         </div>
-
-      </div>
+      </AdvancedSection>
 
     </div>
   );

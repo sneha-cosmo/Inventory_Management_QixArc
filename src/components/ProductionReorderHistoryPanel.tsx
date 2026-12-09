@@ -40,6 +40,7 @@ import { Language } from '../locales';
 import { guardAction, AuditLogWriter } from '../rules/permissions';
 import { useActionGate } from '../hooks/useInventoryStore';
 import { notify } from '../utils/toastBus';
+import { AdvancedSection } from './analytics/AdvancedSection';
 
 export interface ProductionHistoryRecord {
   id: string;
@@ -76,6 +77,7 @@ interface ProductionReorderHistoryPanelProps {
   addAuditLog?: AuditLogWriter;
   adaptiveSettings: Record<string, number>;
   onApplyAdaptiveSettings: (settings: Record<string, number>) => void;
+  viewMode?: 'full' | 'past_runs' | 'advanced_only';
 }
 
 // Dynamically generated high-fidelity seeded historical production runs (last 5 months relative to Clock)
@@ -148,7 +150,8 @@ export default function ProductionReorderHistoryPanel({
   currentUser,
   addAuditLog,
   adaptiveSettings,
-  onApplyAdaptiveSettings
+  onApplyAdaptiveSettings,
+  viewMode = 'full'
 }: ProductionReorderHistoryPanelProps) {
   const resetLogsGate = useActionGate(currentUser, 'resetProductionLogs', language);
   const logProdGate = useActionGate(currentUser, 'logProductionRun', language);
@@ -157,25 +160,34 @@ export default function ProductionReorderHistoryPanel({
   const deleteReorderGate = useActionGate(currentUser, 'deleteReorderRecord', language);
   const adaptiveGate = useActionGate(currentUser, 'toggleAdaptiveMultipliers', language);
 
-  // Local active panel division ('production' or 'predictions' or 'closed_loop')
-  const [activeTab, setActiveTab] = useState<'production' | 'predictions' | 'adaptive'>('production');
+  // Local active panel division ('production' or 'predictions' or 'adaptive')
+  const [activeTab, setActiveTab] = useState<'production' | 'predictions' | 'adaptive'>(
+    viewMode === 'advanced_only' ? 'predictions' : 'production'
+  );
+  // Active tab inside collapsed Advanced section for past_runs mode
+  const [advancedSubTab, setAdvancedSubTab] = useState<'predictions' | 'adaptive'>('predictions');
+  const [confirmingReset, setConfirmingReset] = useState(false);
 
   // Load and store historical production entries to localStorage for client-side persistence
   const [productionHistory, setProductionHistory] = useState<ProductionHistoryRecord[]>(() => {
+    if (typeof localStorage === 'undefined') return DEFAULT_PRODUCTION_HISTORY;
     const saved = localStorage.getItem('inventory_production_history');
     return saved ? JSON.parse(saved) : DEFAULT_PRODUCTION_HISTORY;
   });
 
   const [reorderHistory, setReorderHistory] = useState<ReorderHistoryRecord[]>(() => {
+    if (typeof localStorage === 'undefined') return DEFAULT_REORDER_HISTORY;
     const saved = localStorage.getItem('inventory_reorder_history');
     return saved ? JSON.parse(saved) : DEFAULT_REORDER_HISTORY;
   });
 
   useEffect(() => {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem('inventory_production_history', JSON.stringify(productionHistory));
   }, [productionHistory]);
 
   useEffect(() => {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem('inventory_reorder_history', JSON.stringify(reorderHistory));
   }, [reorderHistory]);
 
@@ -200,17 +212,20 @@ export default function ProductionReorderHistoryPanel({
   // Item filter for details
   const [filterItemId, setFilterItemId] = useState<string>('all');
 
-  // Reset utilities
+  // Reset utilities (two-step inline confirmation without browser confirm())
   const handleResetData = () => {
     if (!guardAction({ user: currentUser, action: 'resetProductionLogs', addAuditLog, language })) {
       return;
     }
-    if (window.confirm('Are you sure you want to restore the history logs database back to its factory default prefilled historical points?')) {
-      setProductionHistory(DEFAULT_PRODUCTION_HISTORY);
-      setReorderHistory(DEFAULT_REORDER_HISTORY);
-      onApplyAdaptiveSettings({});
-      addAuditLog?.('Factory Reset Logs', 'ProductionHistory', 'ALL', 'Restored production and reorder history logs to factory defaults.');
+    if (!confirmingReset) {
+      setConfirmingReset(true);
+      return;
     }
+    setProductionHistory(DEFAULT_PRODUCTION_HISTORY);
+    setReorderHistory(DEFAULT_REORDER_HISTORY);
+    onApplyAdaptiveSettings({});
+    setConfirmingReset(false);
+    addAuditLog?.('Factory Reset Logs', 'ProductionHistory', 'ALL', 'Restored production and reorder history logs to factory defaults.');
   };
 
   // Add Production Run Handler
@@ -558,93 +573,191 @@ export default function ProductionReorderHistoryPanel({
   };
 
 
+  const showProductionSection = viewMode === 'past_runs' || (viewMode === 'full' && activeTab === 'production');
+  const effectiveAdvancedTab: 'predictions' | 'adaptive' =
+    viewMode === 'past_runs'
+      ? advancedSubTab
+      : activeTab === 'adaptive'
+        ? 'adaptive'
+        : 'predictions';
+
+  const switchToAdaptive = () => {
+    if (viewMode === 'past_runs') {
+      setAdvancedSubTab('adaptive');
+    } else {
+      setActiveTab('adaptive');
+    }
+  };
+
+  const resetControl = (
+    <div className="flex items-center gap-2 flex-shrink-0">
+      <Button
+        onClick={handleResetData}
+        disabled={!resetLogsGate.allowed}
+        title={!resetLogsGate.allowed ? resetLogsGate.reason : undefined}
+        variant="outline"
+        size="xs"
+        className={`text-[10px] h-8.5 font-bold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+          confirmingReset
+            ? 'text-red-700 border-red-300 bg-red-50 hover:bg-red-100'
+            : 'text-slate-500 border-slate-200 hover:bg-slate-55'
+        }`}
+      >
+        <RotateCcw size={12} className="mr-1" />
+        {confirmingReset ? 'Confirm Reset Logs' : 'Factory Reset Logs'}
+      </Button>
+      {confirmingReset && (
+        <Button
+          onClick={() => setConfirmingReset(false)}
+          variant="outline"
+          size="xs"
+          className="text-[10px] h-8.5 font-bold text-slate-500 border-slate-200 rounded-xl cursor-pointer"
+        >
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
+
+  const productFilterControl = (
+    <div className="flex items-center gap-2">
+      <ClipboardList className="w-4 h-4 text-indigo-600" />
+      <span className="text-xs font-bold text-slate-700 uppercase tracking-wider select-none">Filtered Product:</span>
+      <select
+        value={filterItemId}
+        onChange={(e) => setFilterItemId(e.target.value)}
+        className="text-xs h-8.5 border border-slate-200 bg-slate-50 font-bold px-3 py-1 cursor-pointer text-slate-700 rounded-xl outline-hidden focus:border-indigo-500 transition-all font-sans"
+      >
+        <option value="all">All Raw Materials</option>
+        {inventory.map(item => (
+          <option key={item.id} value={item.id}>{item.name}</option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const advancedTabBar = (
+    <div className="flex bg-slate-100 p-0.5 rounded-2xl border border-slate-200/50 w-full md:w-auto">
+      <button
+        type="button"
+        onClick={() => (viewMode === 'past_runs' ? setAdvancedSubTab('predictions') : setActiveTab('predictions'))}
+        className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${effectiveAdvancedTab === 'predictions' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
+      >
+        <TrendingUp className="w-3.5 h-3.5" /> Reorder Fit & Errors
+      </button>
+
+      <button
+        type="button"
+        onClick={switchToAdaptive}
+        className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${effectiveAdvancedTab === 'adaptive' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
+      >
+        <Zap className="w-3.5 h-3.5 text-amber-500" /> Closed-Loop Optimizer
+        {activeAdaptiveModifiersCount > 0 && (
+          <span className="bg-amber-500 text-white font-mono font-black text-[9px] w-4.5 h-4.5 flex items-center justify-center rounded-full">
+            {activeAdaptiveModifiersCount}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-6 text-[#1A1A1A]">
-      
-      {/* Smart diagnostic advice banner */}
-      <div className="bg-slate-50 border border-slate-200 p-4.5 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-start gap-3">
-          <History className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-              Closed-Loop Historical Analytics Hub
-              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[10px] font-extrabold uppercase py-0 active-none select-none">
-                Live Optimizer Loaded
-              </Badge>
-            </h5>
-            <p className="text-[11px] text-slate-500 leading-relaxed max-w-3xl">
-              Compare forecasted costs against actual production receipts to isolate variances and measure reorder prediction accuracies. Calibrate safety stock models dynamically based on actual historic consumption errors to mitigate stockout risks.
-            </p>
+      {viewMode === 'full' && (
+        <>
+          {/* Smart diagnostic advice banner */}
+          <div className="bg-slate-50 border border-slate-200 p-4.5 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+            <div className="flex items-start gap-3">
+              <History className="w-5 h-5 text-indigo-600 flex-shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                  Closed-Loop Historical Analytics Hub
+                  <Badge className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[10px] font-extrabold uppercase py-0 active-none select-none">
+                    Live Optimizer Loaded
+                  </Badge>
+                </h5>
+                <p className="text-[11px] text-slate-500 leading-relaxed max-w-3xl">
+                  Compare forecasted costs against actual production receipts to isolate variances and measure reorder prediction accuracies. Calibrate safety stock models dynamically based on actual historic consumption errors to mitigate stockout risks.
+                </p>
+              </div>
+            </div>
+            <div className="self-end md:self-center">
+              {resetControl}
+            </div>
+          </div>
+
+          {/* Main filter, layout tabs, actions */}
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white border border-gray-200 rounded-3xl p-4 gap-4 shadow-sm">
+            {productFilterControl}
+
+            {/* Local segment navigation tabs */}
+            <div className="flex bg-slate-100 p-0.5 rounded-2xl border border-slate-200/50 w-full md:w-auto">
+              <button 
+                type="button"
+                onClick={() => setActiveTab('production')}
+                className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'production' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
+              >
+                <Coins className="w-3.5 h-3.5" /> Production Runs Costing
+              </button>
+              
+              <button 
+                type="button"
+                onClick={() => setActiveTab('predictions')}
+                className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'predictions' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
+              >
+                <TrendingUp className="w-3.5 h-3.5" /> Reorder Fit & Errors
+              </button>
+              
+              <button 
+                type="button"
+                onClick={() => setActiveTab('adaptive')}
+                className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'adaptive' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-500" /> Closed-Loop Optimizer
+                {activeAdaptiveModifiersCount > 0 && (
+                  <span className="bg-amber-500 text-white font-mono font-black text-[9px] w-4.5 h-4.5 flex items-center justify-center rounded-full">
+                    {activeAdaptiveModifiersCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {viewMode === 'past_runs' && (
+        <div className="flex flex-wrap justify-between items-center bg-white border border-gray-200 rounded-3xl p-4 gap-3 shadow-sm">
+          {productFilterControl}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => setShowAddProd(!showAddProd)}
+              disabled={!logProdGate.allowed}
+              title={!logProdGate.allowed ? logProdGate.reason : undefined}
+              size="xs"
+              className="px-3 h-8.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-xs font-bold rounded-xl border border-indigo-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Plus size={12} className="mr-1" /> {showAddProd ? 'Close Form' : 'Log Production'}
+            </Button>
+            {resetControl}
           </div>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
-          <Button 
-            onClick={handleResetData}
-            disabled={!resetLogsGate.allowed}
-            title={!resetLogsGate.allowed ? resetLogsGate.reason : undefined}
-            variant="outline" 
-            size="xs"
-            className="text-[10px] h-8.5 font-bold text-slate-500 border-slate-200 hover:bg-slate-55 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <RotateCcw size={12} className="mr-1" /> Factory Reset Logs
-          </Button>
-        </div>
-      </div>
+      )}
 
-      {/* Main filter, layout tabs, actions */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white border border-gray-200 rounded-3xl p-4 gap-4 shadow-sm">
-        
-        {/* Item filter select */}
-        <div className="flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-indigo-600" />
-          <span className="text-xs font-bold text-slate-700 uppercase tracking-wider select-none">Filtered Product:</span>
-          <select
-            value={filterItemId}
-            onChange={(e) => setFilterItemId(e.target.value)}
-            className="text-xs h-8.5 border border-slate-200 bg-slate-50 font-bold px-3 py-1 cursor-pointer text-slate-700 rounded-xl outline-hidden focus:border-indigo-500 transition-all font-sans"
-          >
-            <option value="all">All Raw Materials</option>
-            {inventory.map(item => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
+      {viewMode === 'advanced_only' && (
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-2 border-b border-slate-100">
+          {productFilterControl}
+          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+            {advancedTabBar}
+            {resetControl}
+          </div>
         </div>
-
-        {/* Local segment navigation tabs */}
-        <div className="flex bg-slate-100 p-0.5 rounded-2xl border border-slate-200/50 w-full md:w-auto">
-          <button 
-            onClick={() => setActiveTab('production')}
-            className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'production' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
-          >
-            <Coins className="w-3.5 h-3.5" /> Production Runs Costing
-          </button>
-          
-          <button 
-            onClick={() => setActiveTab('predictions')}
-            className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'predictions' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" /> Reorder Fit & Errors
-          </button>
-          
-          <button 
-            onClick={() => setActiveTab('adaptive')}
-            className={`flex-1 md:flex-initial px-4.5 py-1.5 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${activeTab === 'adaptive' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-indigo-600'}`}
-          >
-            <Zap className="w-3.5 h-3.5 animate-pulse text-amber-500" /> Closed-Loop Optimizer
-            {activeAdaptiveModifiersCount > 0 && (
-              <span className="bg-amber-500 text-white font-mono font-black text-[9px] w-4.5 h-4.5 flex items-center justify-center rounded-full">
-                {activeAdaptiveModifiersCount}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
+      )}
 
 
       {/* ========================================================
           PANEL 1: PRODUCTION RUNS COSTING HISTORICAL ANALYTICS
           ======================================================== */}
-      {activeTab === 'production' && (
+      {showProductionSection && (
         <div className="space-y-6">
           
           {/* Production KPI statistics bar */}
@@ -692,10 +805,10 @@ export default function ProductionReorderHistoryPanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className={viewMode === 'past_runs' ? 'space-y-6' : 'grid grid-cols-1 lg:grid-cols-3 gap-6'}>
             
             {/* Chart: Planned vs Actual Costs timeline */}
-            <Card className="shadow-sm border-gray-200 bg-white lg:col-span-2">
+            <Card className={`shadow-sm border-gray-200 bg-white ${viewMode === 'past_runs' ? '' : 'lg:col-span-2'}`}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-xs font-bold text-slate-850 uppercase tracking-wider flex items-center gap-1.5">
                   <Activity className="w-4 h-4 text-indigo-600" />
@@ -732,9 +845,11 @@ export default function ProductionReorderHistoryPanel({
               </CardContent>
             </Card>
 
-            <div className="space-y-6 lg:col-span-1">
+            {(viewMode === 'full' || showAddProd) && (
+            <div className={viewMode === 'past_runs' ? 'space-y-6' : 'space-y-6 lg:col-span-1'}>
               
-              {/* Item-wise Average Variance Bar Chart */}
+              {/* Item-wise Average Variance Bar Chart (shown only in legacy full mode; omitted in merged past_runs view so there is one chart) */}
+              {viewMode === 'full' && (
               <Card className="shadow-sm border-gray-200 bg-white">
                 <CardHeader className="pb-1">
                   <CardTitle className="text-xs font-bold text-slate-850 uppercase tracking-wider flex items-center gap-1.5 font-sans">
@@ -767,6 +882,7 @@ export default function ProductionReorderHistoryPanel({
                   </div>
                 </CardContent>
               </Card>
+              )}
 
               {/* Add production run button/form trigger */}
               <Card className="shadow-sm border-gray-200 bg-white">
@@ -876,6 +992,7 @@ export default function ProductionReorderHistoryPanel({
               </Card>
 
             </div>
+            )}
 
           </div>
 
@@ -955,11 +1072,371 @@ export default function ProductionReorderHistoryPanel({
         </div>
       )}
 
+      {/* Collapsed Advanced Section for past_runs mode: Reorder Fit & Errors + Closed-Loop Optimizer */}
+      {viewMode === 'past_runs' && (
+        <AdvancedSection
+          language={language}
+          description="Reorder Fit & Errors, Closed-Loop Optimizer"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {advancedTabBar}
+          </div>
+          {advancedSubTab === 'predictions' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm space-y-2 relative overflow-hidden">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">Evaluated Cycles</span>
+                  <h3 className="text-2xl font-black text-slate-800">{predictionAccuracyStats.n} Reorders</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">Historical predictions back-tested</p>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm space-y-2 relative overflow-hidden">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">Core Prediction Fit Accuracy</span>
+                  <h3 className="text-2xl font-black text-emerald-600 font-sans">{predictionAccuracyStats.overallAccuracyPercent}%</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">Unified Mean Absolute Fit score</p>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm space-y-2 relative overflow-hidden">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">Mean Absolute Error (MAE)</span>
+                  <h3 className="text-2xl font-black text-indigo-600 font-mono">{predictionAccuracyStats.meanAbsoluteError} units</h3>
+                  <p className="text-[10px] text-slate-500 font-medium">Average distance from subsequent actuals</p>
+                </div>
+
+                <div className="bg-white border border-gray-200 rounded-3xl p-5 shadow-sm space-y-2 relative overflow-hidden">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">Forecasting Bias Index</span>
+                  <h3 className={`text-2xl font-black ${predictionAccuracyStats.trackingSignalBias > 2 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    {predictionAccuracyStats.trackingSignalBias > 0 ? `+${predictionAccuracyStats.trackingSignalBias}` : predictionAccuracyStats.trackingSignalBias}
+                  </h3>
+                  <div className="flex items-center gap-1">
+                    {predictionAccuracyStats.trackingSignalBias > 1 ? (
+                      <>
+                        <TrendingUp size={12} className="text-amber-500" />
+                        <span className="text-[10px] text-amber-700 font-bold">Historically Under-ordering (Stockout Risk)</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={12} className="text-emerald-500" />
+                        <span className="text-[10px] text-emerald-600 font-bold">Safe stable bias balance (conservative stock)</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {predictionAccuracyStats.underPredictedCount > predictionAccuracyStats.overPredictedCount && (
+                <div className="bg-amber-50 border border-amber-200 p-4 rounded-3xl flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+                  <div className="text-xs text-amber-900 leading-relaxed">
+                    <span className="font-extrabold">SYSTEMIC UNDER-ORDERING RISK DETECTED:</span> Historical analysis shows past reorder predictions under-estimated actual material needs significantly (<span className="font-bold text-red-650">{predictionAccuracyStats.underPredictedCount} out of {predictionAccuracyStats.n}</span> evaluated cycles). The factory is exposed to production downtime and sudden supplier delays. Adjust safety stock margins instantly in the <span className="underline font-bold cursor-pointer" onClick={switchToAdaptive}>Closed-Loop Optimizer tab</span>.
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <Card className="shadow-sm border-gray-200 bg-white lg:col-span-2">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-xs font-bold text-slate-850 uppercase tracking-wider flex items-center gap-1.5">
+                      <Activity className="w-4 h-4 text-indigo-600" />
+                      Forecasted Reorder Qty vs subsequent actual Consumption
+                    </CardTitle>
+                    <CardDescription className="text-[10px] text-slate-500">
+                      Did predicted reorder parameters fulfill actual material volume demand subsequently drawn in lead times?
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="h-64 w-full mt-2 text-xs">
+                      {reorderChartData.length === 0 ? (
+                        <div className="h-full flex items-center justify-center text-slate-400">No predictions feedback logs found for selected filter constraints.</div>
+                      ) : (
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={reorderChartData} margin={{ left: 4, right: 5, top: 10, bottom: 5 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e3eafa" />
+                            <XAxis dataKey="date" style={{ fontSize: '9px', fontWeight: 'bold' }} stroke="#526683" />
+                            <YAxis tickLine={false} style={{ fontSize: '9px' }} width={35} stroke="#526683" />
+                            <Tooltip />
+                            <Legend wrapperStyle={{ fontSize: '10px' }} />
+                            <Bar dataKey="predicted" name="Predicted Reorder levels" fill="#99F6E4" radius={[4, 4, 0, 0]} maxBarSize={30} />
+                            <Bar dataKey="actual" name="Actual Consumption Drawn" fill="#818CF8" radius={[4, 4, 0, 0]} maxBarSize={30} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <div className="space-y-6 lg:col-span-1">
+                  <Card className="shadow-sm border-gray-200 bg-white">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5 font-sans">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                        Accuracy Diagnostics
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-1 text-xs">
+                      <div className="flex justify-between items-center py-1.5 border-b border-dashed border-slate-100">
+                        <span className="text-slate-500 font-medium">Evaluated Datapoints:</span>
+                        <span className="font-bold text-slate-800">{predictionAccuracyStats.n} records</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5 border-b border-dashed border-slate-100">
+                        <span className="text-slate-500 font-medium">Under-predicted occurrences:</span>
+                        <span className="font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-md">{predictionAccuracyStats.underPredictedCount} runs</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5 border-b border-dashed border-slate-100">
+                        <span className="text-slate-500 font-medium">Over-predicted occurrences:</span>
+                        <span className="font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-md">{predictionAccuracyStats.overPredictedCount} runs</span>
+                      </div>
+                      <div className="flex justify-between items-center py-1.5">
+                        <span className="text-slate-500 font-medium">Average demand distance error:</span>
+                        <span className="font-bold text-slate-705 font-mono">{predictionAccuracyStats.meanAbsoluteError} units mae</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="shadow-sm border-gray-200 bg-white">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between">
+                        <span>Add Predict Record</span>
+                        <Button
+                          onClick={() => setShowAddPredict(!showAddPredict)}
+                          disabled={!logReorderGate.allowed}
+                          title={!logReorderGate.allowed ? logReorderGate.reason : undefined}
+                          size="xs"
+                          className="px-2 h-7 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-lg border border-indigo-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <Plus size={10} className="mr-0.5" /> {showAddPredict ? 'Close Form' : 'Log Feedback'}
+                        </Button>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="pt-0">
+                      {showAddPredict && (
+                        <form onSubmit={handleAddReorderRecord} className="space-y-3.5 pt-2 text-xs">
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                              <Label className="text-[10px] font-bold text-slate-400 uppercase">Predict Date</Label>
+                              <Input type="date" value={predictDate} onChange={(e) => setPredictDate(e.target.value)} className="h-8.5 text-xs text-slate-705" required />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[10px] font-bold text-slate-450 uppercase">Item Sku</Label>
+                              <select value={predictItemId} onChange={(e) => setPredictItemId(e.target.value)} className="w-full h-8.5 bg-slate-50 border border-slate-200 rounded-lg px-2 text-xs text-slate-700 outline-hidden">
+                                {inventory.map(i => (
+                                  <option key={i.id} value={i.id}>{i.name}</option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <div className="space-y-1">
+                              <Label className="text-[9px] font-bold text-slate-400 uppercase">Stock</Label>
+                              <Input type="number" value={currentStock} onChange={(e) => setCurrentStock(e.target.value)} className="h-8 py-0 px-2 text-xs" required />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[9px] font-bold text-slate-400 uppercase font-sans">ReorderLvl</Label>
+                              <Input type="number" value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} className="h-8 py-0 px-2 text-xs" required />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[9px] font-bold text-slate-400 uppercase font-sans">Predicted Reorder</Label>
+                              <Input type="number" value={reorderQuantity} onChange={(e) => setReorderQuantity(e.target.value)} className="h-8 py-0 px-2 text-xs" required />
+                            </div>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[10px] font-bold text-indigo-900 uppercase">Actual subsequent Consumption observed</Label>
+                            <Input type="number" placeholder="What was consumed in subsequent cycle" value={actualCons} onChange={(e) => setActualCons(e.target.value)} className="h-8.5 text-xs border-indigo-250 font-bold" required />
+                          </div>
+                          <Button type="submit" size="xs" disabled={!logReorderGate.allowed} title={!logReorderGate.allowed ? logReorderGate.reason : undefined} className="w-full h-8.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                            Save Accuracy Audit
+                          </Button>
+                        </form>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+
+              <Card className="shadow-sm border-gray-200 bg-white">
+                <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-gray-50 flex-wrap gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-slate-800">Historical Reorders & Accuracy logs</CardTitle>
+                    <CardDescription className="text-xs text-slate-500 font-sans">Back-testing accuracy profiles of predictions compiled.</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="text-[10px]">Evaluations: {filteredReorderHistoryList.length}</Badge>
+                </CardHeader>
+                <CardContent className="p-0">
+                  {filteredReorderHistoryList.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-slate-400 font-medium">No reorders history logged.</div>
+                  ) : (
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead className="font-bold text-xs pl-6">ID / Month</TableHead>
+                          <TableHead className="font-bold text-xs">Product Details</TableHead>
+                          <TableHead className="font-bold text-xs text-right">Stock At Order Time</TableHead>
+                          <TableHead className="font-bold text-xs text-right">Predicted Reorder Qty</TableHead>
+                          <TableHead className="font-bold text-xs text-right">Actual material Consumption observed</TableHead>
+                          <TableHead className="font-bold text-xs text-center">Prediction Error Delta %</TableHead>
+                          <TableHead className="font-bold text-xs text-center pr-6">Action</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {filteredReorderHistoryList.map(record => (
+                          <TableRow key={record.id} className="hover:bg-slate-50/20 text-xs">
+                            <TableCell className="pl-6 py-3 font-semibold">
+                              <div className="text-slate-800 font-mono text-[10px]">{record.id}</div>
+                              <div className="text-[10px] text-gray-400 font-medium">{record.date}</div>
+                            </TableCell>
+                            <TableCell className="font-bold text-slate-750">{record.itemName}</TableCell>
+                            <TableCell className="text-right text-slate-500 font-mono">
+                              <div>{record.currentStock} units</div>
+                              <div className="text-[10px] text-gray-400">(Reorder trigger level: {record.reorderLevel})</div>
+                            </TableCell>
+                            <TableCell className="text-right text-indigo-600 font-bold font-mono">{record.reorderQuantity} units</TableCell>
+                            <TableCell className="text-right text-slate-800 font-bold font-mono">{record.actualConsumptionObserved} units</TableCell>
+                            <TableCell className="text-center py-2">
+                              <Badge className={`text-[10px] font-bold py-0.5 rounded-md border ${
+                                record.errorRate === 0
+                                  ? 'bg-slate-50 text-slate-700 border-slate-205'
+                                  : record.errorRate > 0
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}>
+                                {record.errorRate > 0 ? 'Under-predicted ' : 'Over-ordered '}
+                                {Math.abs(record.errorRate)}%
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-center pr-6">
+                              <Button
+                                onClick={() => handleDeleteReorderRecord(record.id)}
+                                disabled={!deleteReorderGate.allowed}
+                                title={!deleteReorderGate.allowed ? deleteReorderGate.reason : 'Delete reorder record'}
+                                variant="outline"
+                                size="xs"
+                                className="p-1 h-7 text-red-500 border-red-100 hover:bg-red-50 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                <Trash2 size={12} />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
+          {advancedSubTab === 'adaptive' && (
+            <div className="space-y-6">
+              <div className="bg-indigo-950 p-6 rounded-3xl text-zinc-50 relative overflow-hidden flex flex-col md:flex-row justify-between items-start md:items-center gap-6 shadow-md border border-indigo-900 border-b-indigo-950">
+                <div className="space-y-2.5 z-10 max-w-2xl">
+                  <span className="text-[10px] font-bold font-mono text-indigo-400 uppercase tracking-widest flex items-center gap-1.5">
+                    <Zap size={11} className="text-amber-400" /> Dynamic Closed-loop Reorder feedback optimizer
+                  </span>
+                  <h4 className="text-lg font-bold text-white header-tight leading-6">Evaluate Past Consumptions to Correct Future Reorder Targets</h4>
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    If the factory historically under-predicts a raw material's demand, raw reserves sink below thresholds, provoking emergency sourcing cost overruns. Our Closed-Loop Optimizer calculates individual standard deviation error factors, and calibrates Adaptive Safety Stock Multipliers to safeguard reserves from stockout risks.
+                  </p>
+                </div>
+                <div className="z-10 flex flex-col items-stretch sm:items-end flex-shrink-0 w-full sm:w-auto gap-2">
+                  <Button
+                    onClick={toggleAdaptiveSettings}
+                    disabled={!adaptiveGate.allowed}
+                    title={!adaptiveGate.allowed ? adaptiveGate.reason : undefined}
+                    className={`h-11 px-5 font-black text-xs uppercase cursor-pointer rounded-2xl transition hover:opacity-90 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+                      activeAdaptiveModifiersCount > 0
+                        ? 'bg-red-650 hover:bg-red-700 text-white border border-red-700'
+                        : 'bg-teal-500 hover:bg-teal-600 text-slate-900 font-sans border-t border-teal-400'
+                    }`}
+                  >
+                    {activeAdaptiveModifiersCount > 0 ? <>Disable Multipliers</> : <>Apply Adaptive Calibration</>}
+                  </Button>
+                  <span className="text-[10px] text-indigo-300 font-mono text-center sm:text-right font-medium">
+                    {activeAdaptiveModifiersCount > 0 ? 'Adaptive Settings Active' : 'Calibrated multipliers standby'}
+                  </span>
+                </div>
+              </div>
+
+              <Card className="shadow-sm border-gray-200 bg-white">
+                <CardHeader className="pb-3 border-b border-gray-50 flex flex-row items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-slate-850">Calculated Safety Stock Multiplexers</CardTitle>
+                    <CardDescription className="text-xs text-slate-500 font-sans">Review dynamic safety stock buffer multiplier recommendation calibrated based on past reorder demand deficits.</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="text-xs font-bold bg-indigo-50 text-indigo-700 border-indigo-150">Closed-Loop Matrix</Badge>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader className="bg-slate-50/70">
+                      <TableRow>
+                        <TableHead className="font-bold text-xs pl-6">Material Description</TableHead>
+                        <TableHead className="font-bold text-xs text-center">Historical Bias</TableHead>
+                        <TableHead className="font-bold text-xs text-center">Under-prediction Rate</TableHead>
+                        <TableHead className="font-bold text-xs text-center">Recommended Safety Stock Multiplier</TableHead>
+                        <TableHead className="font-bold text-xs">Adaptive Calib Status</TableHead>
+                        <TableHead className="font-bold text-xs pr-6">Deficit Reason / Multiplier Justification</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {inventory.map(item => {
+                        const stats = calculatedAdaptiveModifiers[item.id] || { recommendedMultiplier: 1.0, reason: 'Insufficient reorder history telemetry.', avgUnderPrediction: 0 };
+                        const isApplied = (adaptiveSettings[item.id] || 1.0) > 1.0;
+                        return (
+                          <TableRow key={item.id} className="hover:bg-slate-50/20 text-xs">
+                            <TableCell className="pl-6 py-3 font-extrabold text-slate-800">
+                              {item.name}
+                              <div className="text-[10px] text-gray-400 font-mono mt-0.5">{item.sku}</div>
+                            </TableCell>
+                            <TableCell className="text-center font-mono font-bold">
+                              {stats.avgUnderPrediction > 0 ? (
+                                <span className="text-red-500 text-[11px]">Under by +{stats.avgUnderPrediction}% avg</span>
+                              ) : (
+                                <span className="text-emerald-500 text-[11px]">Stable</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-center font-medium text-slate-500">
+                              {stats.avgUnderPrediction > 0 ? (
+                                <Badge className="bg-red-50 text-red-700 border-red-150 text-[10px]" variant="outline">Risk Warning</Badge>
+                              ) : (
+                                <Badge className="bg-emerald-50 text-emerald-800 border-emerald-150 text-[10px]" variant="outline">Low Risk</Badge>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {stats.recommendedMultiplier > 1.0 ? (
+                                <span className="text-slate-800 font-mono font-black text-sm bg-indigo-50/50 py-1.5 px-3 rounded-lg border border-indigo-100">
+                                  {stats.recommendedMultiplier}x
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 font-mono font-semibold py-1.5 px-3 rounded-lg border border-dashed border-slate-200">
+                                  1.00x Base
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="py-3">
+                              {isApplied ? (
+                                <Badge className="bg-teal-50 text-teal-800 border-teal-200 text-[10px] font-bold uppercase py-0.5">Applied (Active)</Badge>
+                              ) : (
+                                <Badge className="bg-slate-50 text-slate-550 border-slate-205 text-[10px] font-bold uppercase py-0.5" variant="outline">Standby (Bypassed)</Badge>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-slate-500 pr-6 text-[11px] font-medium leading-relaxed max-w-xs py-3">
+                              {stats.reason}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </AdvancedSection>
+      )}
+
 
       {/* ========================================================
           PANEL 2: REORDER HISTORICAL FIT & ACCURACY telemetries
           ======================================================== */}
-      {activeTab === 'predictions' && (
+      {viewMode !== 'past_runs' && activeTab === 'predictions' && (
         <div className="space-y-6">
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -1251,7 +1728,7 @@ export default function ProductionReorderHistoryPanel({
       {/* ========================================================
           PANEL 3: CLOSED-LOOP ADAPTIVE REORDER OPTIMIZER
           ======================================================== */}
-      {activeTab === 'adaptive' && (
+      {viewMode !== 'past_runs' && activeTab === 'adaptive' && (
         <div className="space-y-6">
 
           {/* Informative advice banner about closed-loop optimization */}
