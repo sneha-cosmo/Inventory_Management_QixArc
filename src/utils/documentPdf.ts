@@ -636,7 +636,7 @@ interface JsPdfWithAutoTable extends JsPdfInstance {
 
 type AutoTableFn = (doc: JsPdfInstance, options: AutoTableOptions) => void;
 
-async function loadPdfLibs(): Promise<{
+export async function loadPdfLibs(): Promise<{
   jsPDF: typeof JsPdfInstance;
   autoTable: AutoTableFn;
 }> {

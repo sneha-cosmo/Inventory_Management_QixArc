@@ -749,6 +749,7 @@ function AppInner({
                   onAddBatch={store.handleAddBatch}
                   onBulkImportBatches={store.handleBulkImportBatches}
                   onRecallBatch={store.handleRecallBatch}
+                  getTraceSnapshot={store.persistence.getCurrentSnapshot}
                   language={language}
                   now={now}
                 />

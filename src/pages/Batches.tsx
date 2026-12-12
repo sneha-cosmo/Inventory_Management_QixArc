@@ -31,6 +31,8 @@ import {
   TableRow
 } from '@/components/ui/table';
 import BatchImportModal from '../components/BatchImportModal';
+import BatchTraceabilityPanel from '../components/BatchTraceabilityPanel';
+import type { BackupSnapshot } from '../persistence/snapshot';
 import { Batch, InventoryItem, Staff, Warehouse } from '../types';
 import { Language } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
@@ -48,7 +50,8 @@ export default function BatchesPage({
   onRecallBatch,
   checkPermission,
   language = 'en',
-  now
+  now,
+  getTraceSnapshot
 }: {
   batches: Batch[];
   inventory: InventoryItem[];
@@ -60,6 +63,7 @@ export default function BatchesPage({
   checkPermission: (perm: keyof Staff['permissions']) => boolean;
   language?: Language;
   now?: Date;
+  getTraceSnapshot?: () => BackupSnapshot;
 }) {
   const effectiveNow = now ?? AppClock.getCurrentDate();
   const [open, setOpen] = useState(false);
@@ -192,6 +196,7 @@ export default function BatchesPage({
 
   return (
     <div className="space-y-6">
+      {getTraceSnapshot && <BatchTraceabilityPanel getSnapshot={getTraceSnapshot} user={currentUser} />}
       {stats.expiredUrgentCount > 0 && (
         <div className="flex items-center gap-3 bg-red-50 border border-red-200 text-red-900 p-4 rounded-2xl shadow-sm">
           <ShieldAlert className="w-5 h-5 text-red-600 flex-shrink-0 animate-bounce" />
