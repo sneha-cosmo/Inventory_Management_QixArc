@@ -1,4 +1,5 @@
 import type { Staff } from '../types';
+import { normalizePostingRecords, type PostingRecords } from '../persistence/postingRecords';
 import { buildSnapshot, deepClone, estimateSnapshotBytes, MAX_SNAPSHOT_BYTES, validateSnapshot, type BackupSnapshot, type PersistedStoreData } from '../persistence/snapshot';
 import type { SnapshotStorage } from '../persistence/snapshotStorage';
 import { createAuditEvent } from '../rules/audit';
@@ -10,7 +11,7 @@ import {
 } from '../rules/approvalWorkflow';
 
 type CollectionKey = {
-  [Key in keyof PersistedStoreData]-?: PersistedStoreData[Key] extends readonly unknown[] ? Key : never;
+  [Key in keyof PersistedStoreData]-?: NonNullable<PersistedStoreData[Key]> extends readonly unknown[] ? Key : never;
 }[keyof PersistedStoreData];
 
 export type ApprovalPostingKey = Exclude<CollectionKey, 'staff' | 'auditLogs'>;
@@ -76,6 +77,14 @@ function validatePostingResult(raw: unknown, policy: ApprovalPolicy, current: Ba
     !Object.hasOwn(current.data, key) || !Array.isArray(current.data[key as ApprovalPostingKey]) || !Array.isArray(value) ||
     !value.every(row => approvalObject(row)) || !isPostingJson(value))) {
     throw new ApprovalError('invalid', 'Posting attempted to update an unsupported snapshot collection.');
+  }
+  const posted = normalizePostingRecords(current.data);
+  for (const [key, value] of changes) {
+    if (!Object.hasOwn(posted, key)) continue;
+    const before = posted[key as keyof PostingRecords];
+    if (before.some((row, index) => JSON.stringify(row) !== JSON.stringify((value as unknown[])[index]))) {
+      throw new ApprovalError('invalid', 'Posting history can only be appended.');
+    }
   }
   if (changes.every(([key, value]) => JSON.stringify(current.data[key as ApprovalPostingKey]) === JSON.stringify(value))) {
     throw new ApprovalError('invalid', 'Posting must make a business change before recording an effect.');

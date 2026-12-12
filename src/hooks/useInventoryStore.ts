@@ -81,6 +81,8 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { normalizePostingRecords } from '../persistence/postingRecords';
+import { commitBackupMerge, commitBackupUndo } from '../services/backupTransactions';
 import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
 import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
@@ -95,13 +97,11 @@ import {
   BackupSnapshot,
   MergePlan,
   PersistedStoreData,
-  applyMergePlan,
   buildDefaultStockLevels,
   buildSnapshot,
   ensureUniqueId,
   estimateSnapshotBytes,
   nextSequenceId,
-  planMerge,
   serializeSnapshot
 } from '../persistence/snapshot';
 import {
@@ -127,11 +127,11 @@ export type MergeBackupResult =
   | { ok: true; plan: MergePlan; addedCount: number }
   | {
       ok: false;
-      reason: 'denied' | 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed';
+      reason: 'denied' | 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed' | 'conflict' | 'storage_failed' | 'mirror_failed';
       plan?: MergePlan;
     };
 
-export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' };
+export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' | 'conflict' | 'storage_failed' | 'mirror_failed' };
 
 export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' | 'risk_reviews_unavailable' };
 
@@ -159,16 +159,17 @@ function readBackupLocalStorage(): Record<string, string> {
   return out;
 }
 
-function writeBackupLocalStorage(map: Record<string, string>): void {
-  if (typeof window === 'undefined') return;
+function writeBackupLocalStorage(map: Record<string, string>): boolean {
+  if (typeof window === 'undefined') return true;
   try {
     for (const key of BACKUP_LOCAL_STORAGE_KEYS) {
       if (Object.prototype.hasOwnProperty.call(map, key) && typeof map[key] === 'string') {
         window.localStorage.setItem(key, map[key]);
-      }
+      } else window.localStorage.removeItem(key);
     }
+    return true;
   } catch {
-    // Ignore restricted storage access
+    return false;
   }
 }
 
@@ -325,6 +326,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   );
 
   const [approvalWorkflow, setApprovalWorkflow] = useState(options?.initialSnapshot?.data.approvalWorkflow);
+  const [postingRecords, setPostingRecords] = useState(() => normalizePostingRecords(initData));
   const businessData = useMemo<PersistedStoreData>(
     () => ({
       inventory,
@@ -342,6 +344,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       staff,
       auditLogs,
       ...(approvalWorkflow ? { approvalWorkflow } : {}),
+      ...postingRecords,
       ewayBills,
       stockLevels,
       transfers,
@@ -368,6 +371,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       staff,
       auditLogs,
       approvalWorkflow,
+      postingRecords,
       ewayBills,
       stockLevels,
       transfers,
@@ -387,6 +391,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const pendingSaveRef = useRef<boolean>(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingRef = useRef<boolean>(false);
+  const workspaceWriteRef = useRef(false);
   const skipNextAutoSaveRef = useRef<boolean>(false);
 
   const getCurrentSnapshot = useCallback((): BackupSnapshot => {
@@ -589,6 +594,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   };
 
   const checkActionGate = (action: ActionName): boolean => {
+    if (workspaceWriteRef.current) return false;
     return guardAction({
       user: currentUser,
       action,
@@ -1867,6 +1873,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setBatches(data.batches);
     setAuditLogs(data.auditLogs);
     setApprovalWorkflow(data.approvalWorkflow);
+    setPostingRecords(normalizePostingRecords(data));
     setEwayBills(data.ewayBills);
     setStockLevels(data.stockLevels);
     setTransfers(data.transfers);
@@ -1917,116 +1924,87 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     return { snapshot, json, filename };
   };
 
+  const publishCommittedSnapshot = (snapshot: BackupSnapshot, includeProtected: boolean) => {
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    pendingSaveRef.current = false;
+    skipNextAutoSaveRef.current = true;
+    revisionRef.current = snapshot.revision;
+    setCurrentRevision(snapshot.revision);
+    setLastSavedAt(snapshot.createdAt);
+    setLastSavedBytes(estimateSnapshotBytes(snapshot));
+    setStorageAvailable(true);
+    lastSavedPayloadRef.current = JSON.stringify(snapshot.data);
+    applyPersistedState(snapshot.data, includeProtected);
+  };
+
+  const backupFailure = (reason: 'conflict' | 'storage_failed' | 'mirror_failed') => {
+    if (reason === 'conflict') setMultiTabConflict(true);
+    notify({ variant: 'error', messageKey: reason === 'conflict' ? 'backup.persistConflict' :
+      reason === 'mirror_failed' ? 'backup.mirrorFailed' : 'backup.persistFailed' });
+  };
+
   const handleMergeBackup = async (
     incomingSnapshot: BackupSnapshot,
     mergeOptions?: { confirmedWithoutUndo?: boolean }
   ): Promise<MergeBackupResult> => {
     if (!checkActionGate('mergeBackup')) return { ok: false, reason: 'denied' };
-
-    const currentSnap = getCurrentSnapshot();
-    const plan = planMerge(currentSnap, incomingSnapshot);
-
-    if (plan.blockingErrors.length > 0) {
-      return { ok: false, reason: 'blocking_errors', plan };
+    if (isSavingRef.current || multiTabConflict) {
+      notify({ variant: 'warning', messageKey: 'backup.persistConflict' });
+      return { ok: false, reason: 'conflict' };
     }
-
-    const totalNew = plan.totalToAdd + plan.totalLocalStorageAdded;
-    if (totalNew === 0) {
-      return { ok: false, reason: 'nothing_to_add', plan };
-    }
-
-    let previousSaved = false;
+    isSavingRef.current = true;
+    workspaceWriteRef.current = true;
     try {
-      await storageRef.current.save(currentSnap, 'previous');
-      previousSaved = true;
-      setHasPreviousSnapshot(true);
-    } catch {
-      if (!mergeOptions?.confirmedWithoutUndo) {
-        return { ok: false, reason: 'previous_save_failed', plan };
+      const result = await commitBackupMerge(storageRef.current, getCurrentSnapshot(), incomingSnapshot, currentUser,
+        mergeOptions?.confirmedWithoutUndo);
+      if ('reason' in result) {
+        if (result.reason === 'conflict' || result.reason === 'storage_failed') backupFailure(result.reason);
+        return result;
       }
-      setHasPreviousSnapshot(false);
+      publishCommittedSnapshot(result.snapshot, false);
+      setHasPreviousSnapshot(result.hasPrevious);
+      if (!writeBackupLocalStorage(result.snapshot.localStorage)) {
+        backupFailure('mirror_failed');
+        return { ok: false, reason: 'mirror_failed' };
+      }
+      return { ok: true, plan: result.plan, addedCount: result.addedCount };
+    } finally {
+      workspaceWriteRef.current = false;
+      isSavingRef.current = false;
     }
-
-    const merged = applyMergePlan(currentSnap, plan);
-
-    const mergeAuditEntry = createAuditEvent({
-      action: 'Backup data added',
-      entityType: 'System',
-      entityId: incomingSnapshot.createdAt,
-      details: `Added ${plan.totalToAdd} store record(s) and ${plan.totalLocalStorageAdded} local history record(s) from backup (${incomingSnapshot.createdAt}). Conflicts skipped: ${plan.totalConflicts}; cascade skipped: ${plan.totalCascadeSkipped}; natural-key matches: ${plan.totalMatchedByNaturalKey}; stock levels kept current: ${plan.stockLevelsKeptCurrentCount}.${previousSaved ? ' Undo snapshot saved.' : ' Proceeded without undo snapshot.'}`,
-      operatorName: currentUser?.name,
-      operatorRole: currentUser?.role,
-      operatorId: currentUser?.id
-    });
-
-    const mergedWithAudit: PersistedStoreData = {
-      ...merged.data,
-      auditLogs: [mergeAuditEntry, ...merged.data.auditLogs]
-    };
-
-    skipNextAutoSaveRef.current = true;
-    applyPersistedState(mergedWithAudit, false);
-    writeBackupLocalStorage(merged.localStorage);
-
-    await persistCurrentState(mergedWithAudit, merged.localStorage);
-
-    return { ok: true, plan, addedCount: totalNew };
   };
 
   const handleUndoMerge = async (): Promise<UndoMergeResult> => {
     if (!checkActionGate('undoMerge')) return { ok: false, reason: 'denied' };
-
-    let previous: BackupSnapshot | null = null;
-    try {
-      previous = await storageRef.current.load('previous');
-    } catch {
-      previous = null;
+    if (isSavingRef.current || multiTabConflict) {
+      notify({ variant: 'warning', messageKey: 'backup.persistConflict' });
+      return { ok: false, reason: 'conflict' };
     }
-
-    if (!previous) {
-      setHasPreviousSnapshot(false);
-      return { ok: false, reason: 'no_previous' };
-    }
-
-    // Replacing the workspace with an older backup could re-enable a posted operation.
+    isSavingRef.current = true;
+    workspaceWriteRef.current = true;
     try {
-      const current = await storageRef.current.load('current');
-      if (approvalWorkflow?.events.length || current?.data.approvalWorkflow?.events.length || previous.data.approvalWorkflow?.events.length) {
-        notify({ variant: 'error', messageKey: 'backup.undoApprovalUnavailable' });
-        return { ok: false, reason: 'denied' };
+      const result = await commitBackupUndo(storageRef.current, getCurrentSnapshot(), currentUser);
+      if ('reason' in result) {
+        if (result.reason === 'conflict' || result.reason === 'storage_failed') backupFailure(result.reason);
+        if (result.reason === 'no_previous') setHasPreviousSnapshot(false);
+        if (result.reason === 'approval_history') {
+          notify({ variant: 'error', messageKey: 'backup.undoApprovalUnavailable' });
+          return { ok: false, reason: 'denied' };
+        }
+        return { ok: false, reason: result.reason };
       }
-    } catch {
-      return { ok: false, reason: 'denied' };
+      publishCommittedSnapshot(result.snapshot, true);
+      setHasPreviousSnapshot(false);
+      if (!writeBackupLocalStorage(result.snapshot.localStorage)) {
+        backupFailure('mirror_failed');
+        return { ok: false, reason: 'mirror_failed' };
+      }
+      return { ok: true };
+    } finally {
+      workspaceWriteRef.current = false;
+      isSavingRef.current = false;
     }
-
-    const undoAuditEntry = createAuditEvent({
-      action: 'Merge undone',
-      entityType: 'System',
-      entityId: previous.createdAt,
-      details: `Reverted workspace to the pre-merge state captured at ${previous.createdAt}.`,
-      operatorName: currentUser?.name,
-      operatorRole: currentUser?.role,
-      operatorId: currentUser?.id
-    });
-
-    const restoredData: PersistedStoreData = {
-      ...previous.data,
-      auditLogs: [undoAuditEntry, ...previous.data.auditLogs]
-    };
-
-    skipNextAutoSaveRef.current = true;
-    applyPersistedState(restoredData, true);
-    writeBackupLocalStorage(previous.localStorage);
-
-    try {
-      await storageRef.current.clear('previous');
-    } catch {
-      // Ignore clear failure
-    }
-    setHasPreviousSnapshot(false);
-
-    await persistCurrentState(restoredData, previous.localStorage);
-    return { ok: true };
   };
 
   const handleClearSavedData = async (): Promise<ClearSavedDataResult> => {
