@@ -1,4 +1,6 @@
 import { BackupSnapshot, deepClone } from './snapshot';
+import { matchesApprovalHistory } from '../rules/approvalWorkflow';
+import { matchesPostingRecords } from './postingRecords';
 
 export type SnapshotSlotKey = 'current' | 'previous';
 
@@ -7,7 +9,8 @@ export type StorageErrorCode =
   | 'quota_exceeded'
   | 'blocked'
   | 'read_failed'
-  | 'write_failed';
+  | 'write_failed'
+  | 'previous_write_failed';
 
 export class SnapshotStorageError extends Error {
   public readonly code: StorageErrorCode;
@@ -22,14 +25,36 @@ export class SnapshotStorageError extends Error {
   }
 }
 
+export interface SnapshotTransaction<T> {
+  result: T;
+  next?: BackupSnapshot;
+  /** Omit to keep the slot unchanged. Null removes the previous snapshot. */
+  previous?: BackupSnapshot | null;
+}
+
+export type SnapshotPlanner<T> = (current: BackupSnapshot | null, previous: BackupSnapshot | null) => SnapshotTransaction<T>;
+
 export interface SnapshotStorage {
   readonly kind: 'indexeddb' | 'memory';
   isAvailable(): Promise<boolean>;
   load(slot?: SnapshotSlotKey): Promise<BackupSnapshot | null>;
   save(snapshot: BackupSnapshot, slot?: SnapshotSlotKey): Promise<void>;
+  transactCurrent<T>(plan: SnapshotPlanner<T>, includePrevious?: boolean): Promise<T>;
   clear(slot?: SnapshotSlotKey): Promise<void>;
   clearAll(): Promise<void>;
   has(slot: SnapshotSlotKey): Promise<boolean>;
+}
+
+/** Shared ordinary writer guard for autosave, backup apply and other non-approval commits. */
+export function saveCurrentSnapshot(storage: SnapshotStorage, next: BackupSnapshot, expectedRevision: number): Promise<boolean> {
+  return storage.transactCurrent(current => {
+    if ((current?.revision ?? 0) !== expectedRevision ||
+        !matchesApprovalHistory(current?.data.approvalWorkflow, next.data.approvalWorkflow) ||
+        !matchesPostingRecords(current?.data, next.data)) {
+      return { result: false };
+    }
+    return { result: true, next };
+  });
 }
 
 const DB_NAME = 'invpredict';
@@ -47,6 +72,23 @@ function classifyDomError(err: unknown, fallbackCode: StorageErrorCode): Snapsho
     return new SnapshotStorageError('blocked', `Browser storage access blocked: ${msg}`, err);
   }
   return new SnapshotStorageError(fallbackCode, msg || 'Storage operation failed', err);
+}
+
+function planCurrent<T>(
+  current: BackupSnapshot | undefined, previous: BackupSnapshot | undefined, includePrevious: boolean, plan: SnapshotPlanner<T>
+): SnapshotTransaction<T> {
+  const decision = plan(current ? deepClone(current) : null, previous ? deepClone(previous) : null);
+  if (!decision || !Object.hasOwn(decision, 'result')) {
+    throw new SnapshotStorageError('write_failed', 'Current snapshot planner must return synchronously.');
+  }
+  const expected = (current?.revision ?? 0) + 1;
+  if (decision.next && (!Number.isSafeInteger(expected) || decision.next.revision !== expected)) {
+    throw new SnapshotStorageError('write_failed', 'Current snapshot transaction revision must increase by one.');
+  }
+  if (decision.previous !== undefined && (!includePrevious || !decision.next)) {
+    throw new SnapshotStorageError('write_failed', 'Changing the previous snapshot requires an atomic current write.');
+  }
+  return decision;
 }
 
 export class MemorySnapshotStorage implements SnapshotStorage {
@@ -80,6 +122,20 @@ export class MemorySnapshotStorage implements SnapshotStorage {
       throw new SnapshotStorageError('write_failed', 'Simulated write failure');
     }
     this.store.set(slot, deepClone(snapshot));
+  }
+
+  async transactCurrent<T>(plan: SnapshotPlanner<T>, includePrevious = false): Promise<T> {
+    if (!this.available) throw new SnapshotStorageError('unavailable', 'Memory storage marked unavailable');
+    const decision = planCurrent(this.store.get('current'), includePrevious ? this.store.get('previous') : undefined, includePrevious, plan);
+    if (decision.next) {
+      if (this.failWrites) throw new SnapshotStorageError('write_failed', 'Simulated write failure');
+      const next = deepClone(decision.next);
+      const previous = decision.previous ? deepClone(decision.previous) : decision.previous;
+      this.store.set('current', next);
+      if (previous === null) this.store.delete('previous');
+      else if (previous) this.store.set('previous', previous);
+    }
+    return decision.result;
   }
 
   async clear(slot: SnapshotSlotKey = 'current'): Promise<void> {
@@ -236,6 +292,52 @@ export class IndexedDbSnapshotStorage implements SnapshotStorage {
           // ignore close errors
         }
       }
+    }
+  }
+
+  async transactCurrent<T>(plan: SnapshotPlanner<T>, includePrevious = false): Promise<T> {
+    this.requestPersistentStorageOnce();
+    const db = await this.openDb();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        let decision: SnapshotTransaction<T> | undefined;
+        let plannerError: unknown;
+        let plannerFailed = false;
+        tx.oncomplete = () => {
+          if (decision) resolve(decision.result);
+          else reject(new SnapshotStorageError('write_failed', 'Snapshot transaction did not run its planner.'));
+        };
+        tx.onabort = () => reject(plannerFailed ? plannerError : classifyDomError(tx.error, 'write_failed'));
+        const run = (current?: BackupSnapshot, previous?: BackupSnapshot) => {
+          try {
+            decision = planCurrent(current, previous, includePrevious, plan);
+            if (decision.previous !== undefined) {
+              const write = decision.previous === null
+                ? store.delete('previous') : store.put(deepClone(decision.previous), 'previous');
+              write.onerror = () => {
+                plannerFailed = true;
+                plannerError = new SnapshotStorageError('previous_write_failed', 'Could not change the undo snapshot.', write.error);
+              };
+            }
+            if (decision.next) store.put(deepClone(decision.next), 'current');
+          } catch (error) {
+            plannerFailed = true;
+            plannerError = error;
+            tx.abort();
+          }
+        };
+        const read = store.get('current');
+        read.onsuccess = () => {
+          const current = read.result as BackupSnapshot | undefined;
+          if (!includePrevious) return run(current);
+          const previous = store.get('previous');
+          previous.onsuccess = () => run(current, previous.result as BackupSnapshot | undefined);
+        };
+      });
+    } finally {
+      db.close();
     }
   }
 

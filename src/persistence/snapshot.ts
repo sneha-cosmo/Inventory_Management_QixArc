@@ -21,6 +21,8 @@ import type {
 } from '../types';
 import type { NotificationSettings, UserNotificationState } from '../utils/notificationCenter';
 import type { TaxSettings } from '../rules/tax';
+import { matchesApprovalHistory, validateApprovalWorkflow, type ApprovalWorkflowState } from '../rules/approvalWorkflow';
+import { matchesPostingRecords, normalizePostingRecords, validatePostingRecords, type PostingRecords } from './postingRecords';
 
 export const BACKUP_FORMAT = 'invpredict-backup' as const;
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -35,7 +37,7 @@ export const BACKUP_LOCAL_STORAGE_KEYS = [
 
 export type BackupLocalStorageKey = (typeof BACKUP_LOCAL_STORAGE_KEYS)[number];
 
-export interface PersistedStoreData {
+export interface PersistedStoreData extends Partial<PostingRecords> {
   inventory: InventoryItem[];
   orders: ProductionOrder[];
   warehouses: Warehouse[];
@@ -50,6 +52,7 @@ export interface PersistedStoreData {
   batches: Batch[];
   staff: Staff[];
   auditLogs: AuditLog[];
+  approvalWorkflow?: ApprovalWorkflowState;
   ewayBills: EwayBill[];
   stockLevels: StockLevel[];
   transfers: StockTransfer[];
@@ -402,7 +405,7 @@ export function buildSnapshot(params: {
     appVersion: params.appVersion ?? APP_VERSION,
     createdAt: params.createdAt,
     revision: Number.isInteger(params.revision) && params.revision >= 0 ? params.revision : 0,
-    data: deepClone(params.data),
+    data: deepClone({ ...params.data, ...normalizePostingRecords(params.data) }),
     localStorage: safeLocalStorage
   };
 }
@@ -649,6 +652,13 @@ export function validateSnapshot(input: unknown): SnapshotValidationResult {
       }
     }
 
+    const approvalError = validateApprovalWorkflow(dataObj.approvalWorkflow);
+    if (approvalError) errors.push(approvalError);
+    else {
+      const postingError = validatePostingRecords(dataObj, dataObj.approvalWorkflow as ApprovalWorkflowState | undefined);
+      if (postingError) errors.push(postingError);
+    }
+
     const nonFiniteHits: string[] = [];
     findNonFiniteNumbers(dataObj, 'data', nonFiniteHits);
     if (nonFiniteHits.length > 0) {
@@ -688,7 +698,7 @@ export function validateSnapshot(input: unknown): SnapshotValidationResult {
     appVersion: input.appVersion as string,
     createdAt: input.createdAt as string,
     revision: input.revision as number,
-    data: deepClone(input.data as unknown as PersistedStoreData),
+    data: deepClone({ ...(input.data as PersistedStoreData), ...normalizePostingRecords(input.data as Partial<PostingRecords>) }),
     localStorage: normalizedLocalStorage
   };
 
@@ -937,6 +947,12 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
   const cascadeSkips: MergeCascadeSkip[] = [];
   const warnings: string[] = [];
   const blockingErrors: string[] = [];
+  if (!matchesPostingRecords(cur, inc)) {
+    blockingErrors.push('Backup posting records differ. Adding records could split a financial or stock posting from its history.');
+  }
+  if (!matchesApprovalHistory(cur.approvalWorkflow, inc.approvalWorkflow)) {
+    blockingErrors.push('Backup approval histories differ. Adding records could separate a posting from its approval receipt.');
+  }
 
   const conflictedCategoryIds = new Set<string>();
   const conflictedWarehouseIds = new Set<string>();

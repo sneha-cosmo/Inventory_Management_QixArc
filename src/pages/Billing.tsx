@@ -51,6 +51,7 @@ import type {
 import { LOCALES, Language } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { invoiceView } from '../rules/derived';
+import type { InvoiceDisplayView } from '../services/workspaceCreditBalances';
 import { DEFAULT_EWAY_BILL_SETTINGS } from '../rules/ewayBill';
 import { TaxSettings, validateGstin } from '../rules/tax';
 import { useActionGate } from '../hooks/useInventoryStore';
@@ -59,22 +60,20 @@ function AddPaymentDialog({
   open,
   onOpenChange,
   invoices,
-  payments,
-  now,
+  viewInvoice,
   onAdd
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoices: Invoice[];
-  payments: Payment[];
-  now: Date;
-  onAdd: (p: Payment) => void;
+  viewInvoice: InvoiceDisplayView;
+  onAdd: (p: Payment) => boolean | void;
 }) {
   const [formData, setFormData] = useState({ invoiceId: '', amount: '', method: 'bank_transfer' as Payment['method'], reference: '' });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onAdd({
+    const saved = onAdd({
       id: `PAY-${AppClock.getCurrentDate().getTime()}`,
       invoiceId: formData.invoiceId,
       date: AppClock.getCurrentDateString(),
@@ -82,6 +81,7 @@ function AddPaymentDialog({
       method: formData.method,
       reference: formData.reference
     });
+    if (saved === false) return;
     onOpenChange(false);
     setFormData({ invoiceId: '', amount: '', method: 'bank_transfer', reference: '' });
   };
@@ -99,15 +99,15 @@ function AddPaymentDialog({
                 value={formData.invoiceId}
                 onChange={e => {
                   const inv = invoices.find(i => i.id === e.target.value);
-                  const view = inv ? invoiceView(inv, payments, now) : null;
+                  const view = inv ? viewInvoice(inv) : null;
                   setFormData({ ...formData, invoiceId: e.target.value, amount: view ? view.balance.toString() : '' });
                 }}
                 required
               >
                 <option value="">-- Choose Invoice --</option>
                 {invoices
-                  .map(i => ({ inv: i, view: invoiceView(i, payments, now) }))
-                  .filter(({ view }) => view.status !== 'paid' && view.status !== 'void' && view.status !== 'draft' && view.balance > 0)
+                  .map(i => ({ inv: i, view: viewInvoice(i) }))
+                  .filter(({ view }) => !view.paymentBlocked && view.status !== 'paid' && view.status !== 'void' && view.status !== 'draft' && view.balance > 0)
                   .map(({ inv, view }) => (
                     <option key={inv.id} value={inv.id}>
                       {inv.id} (Bal: ₹{view.balance.toLocaleString()} — {view.status.toUpperCase()})
@@ -116,7 +116,7 @@ function AddPaymentDialog({
               </select>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2"><Label>Amount Received (₹)</Label><Input type="number" value={formData.amount} onChange={e => setFormData({ ...formData, amount: e.target.value })} required /></div>
+              <div className="space-y-2"><Label>Amount Received (₹)</Label><Input type="number" min="0.01" step="0.01" value={formData.amount} onChange={e => setFormData({ ...formData, amount: e.target.value })} required /></div>
               <div className="space-y-2">
                 <Label>Method</Label>
                 <select className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm" value={formData.method} onChange={e => setFormData({ ...formData, method: e.target.value as Payment['method'] })}>
@@ -267,6 +267,7 @@ export default function BillingPage({
   onCancelEwb,
   onGenerateIRN,
   onAddPayment,
+  getInvoiceView,
   onOpenPaymentReminder,
   onAddCustomer,
   addAuditLog,
@@ -293,7 +294,8 @@ export default function BillingPage({
   onUpdateEwbVehicle?: (ewbNo: string, payload: EwayBillVehicleUpdatePayload) => Promise<void>;
   onCancelEwb?: (ewbNo: string, payload: EwayBillCancelPayload) => Promise<void>;
   onGenerateIRN: (invoiceId: string) => void;
-  onAddPayment: (p: Payment) => void;
+  onAddPayment: (p: Payment) => boolean | void;
+  getInvoiceView?: InvoiceDisplayView;
   onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   onAddCustomer: (c: Customer) => void;
   addAuditLog: (action: string, entityType: string, entityId: string, details: string) => void;
@@ -304,6 +306,8 @@ export default function BillingPage({
   deliveryFollowUpDays?: number;
 }) {
   const effectiveNow = now ?? AppClock.getCurrentDate();
+  const viewInvoice: InvoiceDisplayView = getInvoiceView ?? (invoice => ({ ...invoiceView(invoice, payments, effectiveNow),
+    creditedAmount: 0, refundedAmount: 0, paymentBlocked: false }));
   const businessName = warehouses?.[0]?.legalName || warehouses?.[0]?.name || 'InvPredict';
   const [billingTab, setBillingTab] = useState('invoices');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string>('all');
@@ -318,7 +322,7 @@ export default function BillingPage({
 
   const derivedInvoices = invoices.map(inv => ({
     inv,
-    view: invoiceView(inv, payments, effectiveNow)
+    view: viewInvoice(inv)
   }));
 
   const overdueEntries = derivedInvoices.filter(({ view }) => view.status === 'overdue');
@@ -456,13 +460,19 @@ export default function BillingPage({
                     {filteredInvoices.map(({ inv, view }) => {
                       const order = salesOrders.find(so => so.id === inv.orderId);
                       const customer = customers.find(c => c.id === order?.customerId);
+                      const purchase = inv.orderType === 'purchase' ? purchaseOrders.find(po => po.id === inv.orderId) : undefined;
+                      const supplier = purchase && suppliers.find(row => row.id === purchase.supplierId);
                       return (
                         <TableRow key={inv.id}>
                           <TableCell className="font-bold">{inv.id}</TableCell>
                           <TableCell className="text-xs">{inv.orderId}</TableCell>
-                          <TableCell>{customer?.name || 'Multiple'}</TableCell>
+                          <TableCell>{supplier?.name ?? customer?.name ?? 'Multiple'}</TableCell>
                           <TableCell className="text-sm">{inv.dueDate}</TableCell>
-                          <TableCell>₹{inv.totalAmount.toLocaleString()}</TableCell>
+                          <TableCell>₹{inv.totalAmount.toLocaleString()}
+                            {view.creditedAmount > 0 && <span className="block text-xs text-slate-600">Credit ₹{view.creditedAmount.toLocaleString()}</span>}
+                            {view.refundedAmount > 0 && <span className="block text-xs text-slate-600">Refund ₹{view.refundedAmount.toLocaleString()}</span>}
+                            {view.paymentBlocked && <span className="block text-xs text-red-800">Balance needs reconciliation</span>}
+                          </TableCell>
                           <TableCell className="text-green-600">₹{view.paidAmount.toLocaleString()}</TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -580,7 +590,7 @@ export default function BillingPage({
                 });
                 const overdueSalesInvoiceIds = customerSalesInvoices
                   .filter(inv => {
-                    const v = invoiceView(inv, payments, effectiveNow);
+                    const v = viewInvoice(inv);
                     return v.status === 'overdue' && v.balance > 0;
                   })
                   .map(inv => inv.id);
@@ -606,7 +616,7 @@ export default function BillingPage({
                         </div>
                         <div className="text-right">
                           <p className="text-[10px] text-gray-400 uppercase font-bold">Balance</p>
-                          <p className="font-bold text-red-600">₹{customerSalesInvoices.reduce((sum, inv) => sum + invoiceView(inv, payments, effectiveNow).balance, 0).toLocaleString()}</p>
+                          <p className="font-bold text-red-600">₹{customerSalesInvoices.reduce((sum, inv) => sum + viewInvoice(inv).balance, 0).toLocaleString()}</p>
                         </div>
                       </div>
                       <div className="space-y-2">
@@ -696,7 +706,7 @@ export default function BillingPage({
         </motion.div>
       </AnimatePresence>
 
-      <AddPaymentDialog open={openPayment} onOpenChange={setOpenPayment} invoices={invoices} payments={payments} now={effectiveNow} onAdd={onAddPayment} />
+      <AddPaymentDialog open={openPayment} onOpenChange={setOpenPayment} invoices={invoices} viewInvoice={viewInvoice} onAdd={onAddPayment} />
       <AddCustomerDialog open={openCustomer} onOpenChange={setOpenCustomer} onAdd={onAddCustomer} />
     </div>
   );

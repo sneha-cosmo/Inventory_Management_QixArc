@@ -81,8 +81,16 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { workspaceInvoiceView, workspacePaymentAllowed } from '../services/workspaceCreditBalances';
+import { ApprovalError, type ApprovalCommand } from '../rules/approvalWorkflow';
+import { createWorkspaceApprovalAdapter } from '../services/workspaceApprovalAdapter';
+import { phase2Policies } from '../services/phase2Policies';
+import { permitsFixturePosting } from '../services/phase3PostingAccess';
+import { planSaleStock } from '../rules/saleStockPosting';
+import { normalizePostingRecords } from '../persistence/postingRecords';
+import { commitBackupMerge, commitBackupUndo } from '../services/backupTransactions';
 import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
-import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
+import { applyAutoDeliveryRule } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
 import { amountPaise, validatePlannerDrafts, type PlannerDraftRequest } from '../rules/replenishmentPlanner';
 import {
@@ -95,18 +103,17 @@ import {
   BackupSnapshot,
   MergePlan,
   PersistedStoreData,
-  applyMergePlan,
   buildDefaultStockLevels,
   buildSnapshot,
   ensureUniqueId,
   estimateSnapshotBytes,
   nextSequenceId,
-  planMerge,
   serializeSnapshot
 } from '../persistence/snapshot';
 import {
   SnapshotStorage,
-  createDefaultSnapshotStorage
+  createDefaultSnapshotStorage,
+  saveCurrentSnapshot
 } from '../persistence/snapshotStorage';
 
 export interface UseInventoryStoreOptions {
@@ -126,11 +133,11 @@ export type MergeBackupResult =
   | { ok: true; plan: MergePlan; addedCount: number }
   | {
       ok: false;
-      reason: 'denied' | 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed';
+      reason: 'denied' | 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed' | 'conflict' | 'storage_failed' | 'mirror_failed';
       plan?: MergePlan;
     };
 
-export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' };
+export type UndoMergeResult = { ok: true } | { ok: false; reason: 'denied' | 'no_previous' | 'conflict' | 'storage_failed' | 'mirror_failed' };
 
 export type ClearSavedDataResult = { ok: true } | { ok: false; reason: 'denied' | 'risk_reviews_unavailable' };
 
@@ -158,16 +165,17 @@ function readBackupLocalStorage(): Record<string, string> {
   return out;
 }
 
-function writeBackupLocalStorage(map: Record<string, string>): void {
-  if (typeof window === 'undefined') return;
+function writeBackupLocalStorage(map: Record<string, string>): boolean {
+  if (typeof window === 'undefined') return true;
   try {
     for (const key of BACKUP_LOCAL_STORAGE_KEYS) {
       if (Object.prototype.hasOwnProperty.call(map, key) && typeof map[key] === 'string') {
         window.localStorage.setItem(key, map[key]);
-      }
+      } else window.localStorage.removeItem(key);
     }
+    return true;
   } catch {
-    // Ignore restricted storage access
+    return false;
   }
 }
 
@@ -323,6 +331,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     options?.initialSnapshot ? estimateSnapshotBytes(options.initialSnapshot) : 0
   );
 
+  const [approvalWorkflow, setApprovalWorkflow] = useState(options?.initialSnapshot?.data.approvalWorkflow);
+  const [postingRecords, setPostingRecords] = useState(() => normalizePostingRecords(initData));
   const businessData = useMemo<PersistedStoreData>(
     () => ({
       inventory,
@@ -339,6 +349,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       batches,
       staff,
       auditLogs,
+      ...(approvalWorkflow ? { approvalWorkflow } : {}),
+      ...postingRecords,
       ewayBills,
       stockLevels,
       transfers,
@@ -364,6 +376,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       batches,
       staff,
       auditLogs,
+      approvalWorkflow,
+      postingRecords,
       ewayBills,
       stockLevels,
       transfers,
@@ -383,6 +397,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const pendingSaveRef = useRef<boolean>(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingRef = useRef<boolean>(false);
+  const workspaceWriteRef = useRef(false);
+  const postingReloadRef = useRef(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const skipNextAutoSaveRef = useRef<boolean>(false);
 
   const getCurrentSnapshot = useCallback((): BackupSnapshot => {
@@ -396,19 +413,14 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const persistCurrentState = useCallback(
     async (explicitData?: PersistedStoreData, explicitLs?: Record<string, string>) => {
-      if (isSavingRef.current) return;
+      if (isSavingRef.current || postingReloadRef.current) return false;
       const storage = storageRef.current;
       isSavingRef.current = true;
       pendingSaveRef.current = false;
 
       try {
-        const stored = await storage.load('current');
-        if (stored && stored.revision > revisionRef.current) {
-          setMultiTabConflict(true);
-          return;
-        }
-
-        const nextRev = revisionRef.current + 1;
+        const expectedRevision = revisionRef.current;
+        const nextRev = expectedRevision + 1;
         const dataToSave = explicitData ?? businessDataRef.current;
         const lsToSave = explicitLs ?? readBackupLocalStorage();
         const snapshot = buildSnapshot({
@@ -418,19 +430,25 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
           localStorage: lsToSave
         });
 
-        await storage.save(snapshot, 'current');
+        const saved = await saveCurrentSnapshot(storage, snapshot, expectedRevision);
+        if (!saved) {
+          setMultiTabConflict(true);
+          return false;
+        }
         revisionRef.current = nextRev;
         setCurrentRevision(nextRev);
         setLastSavedAt(snapshot.createdAt);
         setLastSavedBytes(estimateSnapshotBytes(snapshot));
         setStorageAvailable(true);
         lastSavedPayloadRef.current = JSON.stringify(dataToSave);
+        return true;
       } catch {
         setStorageAvailable(false);
         if (!storageWarningShownRef.current) {
           storageWarningShownRef.current = true;
           setStorageWarning(true);
         }
+        return false;
       } finally {
         isSavingRef.current = false;
       }
@@ -586,6 +604,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   };
 
   const checkActionGate = (action: ActionName): boolean => {
+    if (workspaceWriteRef.current || postingReloadRef.current) return false;
     return guardAction({
       user: currentUser,
       action,
@@ -1518,6 +1537,14 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       }
     }
 
+    let depletion: ReturnType<typeof planSaleStock>;
+    try {
+      depletion = planSaleStock(inventory, stockLevels, batches, warehouses, so.items);
+    } catch (error) {
+      notify({ variant: 'error', messageKey: 'toast.store.saleStockReconcile',
+        details: [error instanceof Error ? error.message : 'Stock evidence is unavailable.'] });
+      return;
+    }
     const customer = customers.find(c => c.id === so.customerId);
     const isIntraState = !customer || !customer.state || customer.state.toLowerCase() === 'maharashtra';
     const safeSoId = ensureUniqueId(
@@ -1561,49 +1588,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     };
 
     setSalesOrders([updatedSo, ...salesOrders]);
-    const updatedBatches = [...batches];
-    let fifoDeductionLogDetails = '';
-    normalizedSo.items.forEach(soldItem => {
-      let quantityToDeduct = soldItem.quantity;
-      const itemObj = inventory.find(i => i.id === soldItem.itemId);
-
-      const itemBatchesIndices = updatedBatches
-        .map((b, index) => ({ b, index }))
-        .filter(entry => entry.b.itemId === soldItem.itemId && !entry.b.recalled && entry.b.quantity > 0)
-        .sort((a, b) => AppClock.parse(a.b.manufactureDate) - AppClock.parse(b.b.manufactureDate));
-
-      const totalDeductionsForThisItem: { batchNumber: string; qty: number }[] = [];
-      for (const entry of itemBatchesIndices) {
-        if (quantityToDeduct <= 0) break;
-        const batch = updatedBatches[entry.index];
-        if (batch.quantity >= quantityToDeduct) {
-          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: quantityToDeduct });
-          updatedBatches[entry.index] = { ...batch, quantity: batch.quantity - quantityToDeduct };
-          quantityToDeduct = 0;
-        } else {
-          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: batch.quantity });
-          quantityToDeduct -= batch.quantity;
-          updatedBatches[entry.index] = { ...batch, quantity: 0 };
-        }
-      }
-
-      if (totalDeductionsForThisItem.length > 0) {
-        const itemslog = totalDeductionsForThisItem.map(td => `${td.batchNumber} (-${td.qty} ${itemObj?.unit || ''})`).join(', ');
-        fifoDeductionLogDetails += `[FIFO Auto-Sell from Batches: ${itemslog}] `;
-      }
-
-      if (quantityToDeduct > 0) {
-        fifoDeductionLogDetails += `[Warning: Oversold limit exceeded active batch stocks by ${quantityToDeduct} ${itemObj?.unit || ''}] `;
-      }
-    });
-    setBatches(updatedBatches);
-
-    setInventory(
-      inventory.map(item => {
-        const soldItem = normalizedSo.items.find(si => si.itemId === item.id);
-        return soldItem ? { ...item, currentStock: Math.max(0, item.currentStock - soldItem.quantity) } : item;
-      })
-    );
+    setBatches(depletion.batches);
+    setStockLevels(depletion.stockLevels);
+    setInventory(depletion.inventory);
 
     setInvoices([newInvoice, ...invoices]);
 
@@ -1611,12 +1598,18 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       'Create Sales Order',
       'SalesOrder',
       normalizedSo.id,
-      `SO created for customer ${normalizedSo.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${fifoDeductionLogDetails}`
+      `SO created for customer ${normalizedSo.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${depletion.details}`
     );
+    return true;
   };
 
+  const getWorkspaceInvoiceView = (invoice: Invoice) => workspaceInvoiceView(businessDataRef.current, invoice, now);
   const handleAddPayment = (p: Payment) => {
-    if (!checkActionGate('recordPayment')) return;
+    if (!checkActionGate('recordPayment')) return false;
+    if (!workspacePaymentAllowed(businessDataRef.current, p, now)) {
+      notify({ variant: 'error', messageKey: 'toast.store.paymentAdjustedBalanceExceeded' });
+      return false;
+    }
     const safeId = ensureUniqueId(p.id, payments.map(existing => existing.id), 'PAY-', AppClock.getCurrentDate().getTime());
     const safePayment: Payment = safeId === p.id ? p : { ...p, id: safeId };
     setPayments([safePayment, ...payments]);
@@ -1630,6 +1623,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       })
     );
     addAuditLog('Record Payment', 'Payment', safePayment.id, `Payment of ₹${safePayment.amount} received for invoice ${safePayment.invoiceId}`);
+    return true;
   };
 
   const handleOpenPaymentReminder = (
@@ -1642,7 +1636,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
     const businessName = warehouses[0]?.legalName || warehouses[0]?.name || 'InvPredict';
     const viewById = new Map(
-      invoices.map(inv => [inv.id, invoiceView(inv, payments, now)] as const)
+      invoices.map(inv => [inv.id, getWorkspaceInvoiceView(inv)] as const)
     );
     const prepared = prepareCustomerPaymentReminder({
       customerId: customer.id,
@@ -1863,6 +1857,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setAdjustments(data.adjustments);
     setBatches(data.batches);
     setAuditLogs(data.auditLogs);
+    setApprovalWorkflow(data.approvalWorkflow);
+    setPostingRecords(normalizePostingRecords(data));
     setEwayBills(data.ewayBills);
     setStockLevels(data.stockLevels);
     setTransfers(data.transfers);
@@ -1913,105 +1909,142 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     return { snapshot, json, filename };
   };
 
+  const publishCommittedSnapshot = (snapshot: BackupSnapshot, includeProtected: boolean) => {
+    if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    pendingSaveRef.current = false;
+    skipNextAutoSaveRef.current = true;
+    revisionRef.current = snapshot.revision;
+    setCurrentRevision(snapshot.revision);
+    setLastSavedAt(snapshot.createdAt);
+    setLastSavedBytes(estimateSnapshotBytes(snapshot));
+    setStorageAvailable(true);
+    lastSavedPayloadRef.current = JSON.stringify(snapshot.data);
+    applyPersistedState(snapshot.data, includeProtected);
+  };
+
+  const approvalPostEnabled = permitsFixturePosting();
+  const executeApproval = async (command: ApprovalCommand) => {
+    if (command.action === 'post' && !approvalPostEnabled) {
+      throw new ApprovalError('unavailable', 'Live approval posting is disabled.');
+    }
+    if (workspaceWriteRef.current || isSavingRef.current || multiTabConflict || postingReloadRef.current || !currentUser?.id) {
+      throw new ApprovalError('conflict', 'Wait for the workspace to finish saving or reload it before retrying.');
+    }
+    const source = businessDataRef.current;
+    const actorId = currentUser.id;
+    workspaceWriteRef.current = true;
+    setApprovalBusy(true);
+    try {
+      const execute = createWorkspaceApprovalAdapter(storageRef.current, phase2Policies, {
+        async begin() {
+          if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+          const current = await storageRef.current.load('current');
+          if ((current?.revision ?? 0) !== revisionRef.current) {
+            postingReloadRef.current = true;
+            setMultiTabConflict(true);
+            throw new ApprovalError('stale', 'The workspace changed in another tab. Reload before proceeding.');
+          }
+          if (!current || pendingSaveRef.current || JSON.stringify(source) !== lastSavedPayloadRef.current) {
+            if (!await persistCurrentState()) {
+              pendingSaveRef.current = true;
+              throw new ApprovalError('unavailable', 'Pending workspace changes could not be saved.');
+            }
+          }
+          if (businessDataRef.current !== source) throw new ApprovalError('stale', 'Workspace edits changed during approval. Retry after saving.');
+          return { actorId, revision: revisionRef.current };
+        },
+        publish(snapshot) {
+          if (businessDataRef.current !== source) throw new ApprovalError('stale', 'Reload to reconcile committed approval and workspace edits.');
+          publishCommittedSnapshot(snapshot, true);
+        },
+        end(result) {
+          if (result === 'reload_required') {
+            postingReloadRef.current = true;
+            setMultiTabConflict(true);
+          }
+        }
+      });
+      const result = await execute(command);
+      if (result.status !== 'ready') {
+        throw new ApprovalError('stale', result.receipt ? 'Approval committed. Reload before making any further changes.' :
+          'The workspace changed. Reload before approving or posting.');
+      }
+      return result.receipt;
+    } finally {
+      workspaceWriteRef.current = false;
+      setApprovalBusy(false);
+    }
+  };
+
+  const backupFailure = (reason: 'conflict' | 'storage_failed' | 'mirror_failed') => {
+    if (reason === 'conflict') setMultiTabConflict(true);
+    notify({ variant: 'error', messageKey: reason === 'conflict' ? 'backup.persistConflict' :
+      reason === 'mirror_failed' ? 'backup.mirrorFailed' : 'backup.persistFailed' });
+  };
+
   const handleMergeBackup = async (
     incomingSnapshot: BackupSnapshot,
     mergeOptions?: { confirmedWithoutUndo?: boolean }
   ): Promise<MergeBackupResult> => {
     if (!checkActionGate('mergeBackup')) return { ok: false, reason: 'denied' };
-
-    const currentSnap = getCurrentSnapshot();
-    const plan = planMerge(currentSnap, incomingSnapshot);
-
-    if (plan.blockingErrors.length > 0) {
-      return { ok: false, reason: 'blocking_errors', plan };
+    if (isSavingRef.current || multiTabConflict) {
+      notify({ variant: 'warning', messageKey: 'backup.persistConflict' });
+      return { ok: false, reason: 'conflict' };
     }
-
-    const totalNew = plan.totalToAdd + plan.totalLocalStorageAdded;
-    if (totalNew === 0) {
-      return { ok: false, reason: 'nothing_to_add', plan };
-    }
-
-    let previousSaved = false;
+    isSavingRef.current = true;
+    workspaceWriteRef.current = true;
     try {
-      await storageRef.current.save(currentSnap, 'previous');
-      previousSaved = true;
-      setHasPreviousSnapshot(true);
-    } catch {
-      if (!mergeOptions?.confirmedWithoutUndo) {
-        return { ok: false, reason: 'previous_save_failed', plan };
+      const result = await commitBackupMerge(storageRef.current, getCurrentSnapshot(), incomingSnapshot, currentUser,
+        mergeOptions?.confirmedWithoutUndo);
+      if ('reason' in result) {
+        if (result.reason === 'conflict' || result.reason === 'storage_failed') backupFailure(result.reason);
+        return result;
       }
-      setHasPreviousSnapshot(false);
+      publishCommittedSnapshot(result.snapshot, false);
+      setHasPreviousSnapshot(result.hasPrevious);
+      if (!writeBackupLocalStorage(result.snapshot.localStorage)) {
+        backupFailure('mirror_failed');
+        return { ok: false, reason: 'mirror_failed' };
+      }
+      return { ok: true, plan: result.plan, addedCount: result.addedCount };
+    } finally {
+      workspaceWriteRef.current = false;
+      isSavingRef.current = false;
     }
-
-    const merged = applyMergePlan(currentSnap, plan);
-
-    const mergeAuditEntry = createAuditEvent({
-      action: 'Backup data added',
-      entityType: 'System',
-      entityId: incomingSnapshot.createdAt,
-      details: `Added ${plan.totalToAdd} store record(s) and ${plan.totalLocalStorageAdded} local history record(s) from backup (${incomingSnapshot.createdAt}). Conflicts skipped: ${plan.totalConflicts}; cascade skipped: ${plan.totalCascadeSkipped}; natural-key matches: ${plan.totalMatchedByNaturalKey}; stock levels kept current: ${plan.stockLevelsKeptCurrentCount}.${previousSaved ? ' Undo snapshot saved.' : ' Proceeded without undo snapshot.'}`,
-      operatorName: currentUser?.name,
-      operatorRole: currentUser?.role,
-      operatorId: currentUser?.id
-    });
-
-    const mergedWithAudit: PersistedStoreData = {
-      ...merged.data,
-      auditLogs: [mergeAuditEntry, ...merged.data.auditLogs]
-    };
-
-    skipNextAutoSaveRef.current = true;
-    applyPersistedState(mergedWithAudit, false);
-    writeBackupLocalStorage(merged.localStorage);
-
-    await persistCurrentState(mergedWithAudit, merged.localStorage);
-
-    return { ok: true, plan, addedCount: totalNew };
   };
 
   const handleUndoMerge = async (): Promise<UndoMergeResult> => {
     if (!checkActionGate('undoMerge')) return { ok: false, reason: 'denied' };
-
-    let previous: BackupSnapshot | null = null;
-    try {
-      previous = await storageRef.current.load('previous');
-    } catch {
-      previous = null;
+    if (isSavingRef.current || multiTabConflict) {
+      notify({ variant: 'warning', messageKey: 'backup.persistConflict' });
+      return { ok: false, reason: 'conflict' };
     }
-
-    if (!previous) {
+    isSavingRef.current = true;
+    workspaceWriteRef.current = true;
+    try {
+      const result = await commitBackupUndo(storageRef.current, getCurrentSnapshot(), currentUser);
+      if ('reason' in result) {
+        if (result.reason === 'conflict' || result.reason === 'storage_failed') backupFailure(result.reason);
+        if (result.reason === 'no_previous') setHasPreviousSnapshot(false);
+        if (result.reason === 'approval_history') {
+          notify({ variant: 'error', messageKey: 'backup.undoApprovalUnavailable' });
+          return { ok: false, reason: 'denied' };
+        }
+        return { ok: false, reason: result.reason };
+      }
+      publishCommittedSnapshot(result.snapshot, true);
       setHasPreviousSnapshot(false);
-      return { ok: false, reason: 'no_previous' };
+      if (!writeBackupLocalStorage(result.snapshot.localStorage)) {
+        backupFailure('mirror_failed');
+        return { ok: false, reason: 'mirror_failed' };
+      }
+      return { ok: true };
+    } finally {
+      workspaceWriteRef.current = false;
+      isSavingRef.current = false;
     }
-
-    const undoAuditEntry = createAuditEvent({
-      action: 'Merge undone',
-      entityType: 'System',
-      entityId: previous.createdAt,
-      details: `Reverted workspace to the pre-merge state captured at ${previous.createdAt}.`,
-      operatorName: currentUser?.name,
-      operatorRole: currentUser?.role,
-      operatorId: currentUser?.id
-    });
-
-    const restoredData: PersistedStoreData = {
-      ...previous.data,
-      auditLogs: [undoAuditEntry, ...previous.data.auditLogs]
-    };
-
-    skipNextAutoSaveRef.current = true;
-    applyPersistedState(restoredData, true);
-    writeBackupLocalStorage(previous.localStorage);
-
-    try {
-      await storageRef.current.clear('previous');
-    } catch {
-      // Ignore clear failure
-    }
-    setHasPreviousSnapshot(false);
-
-    await persistCurrentState(restoredData, previous.localStorage);
-    return { ok: true };
   };
 
   const handleClearSavedData = async (): Promise<ClearSavedDataResult> => {
@@ -2123,6 +2156,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setIsNotificationSettingsOpen,
     currentUserNotifState,
     notifications,
+    executeApproval,
+    approvalPostEnabled,
+    approvalBusy,
     preloadedPOItem,
     setPreloadedPOItem,
     searchQuery,
@@ -2178,6 +2214,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleUpdateSOStatus,
     handleAddSO,
     handleAddPayment,
+    getWorkspaceInvoiceView,
     handleOpenPaymentReminder,
     handleAddCustomer,
     handleAddStaff,

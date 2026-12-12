@@ -338,6 +338,8 @@ export const LOCALES = {
     // Inventory Store Validation Toasts
     'toast.store.adjustmentReasonRequired': "A reason is required for an inventory adjustment.",
     'toast.store.adjustmentNegativeStock': "Adjustment rejected: stock cannot go negative. Current stock is {currentStock}; cannot reduce by {reduction}.",
+    'toast.store.saleStockReconcile': 'Reconcile warehouse and batch stock before completing this sale.',
+    'toast.store.paymentAdjustedBalanceExceeded': 'Enter a positive payment within the verified balance after credits.',
     'toast.store.saleExceedsStock': "Cannot complete sale: {error} for {itemName}. Stock cannot go negative.",
     'toast.store.invoiceOutdatedGst': "Cannot create invoice: review and update outdated item GST rates first.",
 
@@ -480,6 +482,10 @@ export const LOCALES = {
     'backup.undoButton': "Undo last merge",
     'backup.undoNotAvailable': "No recent merge available to undo.",
     'backup.undoSuccess': "Last backup merge was undone.",
+    'backup.persistConflict': 'The workspace changed or is still saving. Review the backup again before retrying.',
+    'backup.persistFailed': 'The backup operation could not be saved. No backup changes were applied.',
+    'backup.mirrorFailed': 'The backup was committed, but the browser could not update its separate local history.',
+    'backup.undoApprovalUnavailable': "Backup undo is unavailable for a workspace with approval history.",
     'backup.clearTitle': "Clear Saved Data & Start With Sample Data",
     'backup.clearDesc': "Remove all browser-saved snapshots and reset the workspace back to fresh sample data. Download a backup first if you want to keep your records.",
     'backup.clearButton': "Clear saved data",
@@ -887,6 +893,8 @@ export const LOCALES = {
     // Inventory Store Validation Toasts
     'toast.store.adjustmentReasonRequired': "சரக்கு சரிசெய்தலுக்கு காரணம் கட்டாயம் தேவை.",
     'toast.store.adjustmentNegativeStock': "சரிசெய்தல் நிராகரிக்கப்பட்டது: இருப்பு எதிர்மறையாக மாற முடியாது. தற்போதைய இருப்பு {currentStock}; {reduction} குறைக்க முடியாது.",
+    'toast.store.saleStockReconcile': 'விற்பனைக்கு முன் கிடங்கு மற்றும் தொகுதி இருப்பைச் சரிபார்க்கவும்.',
+    'toast.store.paymentAdjustedBalanceExceeded': 'வரவுகளுக்குப் பிந்தைய சரிபார்க்கப்பட்ட நிலுவைக்குள் செலுத்தவும்.',
     'toast.store.saleExceedsStock': "விற்பனையை முடிக்க முடியவில்லை: {itemName}-க்கு {error}. இருப்பு எதிர்மறையாக மாற முடியாது.",
     'toast.store.invoiceOutdatedGst': "விலைப்பட்டியல் உருவாக்க முடியவில்லை: காலாவதியான பொருள் GST விகிதங்களை முதலில் மதிப்பாய்வு செய்து புதுப்பிக்கவும்.",
 
@@ -1029,6 +1037,10 @@ export const LOCALES = {
     'backup.undoButton': "கடைசி சேர்க்கையைச் செயல்தவிர்க்கு",
     'backup.undoNotAvailable': "செயல்தவிர்க்க சமீபத்திய சேர்க்கை இல்லை.",
     'backup.undoSuccess': "கடைசி காப்பு சேர்க்கை செயல்தவிர்க்கப்பட்டது.",
+    'backup.persistConflict': 'பணியிடம் மாறிவிட்டது அல்லது இன்னும் சேமிக்கப்படுகிறது. மீண்டும் முயல்வதற்கு முன் காப்புப்பிரதியைச் சரிபார்க்கவும்.',
+    'backup.persistFailed': 'காப்புப்பிரதி செயல்பாட்டைச் சேமிக்க முடியவில்லை. மாற்றங்கள் செய்யப்படவில்லை.',
+    'backup.mirrorFailed': 'காப்புப்பிரதி சேமிக்கப்பட்டது, ஆனால் உள்ளூர் வரலாற்றைப் புதுப்பிக்க முடியவில்லை.',
+    'backup.undoApprovalUnavailable': "ஒப்புதல் வரலாறு உள்ள பணியிடத்தில் காப்புப்பிரதிச் செயல்தவிர்ப்பு கிடைக்காது.",
     'backup.clearTitle': "சேமித்த தரவை அழித்து மாதிரித் தரவுடன் தொடங்கு",
     'backup.clearDesc': "உலாவியில் சேமிக்கப்பட்ட அனைத்து நகல்களையும் நீக்கி புதிய மாதிரித் தரவுக்கு மீட்டமைக்கும். உங்கள் தரவை வைத்திருக்க முதலில் காப்பைப் பதிவிறக்கவும்.",
     'backup.clearButton': "சேமித்த தரவை அழி",
