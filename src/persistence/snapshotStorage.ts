@@ -1,4 +1,5 @@
 import { BackupSnapshot, deepClone } from './snapshot';
+import { matchesApprovalHistory } from '../rules/approvalWorkflow';
 
 export type SnapshotSlotKey = 'current' | 'previous';
 
@@ -22,14 +23,33 @@ export class SnapshotStorageError extends Error {
   }
 }
 
+export interface SnapshotTransaction<T> {
+  result: T;
+  next?: BackupSnapshot;
+}
+
+export type SnapshotPlanner<T> = (current: BackupSnapshot | null) => SnapshotTransaction<T>;
+
 export interface SnapshotStorage {
   readonly kind: 'indexeddb' | 'memory';
   isAvailable(): Promise<boolean>;
   load(slot?: SnapshotSlotKey): Promise<BackupSnapshot | null>;
   save(snapshot: BackupSnapshot, slot?: SnapshotSlotKey): Promise<void>;
+  transactCurrent<T>(plan: SnapshotPlanner<T>): Promise<T>;
   clear(slot?: SnapshotSlotKey): Promise<void>;
   clearAll(): Promise<void>;
   has(slot: SnapshotSlotKey): Promise<boolean>;
+}
+
+/** Shared ordinary writer guard for autosave, backup apply and other non-approval commits. */
+export function saveCurrentSnapshot(storage: SnapshotStorage, next: BackupSnapshot, expectedRevision: number): Promise<boolean> {
+  return storage.transactCurrent(current => {
+    if ((current?.revision ?? 0) !== expectedRevision ||
+        !matchesApprovalHistory(current?.data.approvalWorkflow, next.data.approvalWorkflow)) {
+      return { result: false };
+    }
+    return { result: true, next };
+  });
 }
 
 const DB_NAME = 'invpredict';
@@ -47,6 +67,18 @@ function classifyDomError(err: unknown, fallbackCode: StorageErrorCode): Snapsho
     return new SnapshotStorageError('blocked', `Browser storage access blocked: ${msg}`, err);
   }
   return new SnapshotStorageError(fallbackCode, msg || 'Storage operation failed', err);
+}
+
+function planCurrent<T>(current: BackupSnapshot | undefined, plan: SnapshotPlanner<T>): SnapshotTransaction<T> {
+  const decision = plan(current === undefined ? null : deepClone(current));
+  if (!decision || !Object.hasOwn(decision, 'result')) {
+    throw new SnapshotStorageError('write_failed', 'Current snapshot planner must return synchronously.');
+  }
+  const expected = (current?.revision ?? 0) + 1;
+  if (decision.next && (!Number.isSafeInteger(expected) || decision.next.revision !== expected)) {
+    throw new SnapshotStorageError('write_failed', 'Current snapshot transaction revision must increase by one.');
+  }
+  return decision;
 }
 
 export class MemorySnapshotStorage implements SnapshotStorage {
@@ -80,6 +112,16 @@ export class MemorySnapshotStorage implements SnapshotStorage {
       throw new SnapshotStorageError('write_failed', 'Simulated write failure');
     }
     this.store.set(slot, deepClone(snapshot));
+  }
+
+  async transactCurrent<T>(plan: SnapshotPlanner<T>): Promise<T> {
+    if (!this.available) throw new SnapshotStorageError('unavailable', 'Memory storage marked unavailable');
+    const decision = planCurrent(this.store.get('current'), plan);
+    if (decision.next) {
+      if (this.failWrites) throw new SnapshotStorageError('write_failed', 'Simulated write failure');
+      this.store.set('current', deepClone(decision.next));
+    }
+    return decision.result;
   }
 
   async clear(slot: SnapshotSlotKey = 'current'): Promise<void> {
@@ -236,6 +278,38 @@ export class IndexedDbSnapshotStorage implements SnapshotStorage {
           // ignore close errors
         }
       }
+    }
+  }
+
+  async transactCurrent<T>(plan: SnapshotPlanner<T>): Promise<T> {
+    this.requestPersistentStorageOnce();
+    const db = await this.openDb();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        let decision: SnapshotTransaction<T> | undefined;
+        let plannerError: unknown;
+        let plannerFailed = false;
+        tx.oncomplete = () => {
+          if (decision) resolve(decision.result);
+          else reject(new SnapshotStorageError('write_failed', 'Snapshot transaction did not run its planner.'));
+        };
+        tx.onabort = () => reject(plannerFailed ? plannerError : classifyDomError(tx.error, 'write_failed'));
+        const read = store.get('current');
+        read.onsuccess = () => {
+          try {
+            decision = planCurrent(read.result as BackupSnapshot | undefined, plan);
+            if (decision.next) store.put(deepClone(decision.next), 'current');
+          } catch (error) {
+            plannerFailed = true;
+            plannerError = error;
+            tx.abort();
+          }
+        };
+      });
+    } finally {
+      db.close();
     }
   }
 

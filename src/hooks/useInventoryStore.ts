@@ -106,7 +106,8 @@ import {
 } from '../persistence/snapshot';
 import {
   SnapshotStorage,
-  createDefaultSnapshotStorage
+  createDefaultSnapshotStorage,
+  saveCurrentSnapshot
 } from '../persistence/snapshotStorage';
 
 export interface UseInventoryStoreOptions {
@@ -323,6 +324,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     options?.initialSnapshot ? estimateSnapshotBytes(options.initialSnapshot) : 0
   );
 
+  const [approvalWorkflow, setApprovalWorkflow] = useState(options?.initialSnapshot?.data.approvalWorkflow);
   const businessData = useMemo<PersistedStoreData>(
     () => ({
       inventory,
@@ -339,6 +341,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       batches,
       staff,
       auditLogs,
+      ...(approvalWorkflow ? { approvalWorkflow } : {}),
       ewayBills,
       stockLevels,
       transfers,
@@ -364,6 +367,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       batches,
       staff,
       auditLogs,
+      approvalWorkflow,
       ewayBills,
       stockLevels,
       transfers,
@@ -402,13 +406,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       pendingSaveRef.current = false;
 
       try {
-        const stored = await storage.load('current');
-        if (stored && stored.revision > revisionRef.current) {
-          setMultiTabConflict(true);
-          return;
-        }
-
-        const nextRev = revisionRef.current + 1;
+        const expectedRevision = revisionRef.current;
+        const nextRev = expectedRevision + 1;
         const dataToSave = explicitData ?? businessDataRef.current;
         const lsToSave = explicitLs ?? readBackupLocalStorage();
         const snapshot = buildSnapshot({
@@ -418,7 +417,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
           localStorage: lsToSave
         });
 
-        await storage.save(snapshot, 'current');
+        const saved = await saveCurrentSnapshot(storage, snapshot, expectedRevision);
+        if (!saved) {
+          setMultiTabConflict(true);
+          return;
+        }
         revisionRef.current = nextRev;
         setCurrentRevision(nextRev);
         setLastSavedAt(snapshot.createdAt);
@@ -1863,6 +1866,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setAdjustments(data.adjustments);
     setBatches(data.batches);
     setAuditLogs(data.auditLogs);
+    setApprovalWorkflow(data.approvalWorkflow);
     setEwayBills(data.ewayBills);
     setStockLevels(data.stockLevels);
     setTransfers(data.transfers);
@@ -1982,6 +1986,17 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     if (!previous) {
       setHasPreviousSnapshot(false);
       return { ok: false, reason: 'no_previous' };
+    }
+
+    // Replacing the workspace with an older backup could re-enable a posted operation.
+    try {
+      const current = await storageRef.current.load('current');
+      if (approvalWorkflow?.events.length || current?.data.approvalWorkflow?.events.length || previous.data.approvalWorkflow?.events.length) {
+        notify({ variant: 'error', messageKey: 'backup.undoApprovalUnavailable' });
+        return { ok: false, reason: 'denied' };
+      }
+    } catch {
+      return { ok: false, reason: 'denied' };
     }
 
     const undoAuditEntry = createAuditEvent({

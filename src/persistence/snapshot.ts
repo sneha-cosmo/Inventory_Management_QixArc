@@ -21,6 +21,7 @@ import type {
 } from '../types';
 import type { NotificationSettings, UserNotificationState } from '../utils/notificationCenter';
 import type { TaxSettings } from '../rules/tax';
+import { matchesApprovalHistory, validateApprovalWorkflow, type ApprovalWorkflowState } from '../rules/approvalWorkflow';
 
 export const BACKUP_FORMAT = 'invpredict-backup' as const;
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -50,6 +51,7 @@ export interface PersistedStoreData {
   batches: Batch[];
   staff: Staff[];
   auditLogs: AuditLog[];
+  approvalWorkflow?: ApprovalWorkflowState;
   ewayBills: EwayBill[];
   stockLevels: StockLevel[];
   transfers: StockTransfer[];
@@ -649,6 +651,9 @@ export function validateSnapshot(input: unknown): SnapshotValidationResult {
       }
     }
 
+    const approvalError = validateApprovalWorkflow(dataObj.approvalWorkflow);
+    if (approvalError) errors.push(approvalError);
+
     const nonFiniteHits: string[] = [];
     findNonFiniteNumbers(dataObj, 'data', nonFiniteHits);
     if (nonFiniteHits.length > 0) {
@@ -937,6 +942,9 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
   const cascadeSkips: MergeCascadeSkip[] = [];
   const warnings: string[] = [];
   const blockingErrors: string[] = [];
+  if (!matchesApprovalHistory(cur.approvalWorkflow, inc.approvalWorkflow)) {
+    blockingErrors.push('Backup approval histories differ. Adding records could separate a posting from its approval receipt.');
+  }
 
   const conflictedCategoryIds = new Set<string>();
   const conflictedWarehouseIds = new Set<string>();
