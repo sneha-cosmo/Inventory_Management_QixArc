@@ -84,7 +84,7 @@ export default function SalesPage({
   onGenerateIRN: (invoiceId: string) => void;
   onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   onAddNewItem?: (barcode: string) => void;
-  onAddSO: (so: SalesOrder) => void;
+  onAddSO: (so: SalesOrder) => boolean | undefined;
   addAuditLog?: AuditLogWriter;
   language?: Language;
   warehouses?: Warehouse[];
@@ -177,7 +177,7 @@ export default function SalesPage({
     const customer = customers.find(c => c.id === formData.customerId);
     const total = orderItems.reduce((sum, l) => sum + l.quantity * l.rate, 0);
     const soId = `SO-${AppClock.getCurrentDate().getTime()}`;
-    onAddSO({
+    const created = onAddSO({
       id: soId,
       customerId: formData.customerId,
       customerName: customer?.name || 'Walk-in Customer',
@@ -186,6 +186,7 @@ export default function SalesPage({
       items: orderItems,
       totalAmount: total
     });
+    if (!created) return;
     setOpen(false);
     setScannedCart([]);
     setFormData({ customerId: '', itemId: '', quantity: '', rate: '' });

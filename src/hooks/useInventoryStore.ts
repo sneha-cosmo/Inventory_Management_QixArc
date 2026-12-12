@@ -81,10 +81,16 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { workspaceInvoiceView, workspacePaymentAllowed } from '../services/workspaceCreditBalances';
+import { ApprovalError, type ApprovalCommand } from '../rules/approvalWorkflow';
+import { createWorkspaceApprovalAdapter } from '../services/workspaceApprovalAdapter';
+import { phase2Policies } from '../services/phase2Policies';
+import { permitsFixturePosting } from '../services/phase3PostingAccess';
+import { planSaleStock } from '../rules/saleStockPosting';
 import { normalizePostingRecords } from '../persistence/postingRecords';
 import { commitBackupMerge, commitBackupUndo } from '../services/backupTransactions';
 import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
-import { applyAutoDeliveryRule, invoiceView } from '../rules/derived';
+import { applyAutoDeliveryRule } from '../rules/derived';
 import { draftPoBlockReason, isValidDraftPoInput } from '../rules/reorderPo';
 import { amountPaise, validatePlannerDrafts, type PlannerDraftRequest } from '../rules/replenishmentPlanner';
 import {
@@ -392,6 +398,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingRef = useRef<boolean>(false);
   const workspaceWriteRef = useRef(false);
+  const postingReloadRef = useRef(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const skipNextAutoSaveRef = useRef<boolean>(false);
 
   const getCurrentSnapshot = useCallback((): BackupSnapshot => {
@@ -405,7 +413,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const persistCurrentState = useCallback(
     async (explicitData?: PersistedStoreData, explicitLs?: Record<string, string>) => {
-      if (isSavingRef.current) return;
+      if (isSavingRef.current || postingReloadRef.current) return false;
       const storage = storageRef.current;
       isSavingRef.current = true;
       pendingSaveRef.current = false;
@@ -425,7 +433,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
         const saved = await saveCurrentSnapshot(storage, snapshot, expectedRevision);
         if (!saved) {
           setMultiTabConflict(true);
-          return;
+          return false;
         }
         revisionRef.current = nextRev;
         setCurrentRevision(nextRev);
@@ -433,12 +441,14 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
         setLastSavedBytes(estimateSnapshotBytes(snapshot));
         setStorageAvailable(true);
         lastSavedPayloadRef.current = JSON.stringify(dataToSave);
+        return true;
       } catch {
         setStorageAvailable(false);
         if (!storageWarningShownRef.current) {
           storageWarningShownRef.current = true;
           setStorageWarning(true);
         }
+        return false;
       } finally {
         isSavingRef.current = false;
       }
@@ -594,7 +604,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   };
 
   const checkActionGate = (action: ActionName): boolean => {
-    if (workspaceWriteRef.current) return false;
+    if (workspaceWriteRef.current || postingReloadRef.current) return false;
     return guardAction({
       user: currentUser,
       action,
@@ -1527,6 +1537,14 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       }
     }
 
+    let depletion: ReturnType<typeof planSaleStock>;
+    try {
+      depletion = planSaleStock(inventory, stockLevels, batches, warehouses, so.items);
+    } catch (error) {
+      notify({ variant: 'error', messageKey: 'toast.store.saleStockReconcile',
+        details: [error instanceof Error ? error.message : 'Stock evidence is unavailable.'] });
+      return;
+    }
     const customer = customers.find(c => c.id === so.customerId);
     const isIntraState = !customer || !customer.state || customer.state.toLowerCase() === 'maharashtra';
     const safeSoId = ensureUniqueId(
@@ -1570,49 +1588,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     };
 
     setSalesOrders([updatedSo, ...salesOrders]);
-    const updatedBatches = [...batches];
-    let fifoDeductionLogDetails = '';
-    normalizedSo.items.forEach(soldItem => {
-      let quantityToDeduct = soldItem.quantity;
-      const itemObj = inventory.find(i => i.id === soldItem.itemId);
-
-      const itemBatchesIndices = updatedBatches
-        .map((b, index) => ({ b, index }))
-        .filter(entry => entry.b.itemId === soldItem.itemId && !entry.b.recalled && entry.b.quantity > 0)
-        .sort((a, b) => AppClock.parse(a.b.manufactureDate) - AppClock.parse(b.b.manufactureDate));
-
-      const totalDeductionsForThisItem: { batchNumber: string; qty: number }[] = [];
-      for (const entry of itemBatchesIndices) {
-        if (quantityToDeduct <= 0) break;
-        const batch = updatedBatches[entry.index];
-        if (batch.quantity >= quantityToDeduct) {
-          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: quantityToDeduct });
-          updatedBatches[entry.index] = { ...batch, quantity: batch.quantity - quantityToDeduct };
-          quantityToDeduct = 0;
-        } else {
-          totalDeductionsForThisItem.push({ batchNumber: batch.batchNumber, qty: batch.quantity });
-          quantityToDeduct -= batch.quantity;
-          updatedBatches[entry.index] = { ...batch, quantity: 0 };
-        }
-      }
-
-      if (totalDeductionsForThisItem.length > 0) {
-        const itemslog = totalDeductionsForThisItem.map(td => `${td.batchNumber} (-${td.qty} ${itemObj?.unit || ''})`).join(', ');
-        fifoDeductionLogDetails += `[FIFO Auto-Sell from Batches: ${itemslog}] `;
-      }
-
-      if (quantityToDeduct > 0) {
-        fifoDeductionLogDetails += `[Warning: Oversold limit exceeded active batch stocks by ${quantityToDeduct} ${itemObj?.unit || ''}] `;
-      }
-    });
-    setBatches(updatedBatches);
-
-    setInventory(
-      inventory.map(item => {
-        const soldItem = normalizedSo.items.find(si => si.itemId === item.id);
-        return soldItem ? { ...item, currentStock: Math.max(0, item.currentStock - soldItem.quantity) } : item;
-      })
-    );
+    setBatches(depletion.batches);
+    setStockLevels(depletion.stockLevels);
+    setInventory(depletion.inventory);
 
     setInvoices([newInvoice, ...invoices]);
 
@@ -1620,12 +1598,18 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       'Create Sales Order',
       'SalesOrder',
       normalizedSo.id,
-      `SO created for customer ${normalizedSo.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${fifoDeductionLogDetails}`
+      `SO created for customer ${normalizedSo.customerName}. GST Calculated: ₹${totalTax.toFixed(2)} (${isIntraState ? 'CGST+SGST' : 'IGST'}). Invoice ${newInvoice.id} generated. ${depletion.details}`
     );
+    return true;
   };
 
+  const getWorkspaceInvoiceView = (invoice: Invoice) => workspaceInvoiceView(businessDataRef.current, invoice, now);
   const handleAddPayment = (p: Payment) => {
-    if (!checkActionGate('recordPayment')) return;
+    if (!checkActionGate('recordPayment')) return false;
+    if (!workspacePaymentAllowed(businessDataRef.current, p, now)) {
+      notify({ variant: 'error', messageKey: 'toast.store.paymentAdjustedBalanceExceeded' });
+      return false;
+    }
     const safeId = ensureUniqueId(p.id, payments.map(existing => existing.id), 'PAY-', AppClock.getCurrentDate().getTime());
     const safePayment: Payment = safeId === p.id ? p : { ...p, id: safeId };
     setPayments([safePayment, ...payments]);
@@ -1639,6 +1623,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       })
     );
     addAuditLog('Record Payment', 'Payment', safePayment.id, `Payment of ₹${safePayment.amount} received for invoice ${safePayment.invoiceId}`);
+    return true;
   };
 
   const handleOpenPaymentReminder = (
@@ -1651,7 +1636,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
     const businessName = warehouses[0]?.legalName || warehouses[0]?.name || 'InvPredict';
     const viewById = new Map(
-      invoices.map(inv => [inv.id, invoiceView(inv, payments, now)] as const)
+      invoices.map(inv => [inv.id, getWorkspaceInvoiceView(inv)] as const)
     );
     const prepared = prepareCustomerPaymentReminder({
       customerId: customer.id,
@@ -1938,6 +1923,61 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     applyPersistedState(snapshot.data, includeProtected);
   };
 
+  const approvalPostEnabled = permitsFixturePosting();
+  const executeApproval = async (command: ApprovalCommand) => {
+    if (command.action === 'post' && !approvalPostEnabled) {
+      throw new ApprovalError('unavailable', 'Live approval posting is disabled.');
+    }
+    if (workspaceWriteRef.current || isSavingRef.current || multiTabConflict || postingReloadRef.current || !currentUser?.id) {
+      throw new ApprovalError('conflict', 'Wait for the workspace to finish saving or reload it before retrying.');
+    }
+    const source = businessDataRef.current;
+    const actorId = currentUser.id;
+    workspaceWriteRef.current = true;
+    setApprovalBusy(true);
+    try {
+      const execute = createWorkspaceApprovalAdapter(storageRef.current, phase2Policies, {
+        async begin() {
+          if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+          const current = await storageRef.current.load('current');
+          if ((current?.revision ?? 0) !== revisionRef.current) {
+            postingReloadRef.current = true;
+            setMultiTabConflict(true);
+            throw new ApprovalError('stale', 'The workspace changed in another tab. Reload before proceeding.');
+          }
+          if (!current || pendingSaveRef.current || JSON.stringify(source) !== lastSavedPayloadRef.current) {
+            if (!await persistCurrentState()) {
+              pendingSaveRef.current = true;
+              throw new ApprovalError('unavailable', 'Pending workspace changes could not be saved.');
+            }
+          }
+          if (businessDataRef.current !== source) throw new ApprovalError('stale', 'Workspace edits changed during approval. Retry after saving.');
+          return { actorId, revision: revisionRef.current };
+        },
+        publish(snapshot) {
+          if (businessDataRef.current !== source) throw new ApprovalError('stale', 'Reload to reconcile committed approval and workspace edits.');
+          publishCommittedSnapshot(snapshot, true);
+        },
+        end(result) {
+          if (result === 'reload_required') {
+            postingReloadRef.current = true;
+            setMultiTabConflict(true);
+          }
+        }
+      });
+      const result = await execute(command);
+      if (result.status !== 'ready') {
+        throw new ApprovalError('stale', result.receipt ? 'Approval committed. Reload before making any further changes.' :
+          'The workspace changed. Reload before approving or posting.');
+      }
+      return result.receipt;
+    } finally {
+      workspaceWriteRef.current = false;
+      setApprovalBusy(false);
+    }
+  };
+
   const backupFailure = (reason: 'conflict' | 'storage_failed' | 'mirror_failed') => {
     if (reason === 'conflict') setMultiTabConflict(true);
     notify({ variant: 'error', messageKey: reason === 'conflict' ? 'backup.persistConflict' :
@@ -2116,6 +2156,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setIsNotificationSettingsOpen,
     currentUserNotifState,
     notifications,
+    executeApproval,
+    approvalPostEnabled,
+    approvalBusy,
     preloadedPOItem,
     setPreloadedPOItem,
     searchQuery,
@@ -2171,6 +2214,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleUpdateSOStatus,
     handleAddSO,
     handleAddPayment,
+    getWorkspaceInvoiceView,
     handleOpenPaymentReminder,
     handleAddCustomer,
     handleAddStaff,

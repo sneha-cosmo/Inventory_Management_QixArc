@@ -338,6 +338,8 @@ export const LOCALES = {
     // Inventory Store Validation Toasts
     'toast.store.adjustmentReasonRequired': "A reason is required for an inventory adjustment.",
     'toast.store.adjustmentNegativeStock': "Adjustment rejected: stock cannot go negative. Current stock is {currentStock}; cannot reduce by {reduction}.",
+    'toast.store.saleStockReconcile': 'Reconcile warehouse and batch stock before completing this sale.',
+    'toast.store.paymentAdjustedBalanceExceeded': 'Enter a positive payment within the verified balance after credits.',
     'toast.store.saleExceedsStock': "Cannot complete sale: {error} for {itemName}. Stock cannot go negative.",
     'toast.store.invoiceOutdatedGst': "Cannot create invoice: review and update outdated item GST rates first.",
 
@@ -891,6 +893,8 @@ export const LOCALES = {
     // Inventory Store Validation Toasts
     'toast.store.adjustmentReasonRequired': "சரக்கு சரிசெய்தலுக்கு காரணம் கட்டாயம் தேவை.",
     'toast.store.adjustmentNegativeStock': "சரிசெய்தல் நிராகரிக்கப்பட்டது: இருப்பு எதிர்மறையாக மாற முடியாது. தற்போதைய இருப்பு {currentStock}; {reduction} குறைக்க முடியாது.",
+    'toast.store.saleStockReconcile': 'விற்பனைக்கு முன் கிடங்கு மற்றும் தொகுதி இருப்பைச் சரிபார்க்கவும்.',
+    'toast.store.paymentAdjustedBalanceExceeded': 'வரவுகளுக்குப் பிந்தைய சரிபார்க்கப்பட்ட நிலுவைக்குள் செலுத்தவும்.',
     'toast.store.saleExceedsStock': "விற்பனையை முடிக்க முடியவில்லை: {itemName}-க்கு {error}. இருப்பு எதிர்மறையாக மாற முடியாது.",
     'toast.store.invoiceOutdatedGst': "விலைப்பட்டியல் உருவாக்க முடியவில்லை: காலாவதியான பொருள் GST விகிதங்களை முதலில் மதிப்பாய்வு செய்து புதுப்பிக்கவும்.",
 

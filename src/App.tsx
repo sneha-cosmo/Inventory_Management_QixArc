@@ -32,6 +32,7 @@ import { canViewRiskInbox } from './rules/riskInboxAccess';
 import { canViewCustomerIntelligence } from './rules/customerIntelligenceAccess';
 import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
+import Phase3Workspace from './components/Phase3Workspace';
 import { BackupSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
 import {
   SnapshotStorage,
@@ -725,6 +726,8 @@ function AppInner({
                 />
               )}
 
+              {activeTab === 'adjustments' && <Phase3Workspace surface="stock" getSnapshot={store.persistence.getCurrentSnapshot}
+                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
               {activeTab === 'adjustments' && (
                 <AdjustmentsPage
                   adjustments={adjustments}
@@ -751,6 +754,8 @@ function AppInner({
                 />
               )}
 
+              {activeTab === 'purchase' && <Phase3Workspace surface="purchase" getSnapshot={store.persistence.getCurrentSnapshot}
+                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
               {activeTab === 'purchase' && (
                 <PurchasePage
                   purchaseOrders={purchaseOrders}
@@ -803,6 +808,8 @@ function AppInner({
                 />
               )}
 
+              {activeTab === 'billing' && <Phase3Workspace surface="sales" getSnapshot={store.persistence.getCurrentSnapshot}
+                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
               {activeTab === 'billing' && (
                 <BillingPage
                   invoices={invoices}
@@ -825,6 +832,7 @@ function AppInner({
                   language={language}
                   currentUser={currentUser}
                   onAddPayment={store.handleAddPayment}
+                  getInvoiceView={store.getWorkspaceInvoiceView}
                   onOpenPaymentReminder={store.handleOpenPaymentReminder}
                   onAddCustomer={store.handleAddCustomer}
                   addAuditLog={addAuditLog}
@@ -834,6 +842,8 @@ function AppInner({
                 />
               )}
 
+              {activeTab === 'audit' && <Phase3Workspace surface="approvals" getSnapshot={store.persistence.getCurrentSnapshot}
+                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
               {activeTab === 'audit' && (
                 <AuditLogsPage logs={auditLogs} language={language} />
               )}
@@ -903,6 +913,8 @@ function AppInner({
                 />
               )}
 
+              {activeTab === 'dead_damaged' && <Phase3Workspace surface="quarantine" getSnapshot={store.persistence.getCurrentSnapshot}
+                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
               {activeTab === 'dead_damaged' && (
                 <DeadStockPage
                   inventory={inventory}

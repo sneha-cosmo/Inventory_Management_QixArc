@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import type { BackupSnapshot } from '../persistence/snapshot';
 import type { ApprovalValue } from '../rules/approvalWorkflow';
-import { purchaseReturnKind, supplierSettlementKind, type PurchaseReturnRecords } from '../rules/purchaseReturns';
+import { projectSupplierReturnBalance, purchaseReturnKind, supplierSettlementKind, type PurchaseReturnRecords } from '../rules/purchaseReturns';
 
 interface Props {
   snapshot: BackupSnapshot;
@@ -39,6 +39,12 @@ export default function PurchaseReturnsPanel({ snapshot, history, canRequestPhys
   const physical = history.purchaseReturns.find(row => row.id === purchaseReturnId);
   const invoices = data.invoices.filter(row => row.orderType === 'purchase' && row.orderId === physical?.purchaseOrderId &&
     ['paid', 'unpaid', 'partial', 'overdue'].includes(row.status));
+
+  let balance: ReturnType<typeof projectSupplierReturnBalance> | undefined;
+  if (invoiceId) {
+    try { balance = projectSupplierReturnBalance(data, history, invoiceId); }
+    catch { /* Invalid financial evidence is reported below and rejected by the planner. */ }
+  }
 
   async function save(kind: string, payload: ApprovalValue) {
     if (busy) return;
@@ -103,11 +109,14 @@ export default function PurchaseReturnsPanel({ snapshot, history, canRequestPhys
             {row.purchaseOrderId} · {row.itemId} · {row.quantity} returned · {row.id}</option>)}</select></label>
           <label className="text-sm">Linked supplier invoice<select className={selectClass} required value={invoiceId} onChange={e => setInvoiceId(e.target.value)}>
             <option value="">Choose invoice</option>{invoices.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}</select></label>
+          {balance ? <p className="rounded border p-2 text-sm">
+            Paid {money(balance.paidPaise)} · Payable {money(balance.outstandingPaise)} · Credited {money(balance.creditedPaise)} · Refunded {money(balance.refundedPaise)}
+          </p> : invoiceId && <p className="text-sm text-red-800">Supplier balance requires reconciliation.</p>}
           <label className="text-sm">Settlement type<select className={selectClass} value={settlement} onChange={e => setSettlement(e.target.value === 'refund' ? 'refund' : 'credit')}>
             <option value="credit">Supplier credit</option><option value="refund">Refund received</option></select></label>
           <label className="text-sm">Amount (₹)<Input required inputMode="decimal" maxLength={20} value={rupees} onChange={e => setRupees(e.target.value)} /></label>
           <label className="text-sm">Credit note or refund reference<Input required maxLength={128} value={reference} onChange={e => setReference(e.target.value)} /></label>
-          <Button type="submit" disabled={busy}>Create settlement draft</Button>
+          <Button type="submit" disabled={busy || !balance}>Create settlement draft</Button>
         </form> : <p className="text-sm text-muted-foreground">Settlement requests require receiving and payment access.</p>}</CardContent>
       </Card>
     </div>

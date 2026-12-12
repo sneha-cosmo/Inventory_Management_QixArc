@@ -5,7 +5,7 @@ import { planStockTakePosting } from '../rules/stockTake';
 import type { ApprovalPolicy } from './approvalEngine';
 import type { Phase2WorkflowKind } from './workspaceApprovalAdapter';
 
-/** Reviewed policy composition. No production entry point mounts this registry. */
+/** Reviewed policies shared by the workspace adapter. The store controls whether posting is enabled. */
 export const phase2Policies = {
   'stock-take': {
     makerPermissions: ['makeAdjustments'],
