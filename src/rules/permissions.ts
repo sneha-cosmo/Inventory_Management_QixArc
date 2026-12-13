@@ -53,6 +53,7 @@ export type PermissionKey =
   | 'configureSettings';
 
 export interface UserLike {
+  readOnlyWorkspace?: boolean;
   id?: string;
   name?: string;
   role: string;
@@ -190,6 +191,7 @@ export function can(
   permission: PermissionKey
 ): boolean {
   if (!user || !user.role) return false;
+  if (user.readOnlyWorkspace && permission !== 'viewReports' && permission !== 'viewFinancials' && permission !== 'manageAuditLogs') return false;
   const role = normalizeRole(user.role);
 
   // Admin always has full clearance across all operations

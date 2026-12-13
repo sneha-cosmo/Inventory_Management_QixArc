@@ -2,6 +2,7 @@ import type { BackupSnapshot } from '../persistence/snapshot';
 import type { AuditLog, Batch, Invoice, SalesOrder } from '../types';
 import { Clock } from './clock';
 import { can, type UserLike } from './permissions';
+import { canViewAuditHistory } from './auditAccess';
 import { compareText, isStockDate } from '../stock/model';
 
 export const evidenceLabels = {
@@ -335,7 +336,7 @@ export function projectBatchTrace(source: TraceSource, batchId: string, filters:
 
   const recallLogs = audits.rows.filter(log => log.action === 'Batch Recall' && log.entityType === 'Batch' && log.entityId === batch.id);
   for (const log of recallLogs) event(row('Recall history', log.id, 'direct', 'Batch Recall event names this batch ID.' +
-    (log.operatorName ? ' Recorded operator ' + log.operatorName + '.' : ''), day(log.timestamp, timeZone)));
+    (canViewAuditHistory(user) && log.operatorName ? ' Recorded operator ' + log.operatorName + '.' : ''), day(log.timestamp, timeZone)));
   if (batch.recalled && !recallLogs.length) gap('Batch is flagged recalled. Recall audit history is unavailable.');
   if (!batch.recalled && recallLogs.length) gap('Recall audit history exists but the current batch flag is unset.');
   if (batch.recalled) gap('A recall flag does not verify physically quarantined quantities. Recorded stock is shown separately.');

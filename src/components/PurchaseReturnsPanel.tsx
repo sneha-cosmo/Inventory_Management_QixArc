@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import type { BackupSnapshot } from '../persistence/snapshot';
 import type { ApprovalValue } from '../rules/approvalWorkflow';
-import { projectSupplierReturnBalance, purchaseReturnKind, supplierSettlementKind, type PurchaseReturnRecords } from '../rules/purchaseReturns';
+import { projectSupplierReturnBalance, purchaseReturnKind, purchaseReturnReceipts, supplierSettlementKind, type PurchaseReturnRecords } from '../rules/purchaseReturns';
 
 interface Props {
   snapshot: BackupSnapshot;
@@ -33,9 +33,9 @@ export default function PurchaseReturnsPanel({ snapshot, history, canRequestPhys
   const [busy, setBusy] = useState(false);
   const { data } = snapshot;
   const order = data.purchaseOrders.find(row => row.id === purchaseOrderId);
-  const receipts = data.auditLogs.filter(row => row.entityType === 'PurchaseOrder' && row.action === 'Goods Receipt' && row.entityId === purchaseOrderId);
   const batches = data.batches.filter(row => row.itemId === order?.items[0]?.itemId && !row.recalled && row.quantity > 0);
   const batch = batches.find(row => row.id === batchId);
+  const receipts = canRequestPhysical && order && batch ? purchaseReturnReceipts(data, order.id, batch.id) : [];
   const physical = history.purchaseReturns.find(row => row.id === purchaseReturnId);
   const invoices = data.invoices.filter(row => row.orderType === 'purchase' && row.orderId === physical?.purchaseOrderId &&
     ['paid', 'unpaid', 'partial', 'overdue'].includes(row.status));
@@ -90,15 +90,22 @@ export default function PurchaseReturnsPanel({ snapshot, history, canRequestPhys
             setPurchaseOrderId(e.target.value); setReceiptAuditId(''); setBatchId('');
           }}><option value="">Choose purchase order</option>{data.purchaseOrders.filter(row => ['received','partially_received'].includes(row.status))
               .map(row => <option key={row.id} value={row.id}>{row.id} · {data.suppliers.find(supplier => supplier.id === row.supplierId)?.name ?? row.supplierId}</option>)}</select></label>
-          <label className="text-sm">Original receipt<select className={selectClass} required value={receiptAuditId} onChange={e => setReceiptAuditId(e.target.value)}>
-            <option value="">Choose receipt</option>{receipts.map(row => <option key={row.id} value={row.id}>{row.details}</option>)}</select></label>
-          <label className="text-sm">Warehouse lot<select className={selectClass} required value={batchId} onChange={e => setBatchId(e.target.value)}>
+          <label className="text-sm">Warehouse lot<select className={selectClass} required value={batchId} onChange={e => {
+            setBatchId(e.target.value); setReceiptAuditId('');
+          }}>
             <option value="">Choose lot</option>{batches.map(row => <option key={row.id} value={row.id}>
               {row.batchNumber} · {data.warehouses.find(warehouse => warehouse.id === row.warehouseId)?.name ?? row.warehouseId} · {row.quantity} on hand
             </option>)}</select></label>
+          <label className="text-sm">Original receipt<select className={selectClass} required value={receiptAuditId}
+            disabled={!receipts.length} onChange={e => setReceiptAuditId(e.target.value)}>
+            <option value="">Choose receipt</option>{receipts.map(row => <option key={row.id} value={row.id}>
+              {row.timestamp} · {row.id}</option>)}</select></label>
+          {batch && !receipts.length && <p role="status" className="text-sm text-muted-foreground">
+            No verified receipt links this lot to the selected order. Resolve the receipt evidence before requesting a return.
+          </p>}
           <label className="text-sm">Quantity<Input required type="number" min="0.001" step="0.001" value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
           <label className="text-sm">Reason<Input required maxLength={128} value={reason} onChange={e => setReason(e.target.value)} /></label>
-          <Button type="submit" disabled={busy}>Create return draft</Button>
+          <Button type="submit" disabled={busy || !receipts.some(row => row.id === receiptAuditId)}>Create return draft</Button>
         </form> : <p className="text-sm text-muted-foreground">You can review posted returns. Creating requests requires purchase receiving access.</p>}</CardContent>
       </Card>
       <Card><CardHeader><CardTitle>Record supplier settlement evidence</CardTitle><CardDescription>Use a posted physical return. Record a supplier credit or an already received refund without moving stock or sending money.</CardDescription></CardHeader>

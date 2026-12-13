@@ -5,7 +5,7 @@ import { LOCALES } from '../src/locales';
 import { WorkspaceNavigation } from '../src/navigation/WorkspaceNavigation';
 import {
   isGroupExpanded, isSelfTestLocation, itemForLegacyTab, navigationGroups, resolveNavigation,
-  selfTestItemId, selfTestUrlSelection, toggleNavigationGroup, visibleNavigation, workspaceUrl
+  selfTestItemId, selfTestUrlSelection, toggleNavigationGroup, urlNavigationSelection, visibleNavigation, workspaceUrl
 } from '../src/navigation/navigation';
 import { canViewCustomerIntelligence } from '../src/rules/customerIntelligenceAccess';
 import { canViewRiskInbox } from '../src/rules/riskInboxAccess';
@@ -16,13 +16,13 @@ const adminNavigation = visibleNavigation(admin);
 const allItems = navigationGroups.flatMap(group => group.items);
 
 describe('workspace navigation configuration', () => {
-  it('preserves all 19 legacy destinations with unique group and leaf IDs', () => {
+  it('preserves the legacy destinations and adds MCP Connection with unique IDs', () => {
     const ids = [...navigationGroups.map(group => group.id), ...allItems.map(item => item.id)];
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(allItems.map(item => item.tab))).toEqual(new Set([
       'overview', 'reports', 'customer_intelligence', 'inventory_mgmt', 'warehouses',
       'branch_sync', 'adjustments', 'batches', 'dead_damaged', 'purchase', 'sales',
-      'billing', 'planning', 'consumption', 'staff', 'audit', 'risk_inbox', 'data_backup', 'self_test'
+      'billing', 'planning', 'consumption', 'staff', 'audit', 'risk_inbox', 'approval_workflow', 'data_backup', 'mcp_connection', 'self_test'
     ]));
   });
 
@@ -107,6 +107,20 @@ describe('workspace navigation selection', () => {
       expect(workspaceUrl({ pathname, search, hash })).toBe(next);
     }
     expect(isSelfTestLocation({ pathname: '/', search: '', hash: '#other' })).toBe(false);
+  });
+
+  it('links and renders MCP Connection in the system group', () => {
+    const location = { pathname: '/', search: '', hash: '#/mcp-connection' };
+    expect(urlNavigationSelection(location)).toBe('mcp-connection');
+    expect(workspaceUrl(location)).toBe('/');
+    const groups = visibleNavigation(viewer);
+    const active = resolveNavigation(groups, 'mcp-connection');
+    expect(active.activeTab).toBe('mcp_connection');
+    const markup = renderToStaticMarkup(createElement(WorkspaceNavigation, {
+      groups, language: 'en', activeNavItem: active.activeNavItem, onSelect: () => {}
+    }));
+    expect(markup).toContain('MCP Connection');
+    expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
   });
 
   it('pins the active group and toggles one other group at a time', () => {

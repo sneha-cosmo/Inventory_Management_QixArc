@@ -5,10 +5,11 @@ import type { BackupSnapshot } from '../persistence/snapshot';
 import { normalizePostingRecords } from '../persistence/postingRecords';
 import { approvalBinding, readApprovalHistory, type ApprovalCommand, type ApprovalReceipt, type ApprovalValue } from '../rules/approvalWorkflow';
 import { can } from '../rules/permissions';
-import { isPhase3Kind, permitsWorkflow } from '../services/phase3PostingAccess';
+import { canOpenApprovalWorkflow, isPhase3Kind, permitsWorkflow } from '../services/phase3PostingAccess';
 import { salesReturnData } from '../features/salesReturns/salesReturns';
 import { SalesReturnQuarantinePanel, SalesReturnsPanel } from '../features/salesReturns/SalesReturnsPanel';
 import type { Staff } from '../types';
+import { parseStockTakePayload } from '../rules/stockTake';
 import StockTakePanel from './StockTakePanel';
 import PurchaseReturnsPanel from './PurchaseReturnsPanel';
 
@@ -28,6 +29,17 @@ interface Props {
   execute: (command: ApprovalCommand) => Promise<ApprovalReceipt>;
   postEnabled: boolean;
   busy: boolean;
+}
+
+function visibleApprovalPayload(kind: string, payload: ApprovalValue, review: boolean) {
+  if (review || kind !== 'stock-take') return payload;
+  try {
+    const { scopes } = parseStockTakePayload(payload);
+    return { scopes: scopes.map(({ itemId, warehouseId, lines, unbatchedConfirmed }) =>
+      ({ itemId, warehouseId, lines, unbatchedConfirmed })) };
+  } catch {
+    return null;
+  }
 }
 
 function ApprovalQueue({ snapshot, user, execute, postEnabled, busy }: Omit<Props, 'getSnapshot' | 'surface'> & { snapshot: BackupSnapshot }) {
@@ -87,7 +99,7 @@ function ApprovalQueue({ snapshot, user, execute, postEnabled, busy }: Omit<Prop
       <p>Requested by {snapshot.data.staff.find(row => row.id === request.ownerId)?.name ?? request.ownerId}</p>
       <details><summary>Approved request evidence</summary>
         <pre className="mt-1 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-xs">
-          {JSON.stringify(request.payload, null, 2)}
+          {JSON.stringify(visibleApprovalPayload(request.kind, request.payload, review), null, 2)}
         </pre>
       </details>
       <h4 className="font-semibold">Approval history</h4>
@@ -123,7 +135,7 @@ export default function Phase3Workspace(props: Props) {
   const make = (kind: string) => permitsWorkflow(user, kind, 'maker');
   const review = can(user, 'manageAuditLogs');
   const view = review || can(user, 'viewReports');
-  const available = surface === 'approvals' ? review || Object.keys(labels).some(make) :
+  const available = surface === 'approvals' ? canOpenApprovalWorkflow(user) :
     surface === 'stock' ? view || make('stock-take') :
     surface === 'sales' ? can(user, 'viewFinancials') || make('sales-return') || make('customer-refund') :
     surface === 'purchase' ? can(user, 'viewFinancials') || make('purchase-return') : view || can(user, 'makeAdjustments');

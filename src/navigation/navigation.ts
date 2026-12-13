@@ -1,6 +1,6 @@
 import {
   AlertTriangle, ArrowLeftRight, BarChart3, CheckCircle2, ClipboardList, Clock,
-  Database, FileText, FlaskConical, Layers, LayoutDashboard, Package, Receipt,
+  Database, FileText, FlaskConical, Layers, LayoutDashboard, Network, Package, Receipt,
   RefreshCcw, ShieldAlert, ShieldCheck, ShoppingCart, Store, Truck, Users, Wallet
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -8,12 +8,14 @@ import type { LocaleKey } from '../locales';
 import { canViewCustomerIntelligence } from '../rules/customerIntelligenceAccess';
 import { canViewRiskInbox } from '../rules/riskInboxAccess';
 import type { UserLike } from '../rules/permissions';
+import { canViewAuditHistory } from '../rules/auditAccess';
+import { canOpenApprovalWorkflow } from '../services/phase3PostingAccess';
 
 export type LegacyTab =
   | 'overview' | 'reports' | 'customer_intelligence' | 'inventory_mgmt' | 'warehouses'
   | 'branch_sync' | 'adjustments' | 'batches' | 'dead_damaged' | 'purchase' | 'sales'
   | 'billing' | 'planning' | 'consumption' | 'staff' | 'audit' | 'risk_inbox'
-  | 'data_backup' | 'self_test';
+  | 'approval_workflow' | 'data_backup' | 'mcp_connection' | 'self_test';
 
 export type BillingView = 'customers' | 'invoices' | 'payments' | 'split_merge' | 'gst' | 'tally_sync';
 export const defaultBillingView: BillingView = 'invoices';
@@ -38,6 +40,8 @@ const isAdmin = (user: UserLike) => user.role === 'admin';
 const dashboard: NavigationItem = { id: 'dashboard', label: 'dashboard', tab: 'overview', icon: LayoutDashboard };
 export const selfTestItemId = 'rules-self-test';
 export const selfTestUrlSelection = 'self-test-url';
+export const mcpConnectionItemId = 'mcp-connection';
+export const mcpConnectionHash = '#/mcp-connection';
 
 export const navigationGroups: readonly NavigationGroup[] = [
   {
@@ -86,9 +90,11 @@ export const navigationGroups: readonly NavigationGroup[] = [
   {
     id: 'system', label: 'nav.system', items: [
       { id: 'staff', label: 'staffPermissions', tab: 'staff', icon: Users },
-      { id: 'audit-logs', label: 'auditLogs', tab: 'audit', icon: ShieldCheck },
+      { id: 'audit-logs', label: 'auditLogs', tab: 'audit', icon: ShieldCheck, isVisible: canViewAuditHistory },
+      { id: 'approval-workflow', label: 'nav.approvalWorkflow', tab: 'approval_workflow', icon: ClipboardList, isVisible: canOpenApprovalWorkflow },
       { id: 'risk-inbox', label: 'nav.riskInbox', tab: 'risk_inbox', icon: ShieldAlert, isVisible: canViewRiskInbox },
       { id: 'data-backup', label: 'dataBackupNav', tab: 'data_backup', icon: Database, isVisible: isAdmin },
+      { id: mcpConnectionItemId, label: 'nav.mcpConnection', tab: 'mcp_connection', icon: Network },
       { id: selfTestItemId, label: 'nav.selfTest', tab: 'self_test', icon: FlaskConical, isVisible: isAdmin }
     ]
   }
@@ -134,7 +140,12 @@ export function isSelfTestLocation({ pathname, hash }: WorkspaceLocation): boole
   return pathname.endsWith('/self-test') || hash === '#/self-test';
 }
 
+export function urlNavigationSelection(location: WorkspaceLocation): string | undefined {
+  if (isSelfTestLocation(location)) return selfTestUrlSelection;
+  if (location.hash === mcpConnectionHash) return mcpConnectionItemId;
+}
+
 export function workspaceUrl({ pathname, hash, search }: WorkspaceLocation): string {
   const workspacePath = pathname.endsWith('/self-test') ? pathname.slice(0, -'self-test'.length) : pathname;
-  return workspacePath + search + (hash === '#/self-test' ? '' : hash);
+  return workspacePath + search + (hash === '#/self-test' || hash === mcpConnectionHash ? '' : hash);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { approvalFixture } from './approvalEngineFixtures';
 import type { ApprovalPostingContext } from '../src/services/approvalEngine';
-import { planPurchaseReturn, planSupplierSettlement, purchaseReturnKind, supplierSettlementKind,
+import { planPurchaseReturn, purchaseReturnReceipts, planSupplierSettlement, purchaseReturnKind, supplierSettlementKind,
   type PurchaseReturnRecords, type PurchaseReturnPayload, type SupplierSettlementPayload } from '../src/rules/purchaseReturns';
 
 const receiptDay = '2026-10-15';
@@ -38,6 +38,21 @@ function context<T extends PurchaseReturnPayload | SupplierSettlementPayload>(pa
 }
 
 describe('purchase return posting', () => {
+  it('offers only a verified lot receipt and omits audit text and actor attributes', () => {
+    const { data } = fixture();
+    expect(purchaseReturnReceipts(data, 'PO-1', 'batch-1')).toEqual([{ id: 'receipt-1', timestamp: receiptDay }]);
+    expect(purchaseReturnReceipts(data, 'PO-1', 'unknown')).toEqual([]);
+    expect(purchaseReturnReceipts({ ...data, auditLogs: [] }, 'PO-1', 'batch-1')).toEqual([]);
+    const conflicting = { ...data, auditLogs: [...data.auditLogs, { ...data.auditLogs[0], id: 'duplicate-claim' }] };
+    expect(purchaseReturnReceipts(conflicting, 'PO-1', 'batch-1')).toEqual([]);
+    const altered = { ...data, auditLogs: [{ ...data.auditLogs[0], details: data.auditLogs[0].details
+      .replace('10 pcs', '10 unrelated narrative pcs') }] };
+    expect(purchaseReturnReceipts(altered, 'PO-1', 'batch-1')).toEqual([]);
+    expect(() => planPurchaseReturn(context(physical, { ...fixture(), data: altered }), empty)).toThrow(/unexpected evidence/);
+    const wrongDay = { ...data, batches: [{ ...data.batches[0], manufactureDate: '2026-10-14' }] };
+    expect(purchaseReturnReceipts(wrongDay, 'PO-1', 'batch-1')).toEqual([]);
+  });
+
   it('supports partial then full receipt-level returns without changing the original documents', () => {
     const base = fixture();
     const before = structuredClone(base);

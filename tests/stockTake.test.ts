@@ -54,6 +54,18 @@ function plan(snapshot: BackupSnapshot, draft: StockTakePayload, existing: Stock
 }
 
 describe('stock take rules', () => {
+  it('keeps raw audit details out of new baselines and still detects changed audit evidence', () => {
+    const snapshot = snapshotFixture();
+    snapshot.data.auditLogs.push({ id: 'audit-1', entityId: item.id, entityType: 'InventoryItem',
+      action: 'Adjustment', details: 'private-audit-evidence', timestamp: snapshot.createdAt });
+    const draft = add(scope(snapshot), 5, 2);
+    expect(draft.scopes[0].baseline).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(JSON.stringify(stockTakeApprovalValue(draft))).not.toContain('private-audit-evidence');
+    expect(() => plan(snapshot, draft)).not.toThrow();
+    snapshot.data.auditLogs[0].details = 'different-evidence';
+    expect(() => plan(snapshot, draft)).toThrow(/changed after count capture/);
+  });
+
   it('captures complete lots and requires explicit unbatched confirmation', () => {
     const snapshot = snapshotFixture();
     expect(scope(snapshot).scopes[0].lines.map(row => [row.batchId, row.expected])).toEqual([['lot-1', 5], ['lot-2', 2]]);

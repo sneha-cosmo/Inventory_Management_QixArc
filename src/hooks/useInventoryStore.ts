@@ -82,6 +82,7 @@ import {
   guardAction
 } from '../rules/permissions';
 import { createAuditEvent } from '../rules/audit';
+import { canViewAuditHistory, purchaseReceiptReportEvents } from '../rules/auditAccess';
 import { workspaceInvoiceView, workspacePaymentAllowed } from '../services/workspaceCreditBalances';
 import { ApprovalError, type ApprovalCommand } from '../rules/approvalWorkflow';
 import { createWorkspaceApprovalAdapter } from '../services/workspaceApprovalAdapter';
@@ -209,6 +210,7 @@ export function useActionGate(
 
 export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const initData = options?.initialSnapshot?.data;
+  const readOnlyWorkspace = initData?.staff.some(member => member.readOnlyWorkspace) ?? false;
   const storageRef = useRef<SnapshotStorage>(options?.storage ?? createDefaultSnapshotStorage());
 
   const [inventory, setInventory] = useState<InventoryItem[]>(() => initData?.inventory ?? INITIAL_INVENTORY);
@@ -249,7 +251,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const [taxSettings, setTaxSettings] = useState<TaxSettings>(
     () => initData?.taxSettings ?? DEFAULT_TAX_SETTINGS
   );
-  const ewayBillProvider = useMemo(() => createEwayBillProvider(), []);
+  const ewayBillProvider = useMemo(() => createEwayBillProvider(readOnlyWorkspace ? 'mock' : undefined), [readOnlyWorkspace]);
 
   const [language, setLanguage] = useState<Language>('en');
 
@@ -263,8 +265,16 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   );
 
   const currentUser = useMemo(() => {
+    if (readOnlyWorkspace) return initData!.staff[0];
     return staff.find(s => s.id === currentStaffId) || staff.find(s => s.role === 'admin') || staff[0];
-  }, [staff, currentStaffId]);
+  }, [initData, readOnlyWorkspace, staff, currentStaffId]);
+  const canSeeAudit = canViewAuditHistory(currentUser);
+  const canReadReceipts = (can(currentUser, 'viewReports') && can(currentUser, 'viewFinancials')) ||
+    can(currentUser, 'createPO') || can(currentUser, 'receivePO');
+  const reportAuditLogs = useMemo(() => {
+    if (canSeeAudit) return auditLogs;
+    return canReadReceipts ? purchaseReceiptReportEvents({ auditLogs, purchaseOrders, inventory, warehouses, batches }) : [];
+  }, [canSeeAudit, canReadReceipts, auditLogs, purchaseOrders, inventory, warehouses, batches]);
   const navigation = useWorkspaceNavigation(currentUser);
   const { setActiveTab } = navigation;
 
@@ -377,9 +387,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       data: businessData,
       createdAt: AppClock.getCurrentDate().toISOString(),
       revision: currentRevision,
-      localStorage: readBackupLocalStorage()
+      localStorage: readOnlyWorkspace ? undefined : readBackupLocalStorage()
     });
-  }, [businessData, currentRevision]);
+  }, [businessData, currentRevision, readOnlyWorkspace]);
 
   const persistCurrentState = useCallback(
     async (explicitData?: PersistedStoreData, explicitLs?: Record<string, string>) => {
@@ -392,7 +402,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
         const expectedRevision = revisionRef.current;
         const nextRev = expectedRevision + 1;
         const dataToSave = explicitData ?? businessDataRef.current;
-        const lsToSave = explicitLs ?? readBackupLocalStorage();
+        const lsToSave = explicitLs ?? (businessDataRef.current.staff.some(member => member.readOnlyWorkspace) ? {} : readBackupLocalStorage());
         const snapshot = buildSnapshot({
           data: dataToSave,
           createdAt: AppClock.getCurrentDate().toISOString(),
@@ -2108,7 +2118,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setStaff,
     currentStaffId,
     setCurrentStaffId,
-    auditLogs,
+    auditLogs: canSeeAudit ? auditLogs : [],
+    reportAuditLogs,
     ewayBills,
     ewbSettings,
     taxSettings,

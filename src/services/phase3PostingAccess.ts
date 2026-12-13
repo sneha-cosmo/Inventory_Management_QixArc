@@ -13,6 +13,10 @@ export function isPhase3Kind(kind: string): kind is Phase2WorkflowKind {
   return Object.hasOwn(phase2Policies, kind);
 }
 
+export function canOpenApprovalWorkflow(user: UserLike | undefined) {
+  return can(user, 'manageAuditLogs') || Object.keys(phase2Policies).some(kind => permitsWorkflow(user, kind, 'maker'));
+}
+
 export function permitsWorkflow(user: UserLike | undefined, kind: string, stage: 'maker' | 'post') {
   if (!isPhase3Kind(kind)) return false;
   const policy = phase2Policies[kind];

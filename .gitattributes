@@ -1,0 +1,2 @@
+scripts/*.mjs text eol=lf
+src/pages/DataBackup.tsx text eol=lf

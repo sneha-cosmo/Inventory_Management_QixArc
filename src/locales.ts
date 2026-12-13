@@ -22,6 +22,8 @@ export const LOCALES = {
     'nav.tally': 'Tally ERP Sync',
     'nav.riskInbox': 'Risk Inbox',
     'nav.selfTest': 'Rules Self-Test',
+    'nav.mcpConnection': 'MCP Connection',
+    'nav.approvalWorkflow': 'Approval Workflow',
     // Stock reconciliation presentation (read-only)
     'stockReview.title': "Stock reconciliation review",
     'stockReview.unknown': "Unknown / requires verification",
@@ -597,6 +599,8 @@ export const LOCALES = {
     'nav.tally': 'Tally ERP ஒத்திசைவு',
     'nav.riskInbox': 'அபாய அறிவிப்புகள்',
     'nav.selfTest': 'விதிகள் சுயச் சோதனை',
+    'nav.mcpConnection': 'MCP இணைப்பு',
+    'nav.approvalWorkflow': 'ஒப்புதல் பணிப்பாய்வு',
     // Stock reconciliation presentation (read-only)
     'stockReview.title': "சரக்கு ஒப்பீட்டு ஆய்வு",
     'stockReview.unknown': "தெரியவில்லை / சரிபார்ப்பு தேவை",

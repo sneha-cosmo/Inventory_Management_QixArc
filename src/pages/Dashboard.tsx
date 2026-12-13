@@ -1,3 +1,4 @@
+import { canViewAuditHistory } from '../rules/auditAccess';
 import React from 'react';
 import {
   TrendingUp,
@@ -76,7 +77,8 @@ export default function DashboardPage({
     { name: language === 'ta' ? 'மறுஆர்டர் தேவை' : 'Needs reorder', value: totalStats.itemsToReorder, color: '#7658f6' },
     { name: language === 'ta' ? 'மறுஆர்டர் தேவையில்லை' : 'Above reorder alert', value: inventory.length - totalStats.itemsToReorder, color: '#1475f8' }
   ];
-  const recentActivity = [...auditLogs]
+  const showAuditHistory = canViewAuditHistory(currentUser);
+  const recentActivity = [...(showAuditHistory ? auditLogs : [])]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
     .slice(0, 4);
 
@@ -176,7 +178,7 @@ export default function DashboardPage({
           </CardContent>
         </Card>
 
-        <Card className="inv-dashboard-card">
+        {showAuditHistory && <Card className="inv-dashboard-card">
           <CardHeader><CardTitle>{language === 'ta' ? 'சமீபத்திய செயல்பாடு' : 'Recent Activity'}</CardTitle></CardHeader>
           <CardContent className="flex flex-1 flex-col">
             {recentActivity.length ? (
@@ -196,7 +198,7 @@ export default function DashboardPage({
               {t.auditLogs} <ArrowRight size={15} />
             </Button>
           </CardContent>
-        </Card>
+        </Card>}
       </div>
 
       <div className="inv-secondary-kpis">

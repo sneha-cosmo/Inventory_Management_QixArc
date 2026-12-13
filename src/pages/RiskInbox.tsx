@@ -112,7 +112,7 @@ export default function RiskInboxPage(props: RiskInboxProps) {
 
 function RiskInboxContent({
   currentUser, inventory, adjustments, salesOrders, purchaseOrders, invoices, auditLogs, suppliers, now,
-  reviewStorage = indexedDbRiskReviews
+  reviewStorage = currentUser.readOnlyWorkspace ? undefined : indexedDbRiskReviews
 }: RiskInboxProps) {
   const [severity, setSeverity] = useState<RiskSeverity | 'all'>('all');
   const [category, setCategory] = useState<RiskCategory | 'all'>('all');
@@ -129,6 +129,10 @@ function RiskInboxContent({
 
   useEffect(() => {
     let current = true;
+    if (!reviewStorage) {
+      setStorageState('unavailable');
+      return;
+    }
     reviewStorage.read().then(records => {
       if (!current) return;
       setReviews(new Map(records.map(record => [record.alertId, record])));
@@ -154,7 +158,7 @@ function RiskInboxContent({
   );
 
   const handleSave = async (alertId: string, next: RiskReviewStatus) => {
-    if (!canReview || storageState !== 'ready' || busyAlert || !alerts.some(item => item.id === alertId)) return;
+    if (!reviewStorage || !canReview || storageState !== 'ready' || busyAlert || !alerts.some(item => item.id === alertId)) return;
     setBusyAlert(alertId);
     setFeedback('');
     try {

@@ -274,6 +274,7 @@ export interface StaffPermissions {
 }
 
 export interface Staff {
+  readOnlyWorkspace?: boolean;
   id: string;
   name: string;
   email: string;

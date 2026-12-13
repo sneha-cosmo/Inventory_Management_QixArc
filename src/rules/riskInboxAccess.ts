@@ -5,5 +5,5 @@ export function canViewRiskInbox(user: UserLike | null | undefined): boolean {
 }
 
 export function canReviewRiskInbox(user: UserLike | null | undefined): boolean {
-  return canViewRiskInbox(user) && can(user, 'manageAuditLogs');
+  return !user?.readOnlyWorkspace && canViewRiskInbox(user) && can(user, 'manageAuditLogs');
 }

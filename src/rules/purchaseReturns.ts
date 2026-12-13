@@ -2,6 +2,7 @@ import type { PersistedStoreData } from '../persistence/snapshot';
 import type { ApprovalPolicy, ApprovalPostingContext } from '../services/approvalEngine';
 import { ApprovalError } from './approvalWorkflow';
 import { Clock } from './clock';
+import type { Batch, InventoryItem, PurchaseOrder, Warehouse } from '../types';
 
 export const purchaseReturnKind = 'purchase-return';
 export const supplierSettlementKind = 'supplier-return-settlement';
@@ -68,6 +69,58 @@ function record(ctx: ApprovalPostingContext): PostingRecord {
     postedAt: Clock.getCurrentDate().toISOString(), postedBy: ctx.actorId };
 }
 
+function verifiedReceipt(data: PersistedStoreData, order: PurchaseOrder, item: InventoryItem,
+  warehouse: Warehouse, batch: Batch, receiptId: string) {
+  // Only the exact receipt evidence emitted by the existing receiving handler can link a PO to a lot.
+  const receipt = unique(data.auditLogs, row => row.id === receiptId, 'Receipt audit record missing or ambiguous.');
+  const prefix = 'Goods received for PO ' + order.id + ': ';
+  const suffix = ' ' + (item.unit || 'units') + ' of ' + (item.name || 'item') +
+    ' delivered to ' + (warehouse.name || warehouse.id) + ' under Batch Lot #' + batch.batchNumber + '. Status updated to ';
+  const heldReceipt = (details: string) => ['received.', 'partially_received.'].some(status => details.endsWith(suffix + status));
+  requireEvidence(receipt.action === 'Goods Receipt' && receipt.entityType === 'PurchaseOrder' &&
+    receipt.entityId === order.id && receipt.details.startsWith(prefix) && heldReceipt(receipt.details) &&
+    Clock.formatDate(receipt.timestamp) === batch.manufactureDate, 'Receipt does not prove the selected item, warehouse and lot.');
+  unique(data.auditLogs, row => row.action === 'Goods Receipt' && row.entityType === 'PurchaseOrder' &&
+    heldReceipt(row.details), 'More than one receipt claims this lot.');
+  const receiptQty = receipt.details.slice(prefix.length).split(' ', 1)[0];
+  requireEvidence(/^\d+(\.\d+)?$/.test(receiptQty), 'Receipt quantity is not usable.');
+  requireEvidence(['received.', 'partially_received.'].some(status => receipt.details === prefix + receiptQty + suffix + status),
+    'Receipt contains unexpected evidence for this lot.');
+  const receiptLimit = fixed(Number(receiptQty), 1000);
+  return { id: receipt.id, timestamp: receipt.timestamp, limit: receiptLimit };
+}
+
+/** A return form sees only evidence for its selected lot. The posting policy rechecks it. */
+export function purchaseReturnReceipts(data: PersistedStoreData, purchaseOrderId: string, batchId: string) {
+  if (!purchaseOrderId || !batchId) return [];
+  try {
+    const order = unique(data.purchaseOrders, row => row.id === purchaseOrderId, 'Purchase order missing or ambiguous.');
+    const batch = unique(data.batches, row => row.id === batchId, 'Batch missing or ambiguous.');
+    const item = unique(data.inventory, row => row.id === batch.itemId, 'Item missing or ambiguous.');
+    const warehouse = unique(data.warehouses, row => row.id === batch.warehouseId, 'Warehouse missing or ambiguous.');
+    if (!['received', 'partially_received'].includes(order.status) || batch.recalled || batch.quantity <= 0 ||
+        !text(batch.batchNumber) || order.items[0]?.itemId !== item.id ||
+        order.items.filter(line => line.itemId === item.id).length !== 1 ||
+        data.batches.filter(row => row.itemId === item.id && row.warehouseId === warehouse.id &&
+          row.batchNumber === batch.batchNumber).length !== 1) return [];
+    const received = fixed(order.items[0].receivedQuantity ?? 0, 1000);
+    if (received > fixed(order.items[0].quantity, 1000)) return [];
+    return data.auditLogs.flatMap(log => {
+      if (log.action !== 'Goods Receipt' || log.entityType !== 'PurchaseOrder' || log.entityId !== order.id) return [];
+      try {
+        const receipt = verifiedReceipt(data, order, item, warehouse, batch, log.id);
+        return receipt.limit <= received ? [{ id: receipt.id, timestamp: receipt.timestamp }] : [];
+      } catch (error) {
+        if (!(error instanceof ApprovalError)) throw error;
+        return [];
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof ApprovalError)) throw error;
+    return [];
+  }
+}
+
 export function planPurchaseReturn(ctx: ApprovalPostingContext, history: PurchaseReturnRecords) {
   requireEvidence(ctx.request.kind === purchaseReturnKind && ctx.request.status === 'approved', 'An approved purchase return is required.');
   const payload = ctx.request.payload as unknown as PurchaseReturnPayload;
@@ -93,20 +146,8 @@ export function planPurchaseReturn(ctx: ApprovalPostingContext, history: Purchas
   unique(data.batches, row => row.itemId === item.id && row.warehouseId === warehouse.id &&
     row.batchNumber === batch.batchNumber, 'Conflicting batch numbers make this lot ambiguous.');
 
-  // Only the exact receipt evidence emitted by the existing receiving handler can link a PO to a lot.
-  const receipt = unique(data.auditLogs, row => row.id === payload.receiptAuditId, 'Receipt audit record missing or ambiguous.');
-  const prefix = 'Goods received for PO ' + order.id + ': ';
-  const suffix = ' ' + (item.unit || 'units') + ' of ' + (item.name || 'item') +
-    ' delivered to ' + (warehouse.name || warehouse.id) + ' under Batch Lot #' + batch.batchNumber + '. Status updated to ';
-  const heldReceipt = (details: string) => ['received.', 'partially_received.'].some(status => details.endsWith(suffix + status));
-  requireEvidence(receipt.action === 'Goods Receipt' && receipt.entityType === 'PurchaseOrder' &&
-    receipt.entityId === order.id && receipt.details.startsWith(prefix) && heldReceipt(receipt.details) &&
-    Clock.formatDate(receipt.timestamp) === batch.manufactureDate, 'Receipt does not prove the selected item, warehouse and lot.');
-  unique(data.auditLogs, row => row.action === 'Goods Receipt' && row.entityType === 'PurchaseOrder' &&
-    heldReceipt(row.details), 'More than one receipt claims this lot.');
-  const receiptQty = receipt.details.slice(prefix.length).split(' ', 1)[0];
-  requireEvidence(/^\d+(\.\d+)?$/.test(receiptQty), 'Receipt quantity is not usable.');
-  const receiptLimit = fixed(Number(receiptQty), 1000);
+  const receipt = verifiedReceipt(data, order, item, warehouse, batch, payload.receiptAuditId);
+  const receiptLimit = receipt.limit;
   requireEvidence(receiptLimit <= received, 'Receipt quantity exceeds recorded PO receipts.');
   const priorReceipt = history.purchaseReturns.filter(row => row.receiptAuditId === receipt.id);
   const priorOrder = history.purchaseReturns.filter(row => row.purchaseOrderId === order.id && row.itemId === item.id);

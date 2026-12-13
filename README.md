@@ -122,3 +122,11 @@ Fully client-side barcode scanning in `ScannerDialog` (header **Finder** and **S
   - `useWedgeScanner` buffers fast bursts while ignoring normal human typing, and runs globally on the **Sales** page (adding/incrementing scanned items directly into a draft Sales Order) as well as inside `ScannerDialog`.
   - Leading AIM symbology prefixes (e.g. `]E0`), control characters (`CR`/`LF`/`Tab`), case differences in SKUs, and UPC-A ↔ leading-zero EAN-13 equivalences are normalized automatically (`src/rules/scanParsing.ts`).
 
+
+## Supabase sign-in and MCP
+
+For an authenticated read-only workspace, copy .env.example to .env.local and set the project URL and browser publishable key. The existing VITE_SUPABASE_ANON_KEY variable also accepts a legacy anon JWT. Keep environment files private. With both values empty, the local demo and backup workflows work as before.
+
+Signed-in staff use their database role. Business data stays in memory for that session. Full raw audit history is requested for Admin only, and non-admin reports rely on available business records. Where authoritative receipt evidence is unavailable, live return verification remains unavailable. The browser does not perform live posting or restore hosted data from a backup.
+
+The Local JSON MCP and Supabase MCP run independently. See [Local JSON MCP](mcp/README.md) and [Supabase MCP and monitoring](mcp-supabase/README.md). The Supabase server exposes 13 read-only tools. The hosted audit-access remediation requires a separately approved database rollout.

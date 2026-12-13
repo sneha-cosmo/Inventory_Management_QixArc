@@ -12,13 +12,21 @@ import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_STAFF, INITIAL_AUDIT_LOGS } from './constants';
 import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
+import { canViewAuditHistory } from './rules/auditAccess';
 import { canViewCustomerIntelligence } from './rules/customerIntelligenceAccess';
 import { InventoryItem } from './types';
+import { Clock } from './rules/clock';
+import { DEFAULT_NOTIFICATION_SETTINGS } from './utils/notificationCenter';
+import { DEFAULT_TAX_SETTINGS } from './rules/tax';
+import { DEFAULT_EWAY_BILL_SETTINGS } from './rules/ewayBill';
+import { fetchRemoteBusinessData } from './lib/remote/remoteData';
+import { useRemoteSession, type RemoteSession } from './lib/remote/session';
 import { useInventoryStore } from './hooks/useInventoryStore';
 import Phase3Workspace from './components/Phase3Workspace';
-import { BackupSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
+import { BackupSnapshot, buildSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
 import {
   SnapshotStorage,
+  MemorySnapshotStorage,
   createDefaultSnapshotStorage
 } from './persistence/snapshotStorage';
 import { WorkspaceNavigation } from './navigation/WorkspaceNavigation';
@@ -29,7 +37,7 @@ import { NotificationSettingsModal } from './components/NotificationSettingsModa
 import { DraftPoDialog } from './components/DraftPoDialog';
 import { ToastHost } from './components/shared/ToastHost';
 import { PageErrorBoundary } from './components/shared/PageErrorBoundary';
-import { notify } from './utils/toastBus';
+import { clearAllToasts, notify } from './utils/toastBus';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const DashboardPage = lazyWithRetry(() => import('./pages/Dashboard'));
@@ -51,6 +59,7 @@ const AuditLogsPage = lazyWithRetry(() => import('./pages/AuditLogs'));
 const RiskInboxPage = lazyWithRetry(() => import('./pages/RiskInbox'));
 const SelfTestPage = lazyWithRetry(() => import('./pages/SelfTest'));
 const DataBackupPage = lazyWithRetry(() => import('./pages/DataBackup'));
+const McpConnectionPage = lazyWithRetry(() => import('./pages/McpConnection'));
 const LazyAddItemDialog = lazyWithRetry(() =>
   import('./components/shared/AddItemDialog').then(m => ({ default: m.AddItemDialog }))
 );
@@ -73,6 +82,47 @@ interface HydratedBootState {
 }
 
 export default function App() {
+  const session = useRemoteSession();
+  return session ? <AuthenticatedWorkspace key={session.staff.id} session={session} /> : <LocalWorkspace />;
+}
+
+function AuthenticatedWorkspace({ session }: { session: RemoteSession }) {
+  const { client, staff, signOut } = session;
+  const [snapshot, setSnapshot] = useState<BackupSnapshot | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [storage] = useState(() => new MemorySnapshotStorage());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    void fetchRemoteBusinessData(client, canViewAuditHistory(staff), signal).then(data => {
+      if (controller.signal.aborted) return;
+      setSnapshot(buildSnapshot({
+        createdAt: Clock.getCurrentDate().toISOString(), revision: 0,
+        data: {
+          ...data, staff: [staff], orders: [], transfers: [], syncStatuses: [], ewayBills: [],
+          adaptiveSettings: {}, userNotificationStates: {}, notificationSettings: DEFAULT_NOTIFICATION_SETTINGS,
+          taxSettings: DEFAULT_TAX_SETTINGS, ewbSettings: DEFAULT_EWAY_BILL_SETTINGS
+        }
+      }));
+    }).catch(() => {
+      if (!controller.signal.aborted) setUnavailable(true);
+    });
+    return () => { controller.abort(); clearAllToasts(); };
+  }, [client, staff, attempt]);
+
+  if (snapshot) return <AppInner initialSnapshot={snapshot} storage={storage}
+    initialStorageAvailable={false} initialHasPrevious={false} signOut={signOut} />;
+  if (!unavailable) return <PageLoadingFallback />;
+  return <main className="p-8">
+    <p role="alert">Supabase workspace data could not be loaded.</p>
+    <button type="button" className="mr-4 underline" onClick={() => { setUnavailable(false); setAttempt(attempt + 1); }}>Retry</button>
+    <button type="button" className="underline" onClick={() => void signOut()}>Sign out</button>
+  </main>;
+}
+
+function LocalWorkspace() {
   const storageRef = useRef<SnapshotStorage | null>(null);
   if (storageRef.current === null) {
     storageRef.current = createDefaultSnapshotStorage();
@@ -149,12 +199,14 @@ function AppInner({
   initialSnapshot,
   storage,
   initialStorageAvailable,
-  initialHasPrevious
+  initialHasPrevious,
+  signOut
 }: {
   initialSnapshot: BackupSnapshot | null;
   storage: SnapshotStorage;
   initialStorageAvailable: boolean;
   initialHasPrevious: boolean;
+  signOut?: () => Promise<void>;
 }) {
   const store = useInventoryStore({
     initialSnapshot,
@@ -182,6 +234,7 @@ function AppInner({
     currentStaffId,
     setCurrentStaffId,
     auditLogs,
+    reportAuditLogs,
     ewayBills,
     ewbSettings,
     taxSettings,
@@ -223,6 +276,8 @@ function AppInner({
     : undefined;
   const billingView = billingDestination?.view ?? defaultBillingView;
   const showCustomerIntelligence = canViewCustomerIntelligence(currentUser);
+  const showAuditHistory = canViewAuditHistory(currentUser);
+  const workspaceIdentity = JSON.stringify([currentUser.id, currentUser.role]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -234,6 +289,20 @@ function AppInner({
 
   const [draftPoItem, setDraftPoItem] = useState<InventoryItem | null>(null);
   const [newItemBarcode, setNewItemBarcode] = useState<string | null>(null);
+
+  function switchWorkspaceStaff(staffId: string) {
+    if (staffId === currentStaffId || !staff.some(person => person.id === staffId)) return;
+    clearAllToasts();
+    setDraftPoItem(null);
+    setNewItemBarcode(null);
+    setItemSearch('');
+    setSearchQuery('');
+    setInvoiceReference('');
+    setPreloadedPOItem(null);
+    setIsNotificationSettingsOpen(false);
+    setNavigationOpen(false);
+    setCurrentStaffId(staffId);
+  }
 
   const handleConfirmDraftPo = (
     itemId: string,
@@ -294,7 +363,7 @@ function AppInner({
         </div>
       </aside>
 
-      <main className="inv-main" data-workspace-page={activeTab}>
+      <main key={workspaceIdentity} className="inv-main" data-workspace-page={activeTab}>
         <header className="inv-header">
           <div className="inv-page-title" hidden={activeTab === 'inventory_mgmt'}>
             <h2 className="text-3xl font-bold tracking-tight">
@@ -315,10 +384,12 @@ function AppInner({
               {activeTab === 'sales' && t.salesOrders}
               {activeTab === 'billing' && t[billingDestination?.label ?? 'nav.invoices']}
               {activeTab === 'staff' && t.staffRolePermissions}
-              {activeTab === 'audit' && t.systemAuditLogs}
+              {activeTab === 'audit' && showAuditHistory && t.systemAuditLogs}
+              {activeTab === 'approval_workflow' && t['nav.approvalWorkflow']}
               {activeTab === 'risk_inbox' && 'Risk Inbox'}
               {activeTab === 'dead_damaged' && t.deadStockDamagedGoods}
               {activeTab === 'data_backup' && t.dataBackupNav}
+              {activeTab === 'mcp_connection' && t['nav.mcpConnection']}
               {activeTab === 'self_test' && 'Rules Diagnostic Self-Test (/self-test)'}
             </h2>
             <p className="text-gray-500 mt-1">
@@ -334,7 +405,7 @@ function AppInner({
               {activeTab === 'purchase' && t.manageSuppliers}
               {activeTab === 'sales' && t.trackSalesOrders}
               {activeTab === 'staff' && t.configurePermissions}
-              {activeTab === 'audit' && t.reviewAllSystem}
+              {activeTab === 'audit' && showAuditHistory && t.reviewAllSystem}
               {activeTab === 'risk_inbox' && 'Review unusual activity and its supporting records'}
               {activeTab === 'dead_damaged' && t.agedObsoleteStock}
               {activeTab === 'data_backup' && t.dataBackupSubtitle}
@@ -370,14 +441,16 @@ function AppInner({
               </form>
             )}
             <div className="inv-topbar-actions">
-              {/* Interactive Sandbox Role Switcher */}
               <div className="inv-profile">
-                <select
+                {signOut ? <div className="flex items-center gap-2 text-sm">
+                  <span>{currentUser.name} · Read-only</span>
+                  <button type="button" className="underline" onClick={() => void signOut()}>Sign out</button>
+                </div> : <select
                   className="inv-profile-select" aria-label={language === 'ta' ? 'பணியாளர் சுயவிவரம்' : 'Staff profile'}
                   value={currentStaffId}
                   onChange={(e) => {
                     const targetStaffId = e.target.value;
-                    setCurrentStaffId(targetStaffId);
+                    switchWorkspaceStaff(targetStaffId);
                     const selectedStaff = staff.find(s => s.id === targetStaffId);
                     if (selectedStaff) {
                       addAuditLog('Role Switch', 'User', selectedStaff.id, `Simulated login changed to ${selectedStaff.name} (Role: ${selectedStaff.role})`);
@@ -389,7 +462,7 @@ function AppInner({
                       {member.name} ({member.role.replace('_', ' ')})
                     </option>
                   ))}
-                </select>
+                </select>}
                 <div className="inv-avatar" aria-hidden="true">
                   {currentUser.name.split(' ').map(n => n[0]).join('')}
                 </div>
@@ -618,7 +691,7 @@ function AppInner({
                   purchaseOrders={purchaseOrders}
                   salesOrders={salesOrders}
                   categories={categories}
-                  auditLogs={auditLogs}
+                  auditLogs={reportAuditLogs}
                   invoices={invoices}
                   onAuditThreeWayMatch={addAuditLog}
                   onCreatePlannerDrafts={store.handleCreatePlannerDrafts}
@@ -706,10 +779,10 @@ function AppInner({
                 />
               )}
 
-              {activeTab === 'audit' && <Phase3Workspace surface="approvals" getSnapshot={store.persistence.getCurrentSnapshot}
+              {activeTab === 'approval_workflow' && <Phase3Workspace surface="approvals" getSnapshot={store.persistence.getCurrentSnapshot}
                 user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
-              {activeTab === 'audit' && (
-                <AuditLogsPage logs={auditLogs} language={language} />
+              {activeTab === 'audit' && showAuditHistory && (
+                <AuditLogsPage logs={auditLogs} user={currentUser} language={language} />
               )}
 
               {activeTab === 'risk_inbox' && (
@@ -719,7 +792,7 @@ function AppInner({
                   salesOrders={salesOrders}
                   purchaseOrders={purchaseOrders}
                   invoices={invoices}
-                  auditLogs={auditLogs}
+                  auditLogs={reportAuditLogs}
                   suppliers={suppliers}
                   currentUser={currentUser}
                   now={now}
@@ -735,7 +808,7 @@ function AppInner({
                   onAddStaff={store.handleAddStaff}
                   addAuditLog={addAuditLog}
                   language={language}
-                  onSimulateSwitchUser={setCurrentStaffId}
+                  onSimulateSwitchUser={switchWorkspaceStaff}
                 />
               )}
 
@@ -838,6 +911,8 @@ function AppInner({
                   onNavigateHome={() => handleTabChange('overview')}
                 />
               )}
+
+              {activeTab === 'mcp_connection' && <McpConnectionPage />}
 
               {activeTab === 'self_test' && (
                 <SelfTestPage

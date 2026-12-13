@@ -3,6 +3,7 @@ import type { ApprovalPostingContext } from '../services/approvalEngine';
 import type { InventoryAdjustment, InventoryItem } from '../types';
 import { approvalBinding, approvalObject, isApprovalId, type ApprovalValue } from './approvalWorkflow';
 import { Clock } from './clock';
+import { sha256Hex } from './einvoice';
 import { compareText, isStockDate, positiveQuantityUnits, quantityFromUnits, quantityUnits, type StockItem } from '../stock/model';
 
 export const STOCK_TAKE_KIND = 'stock-take';
@@ -141,7 +142,7 @@ function captureStock(data: PersistedStoreData, itemId: string, warehouseId: str
       (row.entityType === 'Batch' && batchIds.has(row.entityId))).sort(byId).map(row => [row.id, row.action, row.details, row.timestamp])
   });
   const batches = batchRows.filter(row => row.warehouseId === warehouseId);
-  return { policy, evidence, batches, level };
+  return { policy, evidence, baseline: 'sha256:' + sha256Hex(evidence), batches, level };
 }
 
 function stockPositions(stock: ReturnType<typeof captureStock>, itemId: string, warehouseId: string): StockTakeLine[] {
@@ -154,7 +155,7 @@ export function captureStockTakeScope(snapshot: BackupSnapshot, itemId: string, 
   const stock = captureStock(snapshot.data, itemId, warehouseId);
   requireCount(stock.batches.length || confirmedUnbatched, 'Verify that the selected location is intentionally unbatched before counting.');
   return {
-    itemId, warehouseId, baseline: stock.evidence, unbatchedConfirmed: !stock.batches.length && confirmedUnbatched,
+    itemId, warehouseId, baseline: stock.baseline, unbatchedConfirmed: !stock.batches.length && confirmedUnbatched,
     lines: stockPositions(stock, itemId, warehouseId)
   };
 }
@@ -238,8 +239,10 @@ export function planStockTakePosting(
 
   for (const scope of draft.scopes) {
     const stock = captureStock(data, scope.itemId, scope.warehouseId);
-    const { policy, evidence, batches, level } = stock;
-    requireCount(scope.baseline === evidence, 'Stock or relevant activity changed after count capture. Start a new count.');
+    const { policy, evidence, baseline, batches, level } = stock;
+    // Existing archived requests use the original canonical binding.
+    const expectedBaseline = scope.baseline.startsWith('sha256:') ? baseline : evidence;
+    requireCount(scope.baseline === expectedBaseline, 'Stock or relevant activity changed after count capture. Start a new count.');
     requireCount(batches.length ? !scope.unbatchedConfirmed : scope.unbatchedConfirmed,
       'The captured batch coverage needs explicit verification.');
     const verified = stockPositions(stock, scope.itemId, scope.warehouseId);

@@ -29,11 +29,22 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { AuditLog } from '../types';
+import { canViewAuditHistory } from '../rules/auditAccess';
+import type { UserLike } from '../rules/permissions';
 import { Language } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { normalizeRole } from '../rules/permissions';
 
-export default function AuditLogsPage({
+export default function AuditLogsPage({ user, logs, language }: {
+  user?: UserLike;
+  logs: AuditLog[];
+  language?: Language;
+}) {
+  if (!canViewAuditHistory(user)) return null;
+  return <AuditHistory logs={logs} language={language} />;
+}
+
+function AuditHistory({
   logs,
   language = 'en'
 }: {

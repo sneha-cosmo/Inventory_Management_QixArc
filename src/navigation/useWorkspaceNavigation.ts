@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState, type SetStateAction } from 'react';
 import type { UserLike } from '../rules/permissions';
 import {
-  isSelfTestLocation, itemForLegacyTab, resolveNavigation, selfTestItemId,
-  selfTestUrlSelection, visibleNavigation, workspaceUrl
+  isSelfTestLocation, itemForLegacyTab, mcpConnectionHash, mcpConnectionItemId, resolveNavigation, selfTestItemId,
+  selfTestUrlSelection, urlNavigationSelection, visibleNavigation, workspaceUrl
 } from './navigation';
 
 export function useWorkspaceNavigation(user: UserLike) {
   const groups = useMemo(() => visibleNavigation(user), [user]);
   const [selectionId, setSelectionId] = useState(() =>
-    typeof window !== 'undefined' && isSelfTestLocation(window.location) ? selfTestUrlSelection : 'dashboard'
+    (typeof window !== 'undefined' ? urlNavigationSelection(window.location) : undefined) ?? 'dashboard'
   );
   const selection = resolveNavigation(groups, selectionId);
   const { activeTab, activeNavItem } = selection;
@@ -19,11 +19,9 @@ export function useWorkspaceNavigation(user: UserLike) {
 
   useEffect(() => {
     const onHistoryChange = () => {
-      const isSelfTest = isSelfTestLocation(window.location);
-      setSelectionId(current => {
-        if (isSelfTest) return selfTestUrlSelection;
-        return current === selfTestItemId || current === selfTestUrlSelection ? 'dashboard' : current;
-      });
+      const selection = urlNavigationSelection(window.location);
+      setSelectionId(current => selection ??
+        ([selfTestItemId, selfTestUrlSelection, mcpConnectionItemId].includes(current) ? 'dashboard' : current));
     };
     window.addEventListener('popstate', onHistoryChange);
     window.addEventListener('hashchange', onHistoryChange);
@@ -34,8 +32,8 @@ export function useWorkspaceNavigation(user: UserLike) {
   }, []);
 
   useEffect(() => {
-    // Keep the address in sync if a role change or legacy setter leaves self-test.
-    if (activeTab !== 'self_test' && isSelfTestLocation(window.location)) {
+    if ((activeTab !== 'self_test' && isSelfTestLocation(window.location)) ||
+        (activeTab !== 'mcp_connection' && window.location.hash === mcpConnectionHash)) {
       window.history.replaceState(null, '', workspaceUrl(window.location));
     }
   }, [activeTab]);
@@ -62,7 +60,11 @@ export function useWorkspaceNavigation(user: UserLike) {
     const onSelfTest = isSelfTestLocation(window.location);
     if (next.activeNavItem?.id === selfTestItemId && !onSelfTest) {
       window.history.pushState(null, '', '/self-test');
-    } else if (next.activeNavItem?.id !== selfTestItemId && onSelfTest) {
+    } else if (next.activeNavItem?.id === mcpConnectionItemId && window.location.hash !== mcpConnectionHash) {
+      const { pathname, search } = window.location;
+      window.history.pushState(null, '', workspaceUrl({ pathname, search, hash: mcpConnectionHash }) + mcpConnectionHash);
+    } else if (next.activeNavItem?.id !== selfTestItemId && next.activeNavItem?.id !== mcpConnectionItemId &&
+        (onSelfTest || window.location.hash === mcpConnectionHash)) {
       window.history.pushState(null, '', workspaceUrl(window.location));
     }
   };
