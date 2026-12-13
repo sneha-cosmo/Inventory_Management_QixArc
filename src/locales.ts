@@ -2,6 +2,23 @@ export type Language = 'en' | 'ta';
 
 export const LOCALES = {
   en: {
+    'nav.label': 'Main navigation',
+    'nav.main': 'Main',
+    'nav.inventory': 'Inventory',
+    'nav.purchases': 'Purchases',
+    'nav.sales': 'Sales',
+    'nav.financials': 'Financials',
+    'nav.production': 'Production',
+    'nav.system': 'System',
+    'nav.customerIntelligence': 'Customer Intelligence',
+    'nav.customers': 'Customers',
+    'nav.invoices': 'Invoices',
+    'nav.payments': 'Payments Received',
+    'nav.splitMerge': 'Split / Merge Billing',
+    'nav.gst': 'GST Portal & Reports',
+    'nav.tally': 'Tally ERP Sync',
+    'nav.riskInbox': 'Risk Inbox',
+    'nav.selfTest': 'Rules Self-Test',
     // Stock reconciliation presentation (read-only)
     'stockReview.title': "Stock reconciliation review",
     'stockReview.unknown': "Unknown / requires verification",
@@ -557,6 +574,23 @@ export const LOCALES = {
     'toast.barcode.printFailed': "Unable to open the print dialog. Use Download PDF instead."
   },
   ta: {
+    'nav.label': 'முதன்மை வழிசெலுத்தல்',
+    'nav.main': 'முதன்மை',
+    'nav.inventory': 'சரக்கு',
+    'nav.purchases': 'கொள்முதல்',
+    'nav.sales': 'விற்பனை',
+    'nav.financials': 'நிதி',
+    'nav.production': 'உற்பத்தி',
+    'nav.system': 'அமைப்பு',
+    'nav.customerIntelligence': 'வாடிக்கையாளர் நுண்ணறிவு',
+    'nav.customers': 'வாடிக்கையாளர்கள்',
+    'nav.invoices': 'விலைப்பட்டியல்கள்',
+    'nav.payments': 'பெறப்பட்ட பணம்',
+    'nav.splitMerge': 'பில் பிரித்தல் / இணைத்தல்',
+    'nav.gst': 'GST தளம் மற்றும் அறிக்கைகள்',
+    'nav.tally': 'Tally ERP ஒத்திசைவு',
+    'nav.riskInbox': 'அபாய அறிவிப்புகள்',
+    'nav.selfTest': 'விதிகள் சுயச் சோதனை',
     // Stock reconciliation presentation (read-only)
     'stockReview.title': "சரக்கு ஒப்பீட்டு ஆய்வு",
     'stockReview.unknown': "தெரியவில்லை / சரிபார்ப்பு தேவை",

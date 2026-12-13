@@ -1,24 +1,8 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
-  LayoutDashboard,
-  Package,
   AlertTriangle,
-  RefreshCcw,
-  ClipboardList,
-  CheckCircle2,
+  Package,
   Settings2,
-  Truck,
-  ShoppingCart,
-  Store,
-  BarChart3,
-  Layers,
-  ShieldCheck,
-  ShieldAlert,
-  ArrowLeftRight,
-  Clock,
-  Users,
-  FlaskConical,
-  Database,
   Menu,
   Search,
   X
@@ -28,7 +12,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { INITIAL_STAFF, INITIAL_AUDIT_LOGS } from './constants';
 import { LOCALES } from './locales';
 import { PermissionKey } from './rules/permissions';
-import { canViewRiskInbox } from './rules/riskInboxAccess';
 import { canViewCustomerIntelligence } from './rules/customerIntelligenceAccess';
 import { InventoryItem } from './types';
 import { useInventoryStore } from './hooks/useInventoryStore';
@@ -38,7 +21,7 @@ import {
   SnapshotStorage,
   createDefaultSnapshotStorage
 } from './persistence/snapshotStorage';
-import { NavButton } from './components/shared/NavButton';
+import { WorkspaceNavigation } from './navigation/WorkspaceNavigation';
 import { ScannerDialog } from './components/shared/ScannerDialog';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
@@ -202,6 +185,9 @@ function AppInner({
     ewbSettings,
     taxSettings,
     activeTab,
+    activeNavItem,
+    navigationGroups,
+    selectNavItem,
     setActiveTab,
     handleTabChange,
     language,
@@ -229,7 +215,6 @@ function AppInner({
   } = store;
 
   const t = LOCALES[language];
-  const showRiskInbox = canViewRiskInbox(currentUser);
   const showCustomerIntelligence = canViewCustomerIntelligence(currentUser);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
@@ -285,146 +270,11 @@ function AppInner({
           </button>
         </div>
 
-        <nav className="inv-navigation" aria-label={language === 'ta' ? 'முதன்மை வழிசெலுத்தல்' : 'Main navigation'}
-          onClick={event => {
-            if (navigationOpen && (event.target as Element).closest('button')) closeNavigation();
-          }}
-        >
-          <p className="inv-nav-group">Main</p>
-          <NavButton
-            active={activeTab === 'overview'}
-            onClick={() => setActiveTab('overview')}
-            icon={<LayoutDashboard size={18} />}
-            label={t.dashboard}
-          />
-          <NavButton
-            active={activeTab === 'reports'}
-            onClick={() => setActiveTab('reports')}
-            icon={<BarChart3 size={18} />}
-            label={t.analytics}
-          />
-
-          {showCustomerIntelligence && (
-            <NavButton
-              active={activeTab === 'customer_intelligence'}
-              onClick={() => handleTabChange('customer_intelligence')}
-              icon={<Users size={18} />}
-              label="Customer Intelligence"
-            />
-          )}
-
-          <p className="inv-nav-group">Inventory</p>
-          <NavButton
-            active={activeTab === 'inventory_mgmt'}
-            onClick={() => setActiveTab('inventory_mgmt')}
-            icon={<Package size={18} />}
-            label={t.itemMaster}
-          />
-          <NavButton
-            active={activeTab === 'warehouses'}
-            onClick={() => setActiveTab('warehouses')}
-            icon={<Store size={18} />}
-            label={t.warehouses}
-          />
-          <NavButton
-            active={activeTab === 'branch_sync'}
-            onClick={() => setActiveTab('branch_sync')}
-            icon={<RefreshCcw size={18} />}
-            label={t.branchSync}
-          />
-          <NavButton
-            active={activeTab === 'adjustments'}
-            onClick={() => setActiveTab('adjustments')}
-            icon={<ArrowLeftRight size={18} />}
-            label={t.adjustments}
-          />
-          <NavButton
-            active={activeTab === 'batches'}
-            onClick={() => setActiveTab('batches')}
-            icon={<Clock size={18} />}
-            label={t.batchTracking}
-          />
-          <NavButton
-            active={activeTab === 'dead_damaged'}
-            onClick={() => setActiveTab('dead_damaged')}
-            icon={<AlertTriangle size={18} />}
-            label={t.deadDamagedStock}
-          />
-
-          <p className="inv-nav-group">Orders</p>
-          <NavButton
-            active={activeTab === 'purchase'}
-            onClick={() => setActiveTab('purchase')}
-            icon={<Truck size={18} />}
-            label={t.purchasePo}
-          />
-          <NavButton
-            active={activeTab === 'sales'}
-            onClick={() => setActiveTab('sales')}
-            icon={<ShoppingCart size={18} />}
-            label={t.salesOrders}
-          />
-
-          <p className="inv-nav-group">Financials</p>
-          <NavButton
-            active={activeTab === 'billing'}
-            onClick={() => setActiveTab('billing')}
-            icon={<Layers size={18} />}
-            label={t.billingPayments}
-          />
-
-          <p className="inv-nav-group">Production</p>
-          <NavButton
-            active={activeTab === 'planning'}
-            onClick={() => setActiveTab('planning')}
-            icon={<ClipboardList size={18} />}
-            label={t.planning}
-          />
-          <NavButton
-            active={activeTab === 'consumption'}
-            onClick={() => setActiveTab('consumption')}
-            icon={<CheckCircle2 size={18} />}
-            label={t.consumption}
-          />
-
-          <p className="inv-nav-group">System</p>
-          <NavButton
-            active={activeTab === 'staff'}
-            onClick={() => setActiveTab('staff')}
-            icon={<Users size={18} />}
-            label={t.staffPermissions}
-          />
-          <NavButton
-            active={activeTab === 'audit'}
-            onClick={() => handleTabChange('audit')}
-            icon={<ShieldCheck size={18} />}
-            label={t.auditLogs}
-          />
-          {showRiskInbox && (
-            <NavButton
-              active={activeTab === 'risk_inbox'}
-              onClick={() => handleTabChange('risk_inbox')}
-              icon={<ShieldAlert size={18} />}
-              label="Risk Inbox"
-            />
-          )}
-          {currentUser.role === 'admin' && (
-            <>
-              <NavButton
-                active={activeTab === 'data_backup'}
-                onClick={() => handleTabChange('data_backup')}
-                icon={<Database size={18} />}
-                label={t.dataBackupNav}
-              />
-              <NavButton
-                active={activeTab === 'self_test'}
-                onClick={() => handleTabChange('self_test')}
-                icon={<FlaskConical size={18} />}
-                label="Rules Self-Test"
-              />
-            </>
-          )}
-        </nav>
+        <WorkspaceNavigation groups={navigationGroups} activeNavItem={activeNavItem} language={language}
+          onSelect={id => {
+            selectNavItem(id);
+            if (navigationOpen) closeNavigation();
+          }} />
 
         <div className="inv-sidebar-footer">
           <div className="inv-system-status">

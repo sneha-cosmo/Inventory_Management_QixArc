@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useWorkspaceNavigation } from '../navigation/useWorkspaceNavigation';
 import {
   Warehouse,
   Supplier,
@@ -250,40 +251,6 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   );
   const ewayBillProvider = useMemo(() => createEwayBillProvider(), []);
 
-  const isInitialSelfTest =
-    typeof window !== 'undefined' &&
-    (window.location.pathname === '/self-test' ||
-      window.location.pathname.endsWith('/self-test') ||
-      window.location.hash === '#/self-test');
-  const [activeTab, setActiveTab] = useState(isInitialSelfTest ? 'self_test' : 'overview');
-
-  useEffect(() => {
-    const handlePopState = () => {
-      if (
-        window.location.pathname === '/self-test' ||
-        window.location.pathname.endsWith('/self-test') ||
-        window.location.hash === '#/self-test'
-      ) {
-        setActiveTab('self_test');
-      } else if (activeTab === 'self_test') {
-        setActiveTab('overview');
-      }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [activeTab]);
-
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    if (typeof window !== 'undefined') {
-      if (tab === 'self_test') {
-        window.history.pushState(null, '', '/self-test');
-      } else if (window.location.pathname === '/self-test') {
-        window.history.pushState(null, '', '/');
-      }
-    }
-  };
-
   const [language, setLanguage] = useState<Language>('en');
 
   const [stockLevels, setStockLevels] = useState<StockLevel[]>(() =>
@@ -298,6 +265,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   const currentUser = useMemo(() => {
     return staff.find(s => s.id === currentStaffId) || staff.find(s => s.role === 'admin') || staff[0];
   }, [staff, currentStaffId]);
+  const navigation = useWorkspaceNavigation(currentUser);
+  const { setActiveTab } = navigation;
 
   const now = useNow();
   const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(
@@ -2142,9 +2111,12 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     ewayBills,
     ewbSettings,
     taxSettings,
-    activeTab,
+    activeTab: navigation.activeTab,
     setActiveTab,
-    handleTabChange,
+    handleTabChange: navigation.handleTabChange,
+    activeNavItem: navigation.activeNavItem,
+    navigationGroups: navigation.groups,
+    selectNavItem: navigation.selectNavItem,
     language,
     setLanguage,
     stockLevels,
