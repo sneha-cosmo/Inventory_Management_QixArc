@@ -55,6 +55,7 @@ import type { InvoiceDisplayView } from '../services/workspaceCreditBalances';
 import { DEFAULT_EWAY_BILL_SETTINGS } from '../rules/ewayBill';
 import { TaxSettings, validateGstin } from '../rules/tax';
 import { useActionGate } from '../hooks/useInventoryStore';
+import { defaultBillingView, type BillingView } from '../navigation/navigation';
 
 function AddPaymentDialog({
   open,
@@ -249,6 +250,9 @@ function AddCustomerDialog({
 }
 
 export default function BillingPage({
+  view,
+  invoiceReference = '',
+  onClearInvoiceReference,
   invoices,
   setInvoices,
   payments,
@@ -277,6 +281,9 @@ export default function BillingPage({
   now,
   deliveryFollowUpDays = 7
 }: {
+  view?: BillingView;
+  invoiceReference?: string;
+  onClearInvoiceReference?: () => void;
   invoices: Invoice[];
   setInvoices: React.Dispatch<React.SetStateAction<Invoice[]>>;
   payments: Payment[];
@@ -309,10 +316,17 @@ export default function BillingPage({
   const viewInvoice: InvoiceDisplayView = getInvoiceView ?? (invoice => ({ ...invoiceView(invoice, payments, effectiveNow),
     creditedAmount: 0, refundedAmount: 0, paymentBlocked: false }));
   const businessName = warehouses?.[0]?.legalName || warehouses?.[0]?.name || 'InvPredict';
-  const [billingTab, setBillingTab] = useState('invoices');
+  const [internalTab, setBillingTab] = useState<BillingView>(defaultBillingView);
+  const billingTab = view ?? internalTab;
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<string>('all');
   const [openPayment, setOpenPayment] = useState(false);
   const [openCustomer, setOpenCustomer] = useState(false);
+  const [previousTab, setPreviousTab] = useState(billingTab);
+  if (previousTab !== billingTab) {
+    setPreviousTab(billingTab);
+    setOpenPayment(false);
+    setOpenCustomer(false);
+  }
   const customerGate = useActionGate(currentUser, 'createCustomer', language);
   const paymentGate = useActionGate(currentUser, 'recordPayment', language);
   const canManageCustomers = customerGate.allowed;
@@ -335,49 +349,52 @@ export default function BillingPage({
     overdueAmount: overdueEntries.reduce((sum, { view }) => sum + view.balance, 0)
   };
 
-  const filteredInvoices = derivedInvoices.filter(({ view }) => {
-    if (invoiceStatusFilter === 'all') return true;
-    return view.status === invoiceStatusFilter;
-  });
+  const filteredInvoices = derivedInvoices.filter(({ inv, view: invoice }) => invoiceReference
+    ? inv.id === invoiceReference
+    : invoiceStatusFilter === 'all' || invoice.status === invoiceStatusFilter);
+  const showInvoiceStats = !view || billingTab === 'invoices';
+  const t = LOCALES[language];
 
   return (
     <div className="space-y-6">
-      <div className="inv-billing-kpis">
-        <StatCard
-          appearance="dashboard"
-          title="Total Outstanding"
-          value={`₹${stats.totalOutstanding.toLocaleString()}`}
-          subtitle="Amount yet to be collected"
-          trend="down"
-          icon={<History className="text-red-600" />}
-        />
-        <StatCard
-          appearance="dashboard"
-          title="Total Cash Received"
-          value={`₹${stats.totalReceived.toLocaleString()}`}
-          subtitle="Direct collection amount"
-          trend="up"
-          icon={<ArrowUpRight className="text-green-600" />}
-        />
-        <StatCard
-          appearance="dashboard"
-          title="Overdue Accounts"
-          value={`${stats.overdueCount} (₹${stats.overdueAmount.toLocaleString()})`}
-          subtitle={stats.overdueCount > 0 ? 'Past due balance requiring follow-up' : 'No overdue invoices'}
-          trend={stats.overdueCount > 0 ? 'down' : 'up'}
-          icon={<AlertTriangle className={stats.overdueCount > 0 ? 'text-red-600' : 'text-gray-400'} />}
-        />
-      </div>
+      {(showInvoiceStats || billingTab === 'payments') && (
+        <div className={showInvoiceStats ? 'inv-billing-kpis' : 'inv-billing-kpis !grid-cols-1'}>
+          {showInvoiceStats && <StatCard
+            appearance="dashboard"
+            title="Total Outstanding"
+            value={`₹${stats.totalOutstanding.toLocaleString()}`}
+            subtitle="Amount yet to be collected"
+            trend="down"
+            icon={<History className="text-red-600" />}
+          />}
+          <StatCard
+            appearance="dashboard"
+            title="Total Cash Received"
+            value={`₹${stats.totalReceived.toLocaleString()}`}
+            subtitle="Direct collection amount"
+            trend="up"
+            icon={<ArrowUpRight className="text-green-600" />}
+          />
+          {showInvoiceStats && <StatCard
+            appearance="dashboard"
+            title="Overdue Accounts"
+            value={`${stats.overdueCount} (₹${stats.overdueAmount.toLocaleString()})`}
+            subtitle={stats.overdueCount > 0 ? 'Past due balance requiring follow-up' : 'No overdue invoices'}
+            trend={stats.overdueCount > 0 ? 'down' : 'up'}
+            icon={<AlertTriangle className={stats.overdueCount > 0 ? 'text-red-600' : 'text-gray-400'} />}
+          />}
+        </div>
+      )}
 
       <div className="inv-billing-toolbar">
-        <div className="inv-segments">
+        {!view && <div className="inv-segments">
           <SubTab active={billingTab === 'invoices'} onClick={() => setBillingTab('invoices')} label="Invoices" />
           <SubTab active={billingTab === 'payments'} onClick={() => setBillingTab('payments')} label="Payment History" />
           <SubTab active={billingTab === 'customers'} onClick={() => setBillingTab('customers')} label="Customers" />
           <SubTab active={billingTab === 'gst'} onClick={() => setBillingTab('gst')} label="GST Portal & Reports" />
           <SubTab active={billingTab === 'tally_sync'} onClick={() => setBillingTab('tally_sync')} label="Tally ERP Sync" />
           <SubTab active={billingTab === 'split_merge'} onClick={() => setBillingTab('split_merge')} label="Split / Merge" />
-        </div>
+        </div>}
         <div className="flex gap-2">
           {billingTab === 'customers' ? (
             canManageCustomers ? (
@@ -415,12 +432,12 @@ export default function BillingPage({
         </div>
       </div>
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode={view ? 'sync' : 'wait'}>
         <motion.div
           key={billingTab}
-          initial={{ opacity: 0, y: 10 }}
+          initial={view ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
+          exit={view ? undefined : { opacity: 0, y: -10 }}
           transition={{ duration: 0.2 }}
         >
           {billingTab === 'invoices' && (
@@ -430,7 +447,8 @@ export default function BillingPage({
                 <select
                   aria-label="Filter invoices by status"
                   className="text-xs border border-slate-200 rounded-xl bg-white font-bold px-3 py-1.5 text-slate-700 cursor-pointer h-8"
-                  value={invoiceStatusFilter}
+                  value={invoiceReference ? 'all' : invoiceStatusFilter}
+                  disabled={Boolean(invoiceReference)}
                   onChange={e => setInvoiceStatusFilter(e.target.value)}
                 >
                   <option value="all">All Statuses ({derivedInvoices.length})</option>
@@ -443,6 +461,19 @@ export default function BillingPage({
                 </select>
               </CardHeader>
               <CardContent>
+                {invoiceReference && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span role="status" className="wrap-anywhere">{t['billing.invoiceReference']} · {invoiceReference}</span>
+                    {onClearInvoiceReference && (
+                      <Button type="button" variant="outline" size="sm" onClick={onClearInvoiceReference}>
+                        {t['billing.clearInvoiceReference']}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {invoiceReference && filteredInvoices.length === 0 && (
+                  <p className="mb-3 text-sm text-slate-600">{t['billing.invoiceReferenceMissing']}</p>
+                )}
                 <Table>
                   <TableHeader>
                     <TableRow>

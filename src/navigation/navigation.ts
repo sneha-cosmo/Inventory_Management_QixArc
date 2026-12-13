@@ -15,7 +15,8 @@ export type LegacyTab =
   | 'billing' | 'planning' | 'consumption' | 'staff' | 'audit' | 'risk_inbox'
   | 'data_backup' | 'self_test';
 
-type BillingView = 'customers' | 'invoices' | 'payments' | 'split_merge' | 'gst' | 'tally_sync';
+export type BillingView = 'customers' | 'invoices' | 'payments' | 'split_merge' | 'gst' | 'tally_sync';
+export const defaultBillingView: BillingView = 'invoices';
 
 export interface NavigationItem {
   id: string;
@@ -65,7 +66,7 @@ export const navigationGroups: readonly NavigationGroup[] = [
     id: 'sales', label: 'nav.sales', items: [
       { id: 'sales-orders', label: 'salesOrders', tab: 'sales', icon: ShoppingCart },
       { id: 'customers', label: 'nav.customers', tab: 'billing', icon: Users, view: 'customers' },
-      { id: 'invoices', label: 'nav.invoices', tab: 'billing', icon: FileText, view: 'invoices', legacyDefault: true },
+      { id: 'invoices', label: 'nav.invoices', tab: 'billing', icon: FileText, view: defaultBillingView, legacyDefault: true },
       { id: 'payments', label: 'nav.payments', tab: 'billing', icon: Wallet, view: 'payments' },
       { id: 'split-merge', label: 'nav.splitMerge', tab: 'billing', icon: Layers, view: 'split_merge' }
     ]

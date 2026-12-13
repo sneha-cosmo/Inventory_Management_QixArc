@@ -278,6 +278,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   );
   const [preloadedPOItem, setPreloadedPOItem] = useState<{ itemId: string; quantity: number } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [invoiceReference, setInvoiceReference] = useState('');
 
   // Persistence status & multi-tab tracking
   const revisionRef = useRef<number>(options?.initialSnapshot?.revision ?? 0);
@@ -635,7 +636,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       if (action.searchQuery) setSearchQuery(action.searchQuery);
     } else if (action.actionType === 'invoice_view') {
       setActiveTab('billing');
-      if (action.searchQuery) setSearchQuery(action.searchQuery);
+      setInvoiceReference(action.entityId?.trim() || action.searchQuery?.trim() || '');
     } else if (action.actionType === 'transfer_view') {
       setActiveTab('branch_sync');
       if (action.searchQuery) setSearchQuery(action.searchQuery);
@@ -2135,6 +2136,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setPreloadedPOItem,
     searchQuery,
     setSearchQuery,
+    invoiceReference,
+    setInvoiceReference,
     // Persistence metadata
     persistence: {
       storageAvailable,

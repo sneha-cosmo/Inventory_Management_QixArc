@@ -1,12 +1,12 @@
 # InvPredict navigation map
 
-Stage A organizes the existing pages under seven disclosure groups. The current group stays expanded. Opening another group leaves the page and any open mobile drawer in place. The sidebar resolves both individual leaf selections and the legacy tab IDs used by workspace actions.
+Stage A organized the existing pages under seven disclosure groups. Stage B connects the six Billing leaves to individual views. The current group stays expanded. Opening another group leaves the page and any open mobile drawer in place. The sidebar resolves both individual leaf selections and the legacy tab IDs used by workspace actions.
 
 ## Sidebar destinations
 
 “Existing page gates” means the leaf follows the previous sidebar visibility. Read, edit, and transaction permissions still come from the corresponding page and its action handlers. Billing's six original internal tabs were visible when Billing was available. The action gates inside those views remain in force.
 
-| Original sidebar location | Legacy tab | Existing component | New group and leaf | Visibility | Stage A destination |
+| Original sidebar location | Legacy tab | Existing component | New group and leaf | Visibility | Current destination |
 | --- | --- | --- | --- | --- | --- |
 | Main / Dashboard | overview | Dashboard | Main / Dashboard | Existing page gates | Dashboard |
 | Main / Analytics | reports | Analytics, FinancialReportsPage | Main / Analytics | Existing report-level gates | Financial reports and analytics |
@@ -19,7 +19,7 @@ Stage A organizes the existing pages under seven disclosure groups. The current 
 | Inventory / Dead & Damaged Stock | dead_damaged | DeadStock, DeadStockDamagedPage, Phase3Workspace | Inventory / Dead & Damaged Stock | Existing stock and quarantine gates | Dead stock, damaged stock and quarantined returns |
 | Orders / Purchase (PO) | purchase | Purchase, Phase3Workspace | Purchases / Purchase (PO) | Existing purchase, supplier and workflow gates | Purchase Orders and its existing subviews |
 | Orders / Sales Orders | sales | Sales | Sales / Sales Orders | Existing sales and shipment gates | Sales Orders and its existing record workflows |
-| Financials / Billing & Payments | billing | Billing, Phase3Workspace | Sales / Customers, Invoices, Payments Received and Split / Merge Billing. Financials / GST Portal & Reports and Tally ERP Sync | Existing Billing view and action gates | One shared Billing page for all six leaves. Legacy billing actions highlight Invoices. |
+| Financials / Billing & Payments | billing | Billing, Phase3Workspace | Sales / Customers, Invoices, Payments Received and Split / Merge Billing. Financials / GST Portal & Reports and Tally ERP Sync | Existing Billing view and action gates | Stage A shared the combined page. Stage B renders the selected Billing view. Legacy billing actions open Invoices. |
 | Production / Planning | planning | Planning | Production / Planning | Existing production gates | Planning |
 | Production / Consumption | consumption | Consumption | Production / Consumption | Existing consumption gates | Actual consumption |
 | System / Staff Permissions | staff | Staff, RoleStaffManagementPanel | System / Staff Permissions | Existing staff management gates | Staff and permission views |
@@ -30,20 +30,20 @@ Stage A organizes the existing pages under seven disclosure groups. The current 
 
 ### Billing view mapping
 
-Each row below has an independent sidebar destination in Stage A. Each destination still opens the shared Billing page with its existing toolbar, summaries, internal tabs, and Sales Returns & Credit Notes panel. The view ID is recorded in configuration for Stage B. Stage A does not pass that ID into Billing or change its page title, so users still select the desired view within Billing.
+Stage B passes the selected sidebar view ID to Billing and uses the localized sidebar label as the page title. Each workspace destination renders its own content and relevant actions. The sidebar replaces the top-level Billing tabs in workspace mode. GST and Tally retain their nested tabs. The standalone Billing component can still render its original tab controls when called without a selected view.
 
 | Original internal tab | Source ID | Component | New destination | Existing action gates | Stage B status |
 | --- | --- | --- | --- | --- | --- |
-| Customers | customers | Billing and CustomerHistoryDialog | Sales / Customers | createCustomer for adding customers | Pending approval |
-| Invoices | invoices | Billing and ViewInvoiceDialog | Sales / Invoices | Existing invoice and payment actions | Pending approval |
-| Payment History | payments | Billing | Sales / Payments Received | recordPayment for recording payments | Pending approval |
-| Split / Merge | split_merge | SplitMergePanel | Sales / Split / Merge Billing | manageTableOrder and cashOutTableBill | Pending approval |
-| GST Portal & Reports | gst | EasyTaxFilingPanel | Financials / GST Portal & Reports | simulateGstFiling for filing simulation | Pending approval |
-| Tally ERP Sync | tally_sync | TallySyncPanel | Financials / Tally ERP Sync | syncTally, configureTally and clearTallyLogs | Pending approval |
+| Customers | customers | Billing and CustomerHistoryDialog | Sales / Customers | createCustomer for adding customers | Connected |
+| Invoices | invoices | Billing, ViewInvoiceDialog and Phase3Workspace | Sales / Invoices | Existing invoice, payment, return and refund actions | Connected |
+| Payment History | payments | Billing | Sales / Payments Received | recordPayment for recording payments | Connected |
+| Split / Merge | split_merge | SplitMergePanel | Sales / Split / Merge Billing | manageTableOrder and cashOutTableBill | Connected |
+| GST Portal & Reports | gst | EasyTaxFilingPanel | Financials / GST Portal & Reports | simulateGstFiling for filing simulation | Connected |
+| Tally ERP Sync | tally_sync | TallySyncPanel | Financials / Tally ERP Sync | syncTally, configureTally and clearTallyLogs | Connected |
 
 ### Internal views kept in their existing destinations
 
-The entries below remain reachable through the same internal controls. The Stage A implementation status for these views is retained in place, with the existing page-level and action-level authorization. IDs in code are listed where the view selector defines them.
+The entries below remain reachable through their existing workflow controls and authorization. IDs in code are listed where the view selector defines them.
 
 | Destination | Component | Existing internal views and workflows | Additional visibility or authorization |
 | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ The entries below remain reachable through the same internal controls. The Stage
 | Purchases / Purchase (PO) | Purchase, SupplierPerformance, ThreeWayMatching, ReplenishmentPlanner, PurchaseReturnsPanel | Purchase order list, creation and receipt, supplier management, supplier performance, matching, planner, purchase returns and supplier settlements | Existing capability checks for performance and matching, createPO for planner drafts, and separate receipt, supplier and return gates |
 | Sales / Sales Orders | Sales | Filtered order register, create and open order workflows, shipment and related order actions | Existing sales order, shipment and invoice gates |
 | Sales / Customers | CustomerHistoryDialog | timeline, invoices, products, payments_ledger | Existing customer detail workflows |
-| Sales / Billing destinations | SalesReturnsPanel | Sales returns, credit notes and customer refunds | Existing return and refund workflow gates |
+| Sales / Invoices | SalesReturnsPanel | Sales returns, credit notes and customer refunds | Existing return and refund workflow gates |
 | Financials / GST Portal & Reports | EasyTaxFilingPanel | summary, b2b, b2c, hsn, itc | Existing filing simulation gate |
 | Financials / Tally ERP Sync | TallySyncPanel | vouchers, mapping, settings | Existing sync and settings gates |
 | System / Staff Permissions | RoleStaffManagementPanel | roster, matrix, emulator, templates | Existing staff and role management gates |
@@ -70,7 +70,8 @@ The entries below remain reachable through the same internal controls. The Stage
 
 ## Navigation contracts and verification
 
-- Dashboard search and Finder still open Item Master. Dashboard activity still opens Audit Logs. Notifications still use their existing destinations and pass through search terms, selected items and recommended quantities. Draft PO confirmation still passes the purchase order ID to Purchase Orders.
-- Rapid or repeated selections of Billing leaves leave the shared page mounted. Its local state remains owned by Billing. Navigation between distinct legacy tabs retains the previous mount and unmount behavior. There is no existing global unsaved-change guard, so leaving a legacy page may discard unsaved local form state as before.
+- Dashboard search and Finder still open Item Master. Dashboard activity still opens Audit Logs. Invoice notifications select Invoices and show the referenced record in the invoice register. Clearing the reference restores the previous invoice-status filter. Other notifications retain their existing search and draft payloads, including the purchase order ID after draft PO confirmation.
+- Billing stays mounted when switching between its sidebar leaves. The invoice status filter remains in Billing, and nested panels retain their existing mount behavior. Sales Returns & Credit Notes stays mounted within Billing and is shown only on Invoices. Navigation across legacy pages retains the existing unsaved-form behavior.
 - Existing action handlers, session management, stock operations and persistence own their prior responsibilities. The sidebar adds no persistence keys or navigation-triggered transactions.
 - The navigation tests cover legacy IDs, labels, role-based visibility, defaults, the selected leaf, disclosure behavior and Self-Test URLs. Browser smoke tests in the sample workspace reached all 19 legacy pages and all six Billing leaves. They also exercised invoice notification navigation, draft purchase order navigation, desktop and mobile disclosure behavior, both locales, and the viewer's Self-Test access-denied screen. The nested workflows above were mapped from source. The browser smoke tests did not submit each workflow.
+- Stage B browser smoke tests verified the six distinct views and titles, the GST B2B and Tally ledger mapping tabs, customer history, and a notification jump from GST to the referenced invoice. The invoice-status filter returned after clearing the reference. Rapid sidebar changes made zero write requests in the sample workspace. Role restrictions, Tamil titles, and the tablet and phone drawer also passed.

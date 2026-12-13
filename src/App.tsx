@@ -22,6 +22,7 @@ import {
   createDefaultSnapshotStorage
 } from './persistence/snapshotStorage';
 import { WorkspaceNavigation } from './navigation/WorkspaceNavigation';
+import { defaultBillingView, itemForLegacyTab } from './navigation/navigation';
 import { ScannerDialog } from './components/shared/ScannerDialog';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
@@ -205,6 +206,8 @@ function AppInner({
     setPreloadedPOItem,
     searchQuery,
     setSearchQuery,
+    invoiceReference,
+    setInvoiceReference,
     reorderPredictions,
     varianceAnalysis,
     totalStats,
@@ -215,6 +218,10 @@ function AppInner({
   } = store;
 
   const t = LOCALES[language];
+  const billingDestination = activeTab === 'billing'
+    ? activeNavItem?.view ? activeNavItem : itemForLegacyTab(navigationGroups, 'billing')
+    : undefined;
+  const billingView = billingDestination?.view ?? defaultBillingView;
   const showCustomerIntelligence = canViewCustomerIntelligence(currentUser);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
@@ -306,7 +313,7 @@ function AppInner({
               {activeTab === 'batches' && t.batchExpiryTracking}
               {activeTab === 'purchase' && t.purchaseOrders}
               {activeTab === 'sales' && t.salesOrders}
-              {activeTab === 'billing' && t.billingPayments}
+              {activeTab === 'billing' && t[billingDestination?.label ?? 'nav.invoices']}
               {activeTab === 'staff' && t.staffRolePermissions}
               {activeTab === 'audit' && t.systemAuditLogs}
               {activeTab === 'risk_inbox' && 'Risk Inbox'}
@@ -326,7 +333,6 @@ function AppInner({
               {activeTab === 'batches' && t.monitorBatchNumbers}
               {activeTab === 'purchase' && t.manageSuppliers}
               {activeTab === 'sales' && t.trackSalesOrders}
-              {activeTab === 'billing' && t.manageInvoices}
               {activeTab === 'staff' && t.configurePermissions}
               {activeTab === 'audit' && t.reviewAllSystem}
               {activeTab === 'risk_inbox' && 'Review unusual activity and its supporting records'}
@@ -659,10 +665,17 @@ function AppInner({
                 />
               )}
 
-              {activeTab === 'billing' && <Phase3Workspace surface="sales" getSnapshot={store.persistence.getCurrentSnapshot}
-                user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />}
+              {activeTab === 'billing' && (
+                <div hidden={billingView !== 'invoices'}>
+                  <Phase3Workspace surface="sales" getSnapshot={store.persistence.getCurrentSnapshot}
+                    user={currentUser} execute={store.executeApproval} postEnabled={store.approvalPostEnabled} busy={store.approvalBusy} />
+                </div>
+              )}
               {activeTab === 'billing' && (
                 <BillingPage
+                  view={billingView}
+                  invoiceReference={invoiceReference}
+                  onClearInvoiceReference={() => setInvoiceReference('')}
                   invoices={invoices}
                   setInvoices={setInvoices}
                   payments={payments}
