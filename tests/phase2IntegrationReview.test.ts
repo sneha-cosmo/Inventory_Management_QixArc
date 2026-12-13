@@ -8,11 +8,12 @@ import { MemorySnapshotStorage } from '../src/persistence/snapshotStorage';
 import { createApprovalEngine } from '../src/services/approvalEngine';
 import { phase2Policies } from '../src/services/phase2Policies';
 import type { Phase2WorkflowKind } from '../src/services/workspaceApprovalAdapter';
-import { approvalBinding, type ApprovalCommand, type ApprovalValue } from '../src/rules/approvalWorkflow';
+import { approvalBinding, readApprovalHistory, type ApprovalCommand, type ApprovalValue } from '../src/rules/approvalWorkflow';
 import { appendStockCount, captureStockTakeScope, stockTakeApprovalValue } from '../src/rules/stockTake';
 import { previewCustomerRefund, previewSalesReturn, projectSalesReturnBalance } from '../src/features/salesReturns/salesReturns';
 import { SalesReturnQuarantinePanel } from '../src/features/salesReturns/SalesReturnsPanel';
 import { projectSupplierReturnBalance } from '../src/rules/purchaseReturns';
+import { createTraceSource, defaultTraceFilters, projectBatchTrace } from '../src/rules/batchTraceability';
 import { commitBackupMerge, commitBackupUndo } from '../src/services/backupTransactions';
 
 const itemId = 'combined-item', warehouseId = 'combined-warehouse', batchId = 'combined-batch';
@@ -147,6 +148,23 @@ describe('Phase 2 review candidate with real feature planners', () => {
       outstandingPaise: 4000, creditedPaise: 2000, refundedPaise: 1000, netCashPaidPaise: 3000
     });
     for (const key of ['invoices', 'payments', 'salesOrders', 'purchaseOrders'] as const) expect(final.data[key]).toEqual(original.data[key]);
+    const approvalHistory = readApprovalHistory(final.data.approvalWorkflow);
+    for (const id of ['count', 'partial', 'remainder', 'refund', 'purchase', 'supplier-credit', 'supplier-refund']) {
+      const post = approvalHistory.commands.get(id + ':post');
+      expect(post?.receipt.status).toBe('posted');
+      expect(post?.receipt.effectIds.length).toBeGreaterThan(0);
+      expect(final.data.auditLogs.filter(audit => audit.id === post?.receipt.auditId)).toHaveLength(1);
+    }
+    const actor = final.data.staff.find(staff => staff.id === maker);
+    const trace = projectBatchTrace(createTraceSource(final, 'Asia/Kolkata'), batchId, defaultTraceFilters, actor);
+    expect(trace?.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ group: 'Purchase return', evidence: 'direct', quantity: 3 }),
+      expect.objectContaining({ group: 'Resalable return destination', evidence: 'direct', quantity: 1 })
+    ]));
+    expect(trace?.summary).toEqual(expect.arrayContaining([
+      { label: 'Recorded current batch quantity', value: '7' },
+      { label: 'Supported sold quantity', value: 'Unknown' }
+    ]));
     expect(parseSnapshot(serializeSnapshot(final))).toMatchObject({ valid: true, snapshot: final });
     const missingCredit = deepClone(final);
     missingCredit.data.creditNotes!.pop();

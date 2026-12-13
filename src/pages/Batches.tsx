@@ -644,7 +644,7 @@ export default function BatchesPage({
                             <Button
                               onClick={() => {
                                 if (!checkPermission('executeRecall')) return;
-                                if (window.confirm(`[Simulation Mode] Are you sure you want to trigger emergency recall workflow for Lot #${batch.batchNumber}? ${batch.quantity} ${unitLabel} will be safely isolated.`)) {
+                                if (window.confirm(`[Simulation Mode] Are you sure you want to trigger emergency recall workflow for Lot #${batch.batchNumber}? ${batch.quantity} ${unitLabel} will be placed on a recall hold. Verify physical quarantine separately.`)) {
                                   onRecallBatch(batch.id);
                                 }
                               }}

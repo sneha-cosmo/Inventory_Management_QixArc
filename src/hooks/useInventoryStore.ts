@@ -89,6 +89,7 @@ import { createWorkspaceApprovalAdapter } from '../services/workspaceApprovalAda
 import { phase2Policies } from '../services/phase2Policies';
 import { permitsFixturePosting } from '../services/phase3PostingAccess';
 import { planSaleStock } from '../rules/saleStockPosting';
+import { hasRecalledStock, planBatchRecall } from '../rules/batchRecall';
 import { normalizePostingRecords } from '../persistence/postingRecords';
 import { commitBackupMerge, commitBackupUndo } from '../services/backupTransactions';
 import { clearRiskInboxReviews } from '../persistence/riskInboxReviews';
@@ -1267,8 +1268,15 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     addAuditLog('Update Warehouse', 'Warehouse', updated.id, `Updated details for warehouse ${updated.name}`);
   };
 
+  const hasRecallWithdrawalConflict = (itemId: string, warehouseId: string) => {
+    if (!hasRecalledStock(batches, itemId, warehouseId)) return false;
+    notify({ variant: 'error', messageKey: 'toast.store.recalledStockWithdrawal' });
+    return true;
+  };
+
   const handleAddAdjustment = (a: InventoryAdjustment) => {
     if (!checkActionGate('recordStockAdjustment')) return;
+    if (a.quantity < 0 && hasRecallWithdrawalConflict(a.itemId, a.warehouseId)) return;
     if (!a.reason || !a.reason.trim()) {
       notify({ variant: 'error', messageKey: 'toast.store.adjustmentReasonRequired' });
       return;
@@ -1303,20 +1311,24 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddBatch = (b: Batch) => {
     if (!checkActionGate('createBatch')) return;
-    setBatches([b, ...batches]);
+    setBatches(previous => [b, ...previous]);
+    setStockLevels(previous => {
+      const level = previous.find(row => row.itemId === b.itemId && row.warehouseId === b.warehouseId);
+      if (!level) return [...previous, { itemId: b.itemId, warehouseId: b.warehouseId, quantity: b.quantity }];
+      return previous.map(row => row === level ? { ...row, quantity: row.quantity + b.quantity } : row);
+    });
     setInventory(prevInv => prevInv.map(item => (item.id === b.itemId ? { ...item, currentStock: item.currentStock + b.quantity } : item)));
     addAuditLog('Add Batch', 'Batch', b.id, `Batch ${b.batchNumber} created with ${b.quantity} ${inventory.find(i => i.id === b.itemId)?.unit} in warehouse.`);
   };
 
   const handleRecallBatch = (batchId: string) => {
     if (!checkActionGate('initiateBatchRecall')) return;
-    const targetb = batches.find(b => b.id === batchId);
-    if (!targetb) return;
-    setBatches(prev => prev.map(b => (b.id === batchId ? { ...b, recalled: true } : b)));
-    setInventory(prevInv =>
-      prevInv.map(item => (item.id === targetb.itemId ? { ...item, currentStock: Math.max(0, item.currentStock - targetb.quantity) } : item))
-    );
-    addAuditLog('Batch Recall', 'Batch', batchId, `Emergency product recall initiated for Lot #${targetb.batchNumber}. Quarantined ${targetb.quantity} items from active supply lines.`);
+    const recall = planBatchRecall(batches, batchId);
+    if (!recall) return;
+    setBatches(recall.batches);
+    addAuditLog('Batch Recall', 'Batch', batchId,
+      'Recall hold recorded for lot ' + recall.held.batchNumber + '. Recorded quantity: ' + recall.held.quantity +
+      '. Physical quarantine requires separate verification.');
   };
 
   const handleAddPO = (po: PurchaseOrder) => {
@@ -1663,6 +1675,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddDeadStockAdjustment = (a: InventoryAdjustment) => {
     if (!checkActionGate('recordStockAdjustment')) return;
+    if (a.quantity < 0 && hasRecallWithdrawalConflict(a.itemId, a.warehouseId)) return;
     setAdjustments([a, ...adjustments]);
     setInventory(inventory.map(item => (item.id === a.itemId ? { ...item, currentStock: item.currentStock + a.quantity } : item)));
     setStockLevels(prevLevels => {
@@ -1747,6 +1760,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleUpdateTransferStatus = (transferId: string, status: StockTransfer['status']) => {
     if (!checkActionGate('updateTransferStatus')) return;
+    const transfer = transfers.find(row => row.id === transferId);
+    if (transfer?.status === 'pending' && status === 'transit' &&
+        hasRecallWithdrawalConflict(transfer.itemId, transfer.sourceWarehouseId)) return;
     setTransfers(prevTransfers =>
       prevTransfers.map(trf => {
         if (trf.id === transferId) {

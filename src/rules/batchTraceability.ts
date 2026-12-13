@@ -43,7 +43,10 @@ const find = <T extends Identity>(rows: readonly T[], id: string) => exact(rows.
 
 export function traceabilityAccess(user: UserLike | undefined) {
   const report = can(user, 'viewReports') || can(user, 'manageBatches');
-  return { report, customer: report && can(user, 'viewFinancials') && (can(user, 'manageCustomers') || can(user, 'manageAuditLogs')) };
+  // Customer trace is a read. Keep the role's existing customer access in a read-only workspace.
+  const roleAccess = user?.readOnlyWorkspace ? { ...user, readOnlyWorkspace: false } : user;
+  return { report, customer: report && can(user, 'viewFinancials') &&
+    (can(roleAccess, 'manageCustomers') || can(user, 'manageAuditLogs')) };
 }
 
 function deduplicate<T extends Identity>(rows: readonly T[]) {

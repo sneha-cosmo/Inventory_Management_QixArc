@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { hasRecalledStock, planBatchRecall } from '../src/rules/batchRecall';
+import { traceabilityAccess } from '../src/rules/batchTraceability';
+import { can } from '../src/rules/permissions';
 import { planSaleStock } from '../src/rules/saleStockPosting';
 import { workspaceInvoiceView, workspacePaymentAllowed } from '../src/services/workspaceCreditBalances';
 import { approvalFixture } from './approvalEngineFixtures';
@@ -28,6 +31,30 @@ describe('phase 3 physical sale depletion', () => {
     expect(() => planSaleStock(inventory, levels, [batch('excess', 'east', 6, day)], locations, [sale(1)])).toThrow(/exceeds its warehouse/);
     expect(() => planSaleStock(inventory, levels, [{ ...batch('held', 'main', 7, day), recalled: true }, batch('sale', 'east', 5, day)],
       locations, [sale(6)])).toThrow(/no unambiguous/);
+  });
+
+  it('holds a recalled lot without breaking warehouse totals or depleting it on a sale', () => {
+    const batches = [batch('hold', 'main', 7, '2026-08-01'), batch('healthy', 'east', 5, day)];
+    const recall = planBatchRecall(batches, 'hold')!;
+    expect(recall.held).toMatchObject({ id: 'hold', quantity: 7, recalled: true });
+    expect(planBatchRecall(recall.batches, 'hold')).toBeNull();
+    expect(planBatchRecall([...batches, batches[0]], 'hold')).toBeNull();
+    expect(hasRecalledStock(recall.batches, 'item', 'main')).toBe(true);
+    expect(hasRecalledStock(recall.batches, 'item', 'east')).toBe(false);
+    const saleResult = planSaleStock(inventory, levels, recall.batches, locations, [sale(5)]);
+    expect(saleResult.inventory[0].currentStock).toBe(7);
+    expect(saleResult.stockLevels.map(row => row.quantity)).toEqual([7, 0]);
+    expect(saleResult.batches.map(row => row.quantity)).toEqual([7, 0]);
+    expect(() => planSaleStock(saleResult.inventory, saleResult.stockLevels, saleResult.batches, locations, [sale(1)]))
+      .toThrow(/no unambiguous/);
+  });
+
+  it('keeps legitimate customer trace reads available while authenticated writes are disabled', () => {
+    const billing = { role: 'billing_clerk', readOnlyWorkspace: true };
+    expect(traceabilityAccess(billing)).toEqual({ report: true, customer: true });
+    expect(traceabilityAccess({ ...billing, permissions: { manageCustomers: false } }).customer).toBe(false);
+    expect(traceabilityAccess({ role: 'viewer', readOnlyWorkspace: true }).customer).toBe(false);
+    expect(can(billing, 'manageCustomers')).toBe(false);
   });
 
   it('handles uniquely allocated unbatched stock and refuses to guess between warehouses', () => {
