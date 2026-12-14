@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   AlertTriangle,
   Barcode,
   FolderArchive,
+  FolderTree,
+  Pencil,
   Printer,
   Package,
   Search,
@@ -23,6 +25,8 @@ import {
 } from '@/components/ui/table';
 import BulkImportModal from '../components/BulkImportModal';
 import { AddItemDialog } from '../components/shared/AddItemDialog';
+import { ItemClassificationDialog } from '../components/shared/ItemClassificationFields';
+import { CategoryManagement } from '../components/CategoryManagement';
 import { UpdateStockDialog } from '../components/shared/UpdateStockDialog';
 import { BarcodeDisplay } from '../components/shared/BarcodeDisplay';
 import { BarcodeModal } from '../components/shared/BarcodeModal';
@@ -42,6 +46,10 @@ import { isOutdatedGstRate, GST_ACCOUNTANT_CONFIRMATION_NOTE } from '../rules/gs
 import { useActionGate } from '../hooks/useInventoryStore';
 import { buildBarcodesZip, triggerBlobDownload } from '../utils/barcodeRendering';
 import { notify } from '../utils/toastBus';
+import {
+  allCategories, isActiveCategory, matchesClassification, uncategorized,
+  type CategorySaveResult, type ItemClassification
+} from '../rules/itemCategories';
 
 export default function ItemMasterPage({
   inventory,
@@ -53,6 +61,9 @@ export default function ItemMasterPage({
   onSearchChange,
   onUpdateStock,
   onAddItem,
+  canManageCategories,
+  onSaveCategory,
+  onClassifyItem,
   onBulkImport,
   onDeleteItem,
   salesOrders,
@@ -70,7 +81,10 @@ export default function ItemMasterPage({
   onClearSearch: () => void;
   onSearchChange: (query: string) => void;
   onUpdateStock: (id: string, stock: number) => void;
-  onAddItem: (item: InventoryItem) => void;
+  onAddItem: (item: InventoryItem) => boolean | void;
+  canManageCategories: boolean;
+  onSaveCategory: (category: Category, editing: boolean) => Promise<CategorySaveResult>;
+  onClassifyItem: (item: InventoryItem, value: ItemClassification) => Promise<CategorySaveResult>;
   onBulkImport: React.ComponentProps<typeof BulkImportModal>['onImportComplete'];
   onDeleteItem: (id: string) => void;
   salesOrders?: ReadonlyArray<SalesOrder>;
@@ -81,6 +95,10 @@ export default function ItemMasterPage({
   taxSettings?: TaxSettings;
 }) {
   const t = LOCALES[language];
+  const [managingCategories, setManagingCategories] = useState(false);
+  const [classificationItem, setClassificationItem] = useState<InventoryItem>();
+  const manageButton = useRef<HTMLButtonElement>(null);
+  const [classificationFilter, setClassificationFilter] = useState({ category: allCategories, subcategory: '' });
   const [importOpen, setImportOpen] = useState(false);
   const [onlyOutdatedGst, setOnlyOutdatedGst] = useState(false);
   const [barcodeModalItem, setBarcodeModalItem] = useState<InventoryItem | null>(null);
@@ -91,6 +109,10 @@ export default function ItemMasterPage({
   const canEdit = can(currentUser, 'editInventory');
   const editTooltip = getPermissionDeniedTooltip('editInventory', language);
   const exportGate = useActionGate(currentUser, 'exportBarcodeLabels', language);
+  const categoryById = useMemo(() => new Map(categories.map(category => [category.id, category])), [categories]);
+  const rootCategories = useMemo(() => categories.filter(category => !category.parentId), [categories]);
+  const rootIds = useMemo(() => new Set(rootCategories.map(category => category.id)), [rootCategories]);
+  const selectedRoot = classificationFilter.category.startsWith('id:') ? classificationFilter.category.slice(3) : '';
 
   const outdatedGstCount = useMemo(
     () => inventory.filter(item => isOutdatedGstRate(item.gstRate)).length,
@@ -106,9 +128,9 @@ export default function ItemMasterPage({
           item.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
           (item.barcode && item.barcode.toLowerCase().includes(searchQuery.toLowerCase()));
         const matchesGstFilter = !onlyOutdatedGst || isOutdatedGstRate(item.gstRate);
-        return matchesSearch && matchesGstFilter;
+        return matchesSearch && matchesGstFilter && matchesClassification(item, classificationFilter, rootIds);
       }),
-    [inventory, searchQuery, onlyOutdatedGst]
+    [inventory, searchQuery, onlyOutdatedGst, classificationFilter, rootIds]
   );
 
   const selectedItems = useMemo(
@@ -190,6 +212,14 @@ export default function ItemMasterPage({
     }
   };
 
+  if (managingCategories) {
+    return <CategoryManagement categories={categories} inventory={inventory} language={language}
+      canManage={canManageCategories} onSave={onSaveCategory} onBack={() => {
+        setManagingCategories(false);
+        requestAnimationFrame(() => manageButton.current?.focus());
+      }} />;
+  }
+
   return (
     <div className="inv-inventory">
       <section className="inv-inventory-banner" aria-labelledby="item-master-title">
@@ -199,6 +229,9 @@ export default function ItemMasterPage({
             <p>{tText('Manage your item master, SKUs, and categories.', language)}</p>
           </div>
           <div className="inv-inventory-primary">
+          <Button ref={manageButton} type="button" variant="outline" onClick={() => setManagingCategories(true)}>
+            <FolderTree aria-hidden="true" />{t['categories.manage']}
+          </Button>
           {canEdit ? (
             <Button
               onClick={() => setImportOpen(true)}
@@ -236,6 +269,29 @@ export default function ItemMasterPage({
               </button>
             )}
           </div>
+          <select aria-label={t['categories.category']} value={classificationFilter.category}
+            className="h-9 max-w-full rounded-xl border border-slate-200 bg-white px-2 text-xs text-slate-900"
+            onChange={event => setClassificationFilter({ category: event.target.value, subcategory: '' })}>
+            <option value={allCategories}>{t['categories.all']}</option>
+            <option value={uncategorized}>{t['categories.uncategorized']}</option>
+            {rootCategories.map(category => (
+              <option key={category.id} value={'id:' + category.id}>
+                {category.name}{category.active === false ? ' · ' + t['categories.archived'] : ''}
+              </option>
+            ))}
+          </select>
+          {selectedRoot && (
+            <select aria-label={t['categories.subcategory']} value={classificationFilter.subcategory}
+              className="h-9 max-w-full rounded-xl border border-slate-200 bg-white px-2 text-xs text-slate-900"
+              onChange={event => setClassificationFilter({ ...classificationFilter, subcategory: event.target.value })}>
+              <option value="">{t['categories.allSubcategories']}</option>
+              {categories.filter(row => row.parentId === selectedRoot).map(row => (
+                <option key={row.id} value={row.id}>
+                  {row.name}{isActiveCategory(row, categories) ? '' : ' · ' + t['categories.archived']}
+                </option>
+              ))}
+            </select>
+          )}
           <Button
             type="button"
             aria-pressed={onlyOutdatedGst}
@@ -388,8 +444,11 @@ export default function ItemMasterPage({
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="bg-gray-50">
-                          {categories.find(c => c.id === item.categoryId)?.name || 'Uncategorized'}
+                          {categoryById.get(String(item.categoryId))?.name || t['categories.uncategorized']}
                         </Badge>
+                        {categoryById.get(item.subcategoryId ?? '') && (
+                          <p className="mt-1 text-xs text-slate-600">{categoryById.get(item.subcategoryId ?? '')?.name}</p>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -437,6 +496,12 @@ export default function ItemMasterPage({
                             <Barcode className="w-3.5 h-3.5 mr-1" />
                             {t['barcode.actionButton']}
                           </Button>
+                          {canManageCategories && (
+                            <Button type="button" variant="outline" size="icon" onClick={() => setClassificationItem(item)}
+                              aria-label={t['categories.classify'] + ' · ' + item.name} title={t['categories.classify']}>
+                              <Pencil size={16} aria-hidden="true" />
+                            </Button>
+                          )}
                           {canEdit ? (
                             <>
                               <UpdateStockDialog item={item} onUpdate={onUpdateStock} />
@@ -465,6 +530,10 @@ export default function ItemMasterPage({
         </CardContent>
       </Card>
 
+      {classificationItem && canManageCategories && (
+        <ItemClassificationDialog item={classificationItem} categories={categories} language={language}
+          onSave={onClassifyItem} onClose={() => setClassificationItem(undefined)} />
+      )}
       <BarcodeModal
         item={barcodeModalItem}
         onClose={() => setBarcodeModalItem(null)}

@@ -56,7 +56,15 @@ export const warehouseFromRow = (r: Row): Warehouse => ({
   ...(r.is_incomplete === true ? { isIncomplete: true } : {})
 });
 
-export const categoryFromRow = (r: Row): Category => ({ id: text(r.id), name: text(r.name) });
+export const categoryFromRow = (r: Row): Category => ({
+  id: text(r.id),
+  name: text(r.name),
+  ...(str(r.parent_id) ? { parentId: str(r.parent_id) } : {}),
+  ...(str(r.description) ? { description: str(r.description) } : {}),
+  ...(r.active === false ? { active: false } : {}),
+  // A write token must retain the original PostgREST precision.
+  ...(str(r.updated_at) ? { updatedAt: str(r.updated_at) } : {})
+});
 
 export const supplierFromRow = (r: Row): Supplier => ({
   id: text(r.id),
@@ -94,6 +102,7 @@ export const itemFromRow = (r: Row, totalStock: number): InventoryItem => ({
   sku: text(r.sku),
   barcode: str(r.barcode),
   categoryId: text(r.category_id),
+  ...(str(r.subcategory_id) ? { subcategoryId: str(r.subcategory_id) } : {}),
   unit: text(r.unit, 'pcs'),
   uqc: str(r.uqc),
   currentStock: totalStock,
@@ -230,6 +239,7 @@ export const itemToRow = (i: InventoryItem): Row => ({
   sku: i.sku,
   barcode: nul(i.barcode),
   category_id: i.categoryId || null,
+  ...(i.subcategoryId ? { subcategory_id: i.subcategoryId } : {}),
   unit: i.unit || 'pcs',
   uqc: nul(i.uqc),
   min_stock: i.minStock ?? 0,

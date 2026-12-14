@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Package,
@@ -21,6 +21,8 @@ import { DEFAULT_TAX_SETTINGS } from './rules/tax';
 import { DEFAULT_EWAY_BILL_SETTINGS } from './rules/ewayBill';
 import { fetchRemoteBusinessData } from './lib/remote/remoteData';
 import { useRemoteSession, type RemoteSession } from './lib/remote/session';
+import { createCategoryWriters } from './lib/remote/categoryWrites';
+import type { RemoteCategoryWriters } from './lib/remote/types';
 import { useInventoryStore } from './hooks/useInventoryStore';
 import Phase3Workspace from './components/Phase3Workspace';
 import { BackupSnapshot, buildSnapshot, migrateSnapshot, validateSnapshot } from './persistence/snapshot';
@@ -88,6 +90,7 @@ export default function App() {
 
 function AuthenticatedWorkspace({ session }: { session: RemoteSession }) {
   const { client, staff, signOut } = session;
+  const categoryWriters = useMemo(() => createCategoryWriters(client), [client]);
   const [snapshot, setSnapshot] = useState<BackupSnapshot | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -113,7 +116,7 @@ function AuthenticatedWorkspace({ session }: { session: RemoteSession }) {
   }, [client, staff, attempt]);
 
   if (snapshot) return <AppInner initialSnapshot={snapshot} storage={storage}
-    initialStorageAvailable={false} initialHasPrevious={false} signOut={signOut} />;
+    initialStorageAvailable={false} initialHasPrevious={false} signOut={signOut} categoryWriters={categoryWriters} />;
   if (!unavailable) return <PageLoadingFallback />;
   return <main className="p-8">
     <p role="alert">Supabase workspace data could not be loaded.</p>
@@ -200,19 +203,22 @@ function AppInner({
   storage,
   initialStorageAvailable,
   initialHasPrevious,
-  signOut
+  signOut,
+  categoryWriters
 }: {
   initialSnapshot: BackupSnapshot | null;
   storage: SnapshotStorage;
   initialStorageAvailable: boolean;
   initialHasPrevious: boolean;
   signOut?: () => Promise<void>;
+  categoryWriters?: RemoteCategoryWriters;
 }) {
   const store = useInventoryStore({
     initialSnapshot,
     storage,
     initialStorageAvailable,
-    initialHasPrevious
+    initialHasPrevious,
+    categoryWriters
   });
   const {
     inventory,
@@ -271,6 +277,7 @@ function AppInner({
   } = store;
 
   const t = LOCALES[language];
+  const rootCategories = useMemo(() => categories.filter(category => !category.parentId), [categories]);
   const billingDestination = activeTab === 'billing'
     ? activeNavItem?.view ? activeNavItem : itemForLegacyTab(navigationGroups, 'billing')
     : undefined;
@@ -633,6 +640,9 @@ function AppInner({
                   onSearchChange={setSearchQuery}
                   onUpdateStock={store.handleUpdateStock}
                   onAddItem={store.handleAddItem}
+                  canManageCategories={store.canManageCategories}
+                  onSaveCategory={store.handleSaveItemCategory}
+                  onClassifyItem={store.handleClassifyItem}
                   onBulkImport={store.handleBulkImport}
                   onDeleteItem={store.handleDeleteItem}
                   salesOrders={salesOrders}
@@ -690,7 +700,7 @@ function AppInner({
                 <PurchasePage
                   purchaseOrders={purchaseOrders}
                   salesOrders={salesOrders}
-                  categories={categories}
+                  categories={rootCategories}
                   auditLogs={reportAuditLogs}
                   invoices={invoices}
                   onAuditThreeWayMatch={addAuditLog}
@@ -841,7 +851,7 @@ function AppInner({
                   customers={customers}
                   varianceAnalysis={varianceAnalysis}
                   batches={batches}
-                  categories={categories}
+                  categories={rootCategories}
                   language={language}
                   currentUser={currentUser}
                   addAuditLog={addAuditLog}
@@ -857,7 +867,7 @@ function AppInner({
                   inventory={inventory}
                   adjustments={adjustments}
                   warehouses={warehouses}
-                  categories={categories}
+                  categories={rootCategories}
                   salesOrders={salesOrders}
                   orders={orders}
                   purchaseOrders={purchaseOrders}

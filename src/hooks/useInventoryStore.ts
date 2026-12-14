@@ -119,7 +119,14 @@ import {
   saveCurrentSnapshot
 } from '../persistence/snapshotStorage';
 
+import {
+  canManageItemCategories, importedCategoryId, normalizeCategory, sameClassification,
+  validateCategory, validateItemClassification, type CategorySaveResult, type ItemClassification
+} from '../rules/itemCategories';
+import type { RemoteCategoryWriters } from '../lib/remote/types';
+
 export interface UseInventoryStoreOptions {
+  categoryWriters?: RemoteCategoryWriters;
   initialSnapshot?: BackupSnapshot | null;
   storage?: SnapshotStorage;
   initialStorageAvailable?: boolean;
@@ -586,6 +593,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const checkActionGate = (action: ActionName): boolean => {
     if (workspaceWriteRef.current || postingReloadRef.current) return false;
+    if (options?.categoryWriters && (action === 'manageItemCategories' || action === 'classifyItem')) {
+      return canManageItemCategories(currentUser, currentUser.role);
+    }
     return guardAction({
       user: currentUser,
       action,
@@ -987,6 +997,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddItem = (newItem: InventoryItem) => {
     if (!checkActionGate('createItem')) return;
+    const problem = validateItemClassification(newItem, categories);
+    if (problem) {
+      notify({ variant: 'error', messageKey: problem });
+      return;
+    }
     setInventory([...inventory, newItem]);
 
     const q1 = Math.round(newItem.currentStock * 0.6);
@@ -1019,17 +1034,26 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
     const { itemsToCreate, itemsToUpdate, newCategories, newWarehouses, openingStockMap, duplicatePolicy, fileName, counts } = payload;
 
-    if (newCategories.length > 0) {
-      const createdCats: Category[] = newCategories.map(catName => ({
-        id: `cat-${catName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
-        name: catName
-      }));
-      setCategories(prev => {
-        const existingIds = new Set(prev.map(c => c.id));
-        const toAdd = createdCats.filter(c => !existingIds.has(c.id));
-        return [...prev, ...toAdd];
-      });
+    const importedCategories = [...categories];
+    for (const name of newCategories) {
+      const candidate = normalizeCategory({ id: importedCategoryId(name), name });
+      const existing = importedCategories.find(row => row.id === candidate.id);
+      if (existing && !existing.parentId && existing.name.toLowerCase() === candidate.name.toLowerCase()) continue;
+      const problem = existing ? 'categories.duplicate' : validateCategory(candidate, importedCategories, inventory);
+      if (problem) {
+        notify({ variant: 'error', messageKey: problem });
+        return;
+      }
+      importedCategories.push(candidate);
     }
+    for (const item of itemsToCreate) {
+      const problem = validateItemClassification(item, importedCategories);
+      if (problem) {
+        notify({ variant: 'error', messageKey: problem });
+        return;
+      }
+    }
+    if (importedCategories.length !== categories.length) setCategories(importedCategories);
 
     if (newWarehouses.length > 0) {
       const createdWhs: Warehouse[] = newWarehouses.map(whName => ({
@@ -1048,7 +1072,10 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     const updatedMap = new Map<string, InventoryItem>();
     itemsToUpdate.forEach(item => updatedMap.set(item.id, item));
 
-    let nextInventory = inventory.map(item => updatedMap.get(item.id) || item);
+    let nextInventory = inventory.map(item => {
+      const updated = updatedMap.get(item.id);
+      return updated ? { ...updated, categoryId: item.categoryId, subcategoryId: item.subcategoryId } : item;
+    });
     nextInventory = [...nextInventory, ...itemsToCreate];
     setInventory(nextInventory);
 
@@ -2112,6 +2139,78 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     return { ok: true };
   };
 
+  const remote = options?.categoryWriters;
+  const categoryWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const canManageCategories = canManageItemCategories(currentUser, remote ? currentUser.role : undefined);
+
+  const catalogWrite = <T,>(write: () => Promise<T>): Promise<T> => {
+    const operation = categoryWriteQueueRef.current.then(write);
+    categoryWriteQueueRef.current = operation.then(() => undefined, () => undefined);
+    return operation;
+  };
+
+  const catalogFailure = (error: unknown): CategorySaveResult => {
+    const message = error instanceof Error ? error.message : '';
+    switch (message) {
+      case 'categories.stale':
+      case 'categories.duplicate':
+      case 'categories.invalidParent':
+      case 'categories.invalidClassification':
+      case 'categories.inactiveSelection':
+      case 'categories.referenced':
+      case 'categories.permissionDenied':
+      case 'categories.invalidName':
+      case 'categories.invalidDescription':
+        return { ok: false, problem: message };
+      default:
+        return { ok: false, problem: 'categories.saveFailed' };
+    }
+  };
+
+  const handleSaveItemCategory = async (draft: Category, editing: boolean): Promise<CategorySaveResult> => {
+    if (!checkActionGate('manageItemCategories') || !canManageCategories) {
+      return { ok: false, problem: 'categories.permissionDenied' };
+    }
+    const candidate = normalizeCategory(draft);
+    const current = categories.find(row => row.id === candidate.id);
+    if (editing ? !current || current.updatedAt !== candidate.updatedAt : Boolean(current)) {
+      return { ok: false, problem: 'categories.stale' };
+    }
+    const problem = validateCategory(candidate, categories, inventory);
+    if (problem) return { ok: false, problem };
+    try {
+      const saved = remote
+        ? await catalogWrite(() => remote.saveCategory(candidate, editing))
+        : { ...candidate, updatedAt: AppClock.getCurrentDate().toISOString() };
+      setCategories(prev => editing ? prev.map(row => row.id === saved.id ? saved : row) : [...prev, saved]);
+      if (!remote) addAuditLog('Save Item Category', 'Category', saved.id, saved.name);
+      return { ok: true };
+    } catch (error) {
+      return catalogFailure(error);
+    }
+  };
+
+  const handleClassifyItem = async (previous: InventoryItem, next: ItemClassification): Promise<CategorySaveResult> => {
+    if (!checkActionGate('classifyItem') || !canManageCategories) {
+      return { ok: false, problem: 'categories.permissionDenied' };
+    }
+    const current = inventory.find(item => item.id === previous.id);
+    if (!current || !sameClassification(current, previous)) return { ok: false, problem: 'categories.stale' };
+    if (sameClassification(current, next)) return { ok: true };
+    const problem = validateItemClassification(next, categories, current);
+    if (problem) return { ok: false, problem };
+    try {
+      if (remote) await catalogWrite(() => remote.classifyItem(current.id, current, next));
+      setInventory(prev => prev.map(item => item.id === current.id ? {
+        ...item, categoryId: next.categoryId, subcategoryId: next.subcategoryId
+      } : item));
+      if (!remote) addAuditLog('Classify Inventory Item', 'InventoryItem', current.id, current.name);
+      return { ok: true };
+    } catch (error) {
+      return catalogFailure(error);
+    }
+  };
+
   return {
     // State
     inventory,
@@ -2199,6 +2298,9 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleUpdateActuals,
     handleUpdateStock,
     handleAddItem,
+    canManageCategories,
+    handleSaveItemCategory,
+    handleClassifyItem,
     handleBulkImport,
     handleBulkImportBatches,
     handleDeleteItem,

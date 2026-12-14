@@ -7,6 +7,8 @@ import {
   mapUnitToUqc 
 } from '../rules/tax';
 import { getCurrentValidGstRates } from '../rules/gstRates';
+import { LOCALES, type Language } from '../locales';
+import { categoryNameLimit, createImportCategoryLookup } from '../rules/itemCategories';
 
 export interface RawRowData {
   [header: string]: unknown;
@@ -205,6 +207,7 @@ export function suggestEan13CheckDigit(code: string): string | null {
 }
 
 export interface ValidationContext {
+  language?: Language;
   existingInventory?: InventoryItem[];
   existingCategories?: Category[];
   existingWarehouses?: Warehouse[];
@@ -228,6 +231,7 @@ export function validateBulkImportRows(
     existingWarehouses = [],
     createMissingCategoriesWarehouses = false,
     duplicatePolicy = 'skip',
+    language = 'en',
     taxSettings = DEFAULT_TAX_SETTINGS,
     allowedGstRates = getCurrentValidGstRates()
   } = context;
@@ -242,12 +246,7 @@ export function validateBulkImportRows(
 
   const fileSkus = new Set<string>();
   const fileBarcodes = new Set<string>();
-
-  const categoryNameMap = new Map<string, Category>();
-  for (const cat of existingCategories) {
-    categoryNameMap.set(cat.name.trim().toLowerCase(), cat);
-    categoryNameMap.set(cat.id.trim().toLowerCase(), cat);
-  }
+  const findCategory = createImportCategoryLookup(existingCategories);
 
   const warehouseNameMap = new Map<string, Warehouse>();
   for (const wh of existingWarehouses) {
@@ -466,8 +465,13 @@ export function validateBulkImportRows(
 
     // 8. Category verification
     if (rawCategory) {
-      const match = categoryNameMap.get(rawCategory.toLowerCase());
-      if (!match && !createMissingCategoriesWarehouses) {
+      const match = findCategory(rawCategory);
+      const updatesExisting = duplicatePolicy === 'update' && existingSkuMap.has(rawSku.trim().toUpperCase());
+      if (!updatesExisting && match && (match.parentId || match.active === false)) {
+        errors.push(LOCALES[language]['categories.importInvalid']);
+      } else if (!match && Array.from(rawCategory).length > categoryNameLimit) {
+        errors.push(LOCALES[language]['categories.invalidName']);
+      } else if (!match && !createMissingCategoriesWarehouses) {
         errors.push(`Category '${rawCategory}' does not exist (enable 'Create missing' to auto-add)`);
       } else if (!match && createMissingCategoriesWarehouses) {
         warnings.push(`New Category '${rawCategory}' will be created`);

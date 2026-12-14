@@ -14,6 +14,8 @@ import type {
   Warehouse
 } from '../../types';
 
+import type { ItemClassification } from '../../rules/itemCategories';
+
 /** The slice of application state that lives in Supabase. Everything else stays local. */
 export interface RemoteBusinessData {
   inventory: InventoryItem[];
@@ -29,4 +31,9 @@ export interface RemoteBusinessData {
   batches: Batch[];
   stockLevels: StockLevel[];
   auditLogs: AuditLog[];
+}
+
+export interface RemoteCategoryWriters {
+  saveCategory(category: Category, editing: boolean): Promise<Category>;
+  classifyItem(itemId: string, previous: ItemClassification, next: ItemClassification): Promise<void>;
 }

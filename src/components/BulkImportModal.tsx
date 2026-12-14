@@ -61,6 +61,7 @@ import { InventoryItem, Category, Warehouse, Staff } from '../types';
 import { Language, LOCALES } from '../locales';
 import { TaxSettings } from '../rules/tax';
 import { can } from '../rules/permissions';
+import { createImportCategoryLookup, importedCategoryId, normalizeCategoryName } from '../rules/itemCategories';
 
 interface BulkImportModalProps {
   open: boolean;
@@ -312,6 +313,7 @@ export default function BulkImportModal({
   const validatedRows: ValidatedRow[] = useMemo(() => {
     if (rawRows.length === 0) return [];
     return validateBulkImportRows(rawRows, columnMapping, {
+      language,
       existingInventory: inventory,
       existingCategories: categories,
       existingWarehouses: warehouses,
@@ -319,7 +321,7 @@ export default function BulkImportModal({
       duplicatePolicy,
       taxSettings
     });
-  }, [rawRows, columnMapping, inventory, categories, warehouses, createMissing, duplicatePolicy, taxSettings]);
+  }, [rawRows, columnMapping, inventory, categories, warehouses, createMissing, duplicatePolicy, taxSettings, language]);
 
   // Apply suggested barcode fix
   const handleApplySuggestedBarcode = (rowNumber: number, suggested: string) => {
@@ -439,12 +441,12 @@ export default function BulkImportModal({
     let failed = errorCount;
     let totalStockAdded = 0;
 
-    const newCategoriesSet = new Set<string>();
+    const newCategoriesSet = new Map<string, string>();
     const newWarehousesSet = new Set<string>();
     const openingStockMap: Record<string, { warehouseId: string; quantity: number }> = {};
 
-    const existingCatNames = new Set(categories.map(c => c.name.toLowerCase()));
     const existingWhNames = new Set(warehouses.map(w => w.name.toLowerCase()));
+    const findCategory = createImportCategoryLookup(categories);
 
     // Process chunked
     await processImportInChunks(
@@ -489,8 +491,9 @@ export default function BulkImportModal({
 
           // Check categories & warehouses
           const catName = row.data.category.trim();
-          if (!existingCatNames.has(catName.toLowerCase()) && createMissing) {
-            newCategoriesSet.add(catName);
+          const matchedCat = findCategory(catName);
+          if (!matchedCat && createMissing) {
+            newCategoriesSet.set(normalizeCategoryName(catName), catName);
           }
 
           const whName = row.data.warehouse?.trim();
@@ -502,8 +505,7 @@ export default function BulkImportModal({
           const newItemId = Math.random().toString(36).substr(2, 9);
           
           // Match or assign categoryId
-          const matchedCat = categories.find(c => c.name.toLowerCase() === catName.toLowerCase());
-          const catId = matchedCat?.id || `cat-${catName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+          const catId = matchedCat?.id || importedCategoryId(catName);
 
           const newItem: InventoryItem = {
             id: newItemId,
@@ -558,7 +560,7 @@ export default function BulkImportModal({
     onImportComplete({
       itemsToCreate,
       itemsToUpdate,
-      newCategories: Array.from(newCategoriesSet),
+      newCategories: Array.from(newCategoriesSet.values()),
       newWarehouses: Array.from(newWarehousesSet),
       openingStockMap,
       duplicatePolicy,

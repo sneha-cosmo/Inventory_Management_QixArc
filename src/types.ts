@@ -30,6 +30,10 @@ export interface Supplier {
 export interface Category {
   id: string;
   name: string;
+  description?: string;
+  parentId?: string;
+  active?: boolean;
+  updatedAt?: string;
 }
 
 export interface Batch {
@@ -49,6 +53,7 @@ export interface InventoryItem {
   sku: string;
   barcode?: string;
   categoryId: string;
+  subcategoryId?: string;
   unit: string;
   uqc?: string; // Unit Quantity Code (e.g., KGS, MTR, PCS, NOS)
   currentStock: number; // Total across all warehouses

@@ -21,6 +21,7 @@ import type {
 } from '../types';
 import type { NotificationSettings, UserNotificationState } from '../utils/notificationCenter';
 import type { TaxSettings } from '../rules/tax';
+import { normalizeCategoryName, validateItemClassification } from '../rules/itemCategories';
 import { matchesApprovalHistory, validateApprovalWorkflow, type ApprovalWorkflowState } from '../rules/approvalWorkflow';
 import { matchesPostingRecords, normalizePostingRecords, validatePostingRecords, type PostingRecords } from './postingRecords';
 
@@ -520,6 +521,45 @@ export function validateSnapshot(input: unknown): SnapshotValidationResult {
       }
     }
 
+    // The taxonomy fields are optional in older backups.
+    if (Array.isArray(dataObj.categories)) {
+      const entries = dataObj.categories.filter(isPlainObject);
+      const byId = new Map(entries.map(row => [row.id, row]));
+      const siblingNames = new Set<string>();
+      for (const category of entries) {
+        if (category.active !== undefined && typeof category.active !== 'boolean') {
+          errors.push('Backup category status must be a boolean.');
+        }
+        if (category.description !== undefined && typeof category.description !== 'string') {
+          errors.push('Backup category description must be a string.');
+        }
+        if (category.parentId === undefined) continue;
+        const parent = byId.get(category.parentId);
+        if (!isNonEmptyString(category.parentId) || !parent || parent.parentId !== undefined || category.id === category.parentId) {
+          errors.push('Backup subcategory must reference a top-level category.');
+        }
+        if (!isNonEmptyString(category.name)) {
+          errors.push('Backup subcategory must have a name.');
+        } else {
+          const key = JSON.stringify([category.parentId, normalizeCategoryName(category.name)]);
+          if (siblingNames.has(key)) errors.push('Backup contains duplicate subcategory names under the same parent.');
+          siblingNames.add(key);
+        }
+      }
+      if (Array.isArray(dataObj.inventory)) {
+        for (const item of dataObj.inventory.filter(isPlainObject)) {
+          const root = byId.get(String(item.categoryId ?? ''));
+          if (root?.parentId !== undefined) errors.push('Backup item category must be a top-level category.');
+          if (item.subcategoryId === undefined) continue;
+          const child = byId.get(item.subcategoryId);
+          if (!isNonEmptyString(item.subcategoryId) || !root || !child ||
+              child.parentId !== String(item.categoryId ?? '')) {
+            errors.push('Backup item subcategory must belong to its category.');
+          }
+        }
+      }
+    }
+
     // StockLevels key uniqueness & numeric validation
     if (Array.isArray(dataObj.stockLevels)) {
       const seenPairs = new Set<string>();
@@ -974,13 +1014,32 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
     cascadeSkips.push(skip);
   };
 
-  // 1a. Categories (natural key: name)
+  // 1a. Categories (natural key: resolved parent and name). Merge roots before children.
   {
+    const categoryKey = (category: Category) => JSON.stringify([category.parentId ?? '', normalizeText(category.name)]);
     const curById = new Map(cur.categories.map(c => [c.id, c]));
-    const curByName = new Map(cur.categories.map(c => [normalizeText(c.name), c]));
-    for (const rawCat of inc.categories) {
+    const curByName = new Map(cur.categories.map(c => [categoryKey(c), c]));
+    const roots = inc.categories.filter(category => !category.parentId);
+    const children = inc.categories.filter(category => category.parentId);
+    for (const rawCat of [...roots, ...children]) {
       const cat = deepClone(rawCat);
-      const natMatch = curByName.get(normalizeText(cat.name));
+      if (cat.parentId) {
+        const previousParentId = cat.parentId;
+        cat.parentId = remapId(idRemaps.categories, previousParentId);
+        const parent = curById.get(cat.parentId);
+        if (conflictedCategoryIds.has(previousParentId) || !parent || parent.parentId || cat.id === cat.parentId) {
+          conflictedCategoryIds.add(cat.id);
+          pushConflict(collections.categories, {
+            collection: 'categories',
+            incomingId: cat.id,
+            existingId: cat.parentId,
+            label: cat.name,
+            reason: 'The incoming subcategory does not have an available top-level parent.'
+          });
+          continue;
+        }
+      }
+      const natMatch = curByName.get(categoryKey(cat));
       if (natMatch) {
         if (cat.id === natMatch.id && deepEqual(cat, natMatch)) {
           collections.categories.identicalCount += 1;
@@ -1012,7 +1071,7 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
       }
 
       collections.categories.toAdd.push(cat);
-      curByName.set(normalizeText(cat.name), cat);
+      curByName.set(categoryKey(cat), cat);
       curById.set(cat.id, cat);
     }
   }
@@ -1172,21 +1231,39 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
   {
     const curById = new Map(cur.inventory.map(i => [i.id, i]));
     const curBySku = new Map(cur.inventory.map(i => [normalizeText(i.sku), i]));
+    const mergedCategories = [...cur.categories, ...collections.categories.toAdd];
     for (const rawItem of inc.inventory) {
       const item = deepClone(rawItem);
-      if (conflictedCategoryIds.has(item.categoryId)) {
+      const conflictingCategoryId = [item.categoryId, item.subcategoryId].find(
+        id => id && conflictedCategoryIds.has(id)
+      );
+      if (conflictingCategoryId) {
         conflictedItemIds.add(item.id);
         pushCascade(collections.inventory, {
           collection: 'inventory',
           incomingId: item.id,
           parentCollection: 'categories',
-          parentId: item.categoryId,
-          reason: `Skipped item "${item.name}" because its category "${item.categoryId}" conflicted.`
+          parentId: conflictingCategoryId,
+          reason: `Skipped item "${item.name}" because its classification "${conflictingCategoryId}" conflicted.`
         });
         continue;
       }
 
       item.categoryId = remapId(idRemaps.categories, item.categoryId);
+      if (item.subcategoryId) {
+        item.subcategoryId = remapId(idRemaps.categories, item.subcategoryId);
+        if (validateItemClassification(item, mergedCategories, item)) {
+          conflictedItemIds.add(item.id);
+          pushCascade(collections.inventory, {
+            collection: 'inventory',
+            incomingId: item.id,
+            parentCollection: 'categories',
+            parentId: item.subcategoryId,
+            reason: 'The item subcategory does not belong to its category after backup remapping.'
+          });
+          continue;
+        }
+      }
 
       const natMatch = curBySku.get(normalizeText(item.sku));
       if (natMatch) {

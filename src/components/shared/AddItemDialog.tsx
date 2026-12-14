@@ -13,7 +13,9 @@ import {
   DialogTrigger
 } from '@/components/ui/dialog';
 import { Category, InventoryItem, Staff } from '../../types';
-import { Language } from '../../locales';
+import { Language, LOCALES, type LocaleKey } from '../../locales';
+import { validateItemClassification, type ItemClassification } from '../../rules/itemCategories';
+import { ItemClassificationFields } from './ItemClassificationFields';
 import { can, getPermissionDeniedTooltip } from '../../rules/permissions';
 import {
   getGstRateDropdownOptions,
@@ -31,7 +33,7 @@ export function AddItemDialog({
   initialBarcode,
   hideTrigger = false
 }: {
-  onAdd: (item: InventoryItem) => void;
+  onAdd: (item: InventoryItem) => boolean | void;
   categories: Category[];
   currentUser?: Staff;
   language?: Language;
@@ -52,11 +54,14 @@ export function AddItemDialog({
   };
   const canAdd = can(currentUser, 'editInventory');
   const tooltipText = getPermissionDeniedTooltip('editInventory', language);
+  const [classification, setClassification] = useState<ItemClassification>(() => ({
+    categoryId: categories.find(category => !category.parentId && category.active !== false)?.id ?? ''
+  }));
+  const [classificationError, setClassificationError] = useState<LocaleKey>();
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
     barcode: initialBarcode || '',
-    categoryId: categories[0]?.id || '',
     currentStock: '',
     minStock: '',
     dailyConsumption: '',
@@ -77,12 +82,17 @@ export function AddItemDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!can(currentUser, 'editInventory')) return;
+    const problem = validateItemClassification(classification, categories);
+    if (problem) {
+      setClassificationError(problem);
+      return;
+    }
     const newItem: InventoryItem = {
       id: Math.random().toString(36).substr(2, 9),
       name: formData.name,
       sku: formData.sku || `SKU-${Math.random().toString(36).substr(2, 6).toUpperCase()}`,
       barcode: formData.barcode,
-      categoryId: formData.categoryId,
+      ...classification,
       currentStock: Number(formData.currentStock),
       minStock: Number(formData.minStock),
       dailyConsumption: Number(formData.dailyConsumption),
@@ -93,13 +103,14 @@ export function AddItemDialog({
       hsnCode: formData.hsnCode || '9987',
       gstRate: Number(formData.gstRate)
     };
-    onAdd(newItem);
+    if (onAdd(newItem) === false) return;
     setOpen(false);
+    setClassification({ categoryId: categories.find(category => !category.parentId && category.active !== false)?.id ?? '' });
+    setClassificationError(undefined);
     setFormData({
       name: '',
       sku: '',
       barcode: '',
-      categoryId: categories[0]?.id || '',
       currentStock: '',
       minStock: '',
       dailyConsumption: '',
@@ -159,20 +170,10 @@ export function AddItemDialog({
                 </div>
               </div>
             </div>
+            <ItemClassificationFields categories={categories} value={classification} language={language}
+              onChange={value => { setClassification(value); setClassificationError(undefined); }} />
+            {classificationError && <p role="alert" className="text-sm text-red-700">{LOCALES[language][classificationError]}</p>}
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Category</Label>
-                <select
-                  className="w-full flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={formData.categoryId}
-                  onChange={e => setFormData({ ...formData, categoryId: e.target.value })}
-                  required
-                >
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>{cat.name}</option>
-                  ))}
-                </select>
-              </div>
               <div className="space-y-2">
                 <Label>Unit</Label>
                 <Input value={formData.unit} onChange={e => setFormData({ ...formData, unit: e.target.value })} placeholder="kg, pcs, etc." required />

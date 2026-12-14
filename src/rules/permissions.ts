@@ -518,6 +518,8 @@ export const ACTION_PERMISSION_MAP = {
   recordConsumption: { permissions: ['recordConsumption'], label: 'Record Consumption Actuals' },
   updateStock: { permissions: ['editInventory'], label: 'Update Stock' },
   createItem: { permissions: ['editInventory'], label: 'Create Item' },
+  manageItemCategories: { permissions: ['editInventory'], label: 'Manage Categories' },
+  classifyItem: { permissions: ['editInventory'], label: 'Edit Item Classification' },
   bulkImportItems: { permissions: ['editInventory'], label: 'Bulk Import Items' },
   deleteItem: { permissions: ['editInventory'], label: 'Delete Item' },
   createWarehouse: { permissions: ['manageWarehouses'], label: 'Create Warehouse' },
