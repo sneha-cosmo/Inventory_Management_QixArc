@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Store, AlertTriangle } from 'lucide-react';
+import { Plus, Store, AlertTriangle, Layers3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,7 +15,7 @@ import {
   DialogTrigger
 } from '@/components/ui/dialog';
 import { InventoryItem, Staff, Warehouse } from '../types';
-import { Language, tText } from '../locales';
+import { Language, LOCALES, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { can, getPermissionDeniedTooltip } from '../rules/permissions';
 import { validateGstin } from '../rules/tax';
@@ -25,6 +25,7 @@ export default function WarehousesPage({
   inventory,
   onAddWarehouse,
   onUpdateWarehouse,
+  onStockAllocation,
   currentUser,
   language = 'en'
 }: {
@@ -32,6 +33,7 @@ export default function WarehousesPage({
   inventory: InventoryItem[];
   onAddWarehouse: (w: Warehouse) => void;
   onUpdateWarehouse?: (w: Warehouse) => void;
+  onStockAllocation?: (warehouseId: string, trigger: HTMLElement) => void;
   currentUser?: Staff;
   language?: Language;
 }) {
@@ -169,7 +171,17 @@ export default function WarehousesPage({
                   </div>
                   <CardDescription>{wh.location}</CardDescription>
                 </div>
-                <div className="inv-location-icon"><Store aria-hidden="true" size={24} /></div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {onStockAllocation && (
+                    <Button type="button" variant="outline" size="icon"
+                      aria-label={LOCALES[language]['stockAllocation.title'] + ' · ' + wh.name}
+                      title={LOCALES[language]['stockAllocation.title']}
+                      onClick={event => onStockAllocation(wh.id, event.currentTarget)}>
+                      <Layers3 size={16} aria-hidden="true" />
+                    </Button>
+                  )}
+                  <div className="inv-location-icon"><Store aria-hidden="true" size={24} /></div>
+                </div>
               </CardHeader>
               <CardContent className="space-y-4">
                 {isIncomplete && (

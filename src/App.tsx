@@ -38,6 +38,8 @@ import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { DraftPoDialog } from './components/DraftPoDialog';
 import { ToastHost } from './components/shared/ToastHost';
+import StockAllocationDialog from './components/shared/StockAllocationDialog';
+import type { AllocationScope } from './rules/stockAllocation/drawerView';
 import { PageErrorBoundary } from './components/shared/PageErrorBoundary';
 import { clearAllToasts, notify } from './utils/toastBus';
 import { lazyWithRetry } from './utils/lazyWithRetry';
@@ -285,6 +287,27 @@ function AppInner({
   const showCustomerIntelligence = canViewCustomerIntelligence(currentUser);
   const showAuditHistory = canViewAuditHistory(currentUser);
   const workspaceIdentity = JSON.stringify([currentUser.id, currentUser.role]);
+  const [allocationDialog, setAllocationDialog] = useState<{
+    scope: AllocationScope; openedOn: string; actor: string; open: boolean;
+  }>();
+  const allocationTrigger = useRef<HTMLElement | null>(null);
+  const openStockAllocation = (scope: AllocationScope, trigger: HTMLElement) => {
+    if (scope.kind === 'draft' && (activeTab !== 'sales' || scope.id !== store.savedSalesDraft?.id)) return;
+    if ((scope.kind === 'order' && activeTab !== 'sales') ||
+        (scope.kind === 'item' && activeTab !== 'inventory_mgmt') ||
+        (scope.kind === 'warehouse' && activeTab !== 'warehouses')) return;
+    allocationTrigger.current = trigger;
+    setAllocationDialog({ scope, openedOn: activeTab, actor: workspaceIdentity, open: true });
+  };
+  const allocationContextCurrent = allocationDialog?.actor === workspaceIdentity && allocationDialog.openedOn === activeTab;
+  const canViewAllocationSales = allocationContextCurrent && store.navigationGroups.some(group =>
+    group.items.some(item => item.tab === 'sales'));
+  const recordedOrderIds = useMemo(() => {
+    const consumedDrafts = new Set(store.salesAllocation?.history.events.filter(event => event.kind === 'consume')
+      .map(event => event.draftId));
+    return new Set(store.salesAllocation?.drafts.flatMap(draft =>
+      draft.postedOrderId && consumedDrafts.has(draft.id) ? [draft.postedOrderId] : []));
+  }, [store.salesAllocation]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const navigationToggle = useRef<HTMLButtonElement>(null);
@@ -643,6 +666,7 @@ function AppInner({
                   canManageCategories={store.canManageCategories}
                   onSaveCategory={store.handleSaveItemCategory}
                   onClassifyItem={store.handleClassifyItem}
+                  onStockAllocation={(id, trigger) => openStockAllocation({ kind: 'item', id }, trigger)}
                   onBulkImport={store.handleBulkImport}
                   onDeleteItem={store.handleDeleteItem}
                   salesOrders={salesOrders}
@@ -661,6 +685,7 @@ function AppInner({
                   currentUser={currentUser}
                   onAddWarehouse={store.handleAddWarehouse}
                   onUpdateWarehouse={store.handleUpdateWarehouse}
+                  onStockAllocation={(id, trigger) => openStockAllocation({ kind: 'warehouse', id }, trigger)}
                   language={language}
                 />
               )}
@@ -743,6 +768,10 @@ function AppInner({
                   addAuditLog={addAuditLog}
                   language={language}
                   onAddSO={store.handleAddSO}
+                  savedDraft={store.savedSalesDraft}
+                  recordedOrderIds={recordedOrderIds}
+                  onStockAllocation={openStockAllocation}
+                  onSalesDraftCommand={store.canPersistSalesDraft ? store.handleSalesDraftCommand : undefined}
                   now={now}
                   deliveryFollowUpDays={notificationSettings.deliveryFollowUpDays}
                 />
@@ -935,6 +964,31 @@ function AppInner({
           </motion.div>
         </AnimatePresence>
       </main>
+
+      {allocationDialog && (
+        <StockAllocationDialog
+          key={allocationDialog.scope.kind + ':' + allocationDialog.scope.id}
+          open={allocationContextCurrent && allocationDialog.open}
+          onClose={() => setAllocationDialog(current => current && { ...current, open: false })}
+          onClosed={() => setAllocationDialog(current => current === allocationDialog ? undefined : current)}
+          finalFocus={allocationTrigger}
+          scope={allocationDialog.scope}
+          language={language}
+          inventory={inventory}
+          warehouses={warehouses}
+          stockLevels={stockLevels}
+          batches={batches}
+          orders={canViewAllocationSales ? salesOrders : []}
+          customers={canViewAllocationSales ? customers : []}
+          data={allocationContextCurrent ? store.salesAllocation : undefined}
+          canViewSalesDetails={!!canViewAllocationSales}
+          getEvidence={store.getStockAllocationEvidence}
+          onReservation={allocationContextCurrent && store.canPersistSalesDraft && allocationDialog.scope.kind === 'draft' &&
+            store.savedSalesDraft?.id === allocationDialog.scope.id
+            ? command => store.handleSalesDraftCommand({ kind: 'reservation', command }, crypto.randomUUID())
+            : undefined}
+        />
+      )}
 
       {/* Global Notification Settings Modal */}
       <NotificationSettingsModal

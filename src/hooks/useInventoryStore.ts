@@ -115,6 +115,7 @@ import {
 } from '../persistence/snapshot';
 import {
   SnapshotStorage,
+  SnapshotStorageError,
   createDefaultSnapshotStorage,
   saveCurrentSnapshot
 } from '../persistence/snapshotStorage';
@@ -124,9 +125,15 @@ import {
   validateCategory, validateItemClassification, type CategorySaveResult, type ItemClassification
 } from '../rules/itemCategories';
 import type { RemoteCategoryWriters } from '../lib/remote/types';
+import { hasSalesHold } from '../rules/stockAllocation/salesDrafts';
+import { allocationPolicyKey, readAllocationBalances } from '../rules/stockAllocation/contracts';
+import { projectItemAllocation, projectWarehouseAllocation } from '../rules/stockAllocation/availability';
+import { verifySalesStockEvidence } from '../rules/stockAllocation/positionEvidence';
+import { transactSalesAllocation, type SalesAllocationCommand, type SalesStockEvidence } from '../services/stockAllocationTransactions';
 
 export interface UseInventoryStoreOptions {
   categoryWriters?: RemoteCategoryWriters;
+  salesStockEvidence?: SalesStockEvidence;
   initialSnapshot?: BackupSnapshot | null;
   storage?: SnapshotStorage;
   initialStorageAvailable?: boolean;
@@ -321,6 +328,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const [approvalWorkflow, setApprovalWorkflow] = useState(options?.initialSnapshot?.data.approvalWorkflow);
   const [postingRecords, setPostingRecords] = useState(() => normalizePostingRecords(initData));
+  const [salesAllocation, setSalesAllocation] = useState(initData?.salesAllocation);
+  const canPersistSalesDraft = !readOnlyWorkspace && storageRef.current.kind === 'indexeddb' && can(currentUser, 'createSO');
+  const savedSalesDraft = canPersistSalesDraft
+    ? salesAllocation?.drafts.find(draft => draft.actorId === currentUser.id && draft.status === 'open')
+    : undefined;
   const businessData = useMemo<PersistedStoreData>(
     () => ({
       inventory,
@@ -339,6 +351,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       auditLogs,
       ...(approvalWorkflow ? { approvalWorkflow } : {}),
       ...postingRecords,
+      ...(salesAllocation ? { salesAllocation } : {}),
       ewayBills,
       stockLevels,
       transfers,
@@ -366,6 +379,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       auditLogs,
       approvalWorkflow,
       postingRecords,
+      salesAllocation,
       ewayBills,
       stockLevels,
       transfers,
@@ -938,8 +952,15 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setAdaptiveSettings(nextSettings);
   };
 
+  const saleHoldBlocksWithdrawal = (itemId: string, warehouseId?: string): boolean => {
+    if (!hasSalesHold(businessDataRef.current.salesAllocation, itemId, warehouseId)) return false;
+    notify({ variant: 'error', messageKey: 'stockAllocation.heldStock' });
+    return true;
+  };
+
   const handleUpdateActuals = (orderId: string, actualItems: { itemId: string; actualQty: number; actualRate: number }[]) => {
     if (!checkActionGate('recordConsumption')) return;
+    if (actualItems.some(item => item.actualQty > 0 && saleHoldBlocksWithdrawal(item.itemId))) return;
     const updatedOrders = orders.map(order => {
       if (order.id === orderId) {
         const updatedItems = order.items.map(item => {
@@ -971,6 +992,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleUpdateStock = (itemId: string, newStock: number) => {
     if (!checkActionGate('updateStock')) return;
+    if (newStock < (inventory.find(row => row.id === itemId)?.currentStock ?? 0) && saleHoldBlocksWithdrawal(itemId)) return;
     const item = inventory.find(i => i.id === itemId);
     if (!item) return;
     const diff = newStock - item.currentStock;
@@ -1033,6 +1055,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     if (!checkActionGate('bulkImportItems')) return;
 
     const { itemsToCreate, itemsToUpdate, newCategories, newWarehouses, openingStockMap, duplicatePolicy, fileName, counts } = payload;
+    if (itemsToUpdate.some(item => saleHoldBlocksWithdrawal(item.id)) ||
+        Object.keys(openingStockMap).some(id => saleHoldBlocksWithdrawal(id))) return;
 
     const importedCategories = [...categories];
     for (const name of newCategories) {
@@ -1216,7 +1240,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
   };
 
   const handleDeleteItem = (id: string) => {
-    if (!checkActionGate('deleteItem')) return;
+    if (!checkActionGate('deleteItem') || saleHoldBlocksWithdrawal(id)) return;
     const item = inventory.find(i => i.id === id);
     setInventory(inventory.filter(i => i.id !== id));
     addAuditLog('Delete Item', 'InventoryItem', id, `Item ${item?.name} removed from master list`);
@@ -1303,6 +1327,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddAdjustment = (a: InventoryAdjustment) => {
     if (!checkActionGate('recordStockAdjustment')) return;
+    if (a.quantity < 0 && a.type === 'return' && saleHoldBlocksWithdrawal(a.itemId, a.warehouseId)) return;
     if (a.quantity < 0 && hasRecallWithdrawalConflict(a.itemId, a.warehouseId)) return;
     if (!a.reason || !a.reason.trim()) {
       notify({ variant: 'error', messageKey: 'toast.store.adjustmentReasonRequired' });
@@ -1542,6 +1567,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddSO = (so: SalesOrder) => {
     if (!checkActionGate('createSalesOrder')) return;
+    if (so.items.some(line => saleHoldBlocksWithdrawal(line.itemId))) return;
     for (const item of so.items) {
       const invItem = inventory.find(i => i.id === item.itemId);
       const available = invItem?.currentStock || 0;
@@ -1702,6 +1728,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleAddDeadStockAdjustment = (a: InventoryAdjustment) => {
     if (!checkActionGate('recordStockAdjustment')) return;
+    if (a.quantity < 0 && a.type === 'return' && saleHoldBlocksWithdrawal(a.itemId, a.warehouseId)) return;
     if (a.quantity < 0 && hasRecallWithdrawalConflict(a.itemId, a.warehouseId)) return;
     setAdjustments([a, ...adjustments]);
     setInventory(inventory.map(item => (item.id === a.itemId ? { ...item, currentStock: item.currentStock + a.quantity } : item)));
@@ -1789,7 +1816,8 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     if (!checkActionGate('updateTransferStatus')) return;
     const transfer = transfers.find(row => row.id === transferId);
     if (transfer?.status === 'pending' && status === 'transit' &&
-        hasRecallWithdrawalConflict(transfer.itemId, transfer.sourceWarehouseId)) return;
+        (hasRecallWithdrawalConflict(transfer.itemId, transfer.sourceWarehouseId) ||
+          saleHoldBlocksWithdrawal(transfer.itemId, transfer.sourceWarehouseId))) return;
     setTransfers(prevTransfers =>
       prevTransfers.map(trf => {
         if (trf.id === transferId) {
@@ -1882,6 +1910,7 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setAuditLogs(data.auditLogs);
     setApprovalWorkflow(data.approvalWorkflow);
     setPostingRecords(normalizePostingRecords(data));
+    setSalesAllocation(data.salesAllocation);
     setEwayBills(data.ewayBills);
     setStockLevels(data.stockLevels);
     setTransfers(data.transfers);
@@ -1944,6 +1973,74 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     setStorageAvailable(true);
     lastSavedPayloadRef.current = JSON.stringify(snapshot.data);
     applyPersistedState(snapshot.data, includeProtected);
+  };
+
+  const getStockAllocationEvidence = (itemId: string, warehouseId?: string) => {
+    if (!options?.salesStockEvidence || readOnlyWorkspace) return { status: 'unavailable' } as const;
+    try {
+      const snapshot = getCurrentSnapshot();
+      const evidence = options.salesStockEvidence(snapshot);
+      const item = evidence?.manifest.items.find(row => row.id === itemId);
+      if (!evidence || !item) return { status: 'unavailable' } as const;
+      verifySalesStockEvidence(snapshot.data, evidence, new Set([itemId]));
+      const balances = readAllocationBalances(snapshot.data.salesAllocation?.history.events ?? []);
+      const day = AppClock.getCurrentDateString();
+      const { totals, conflicts } = warehouseId
+        ? projectWarehouseAllocation(evidence, item, warehouseId, day, balances)
+        : projectItemAllocation(evidence, item, day, balances);
+      return { status: 'ready', totals, conflicts, policyKey: allocationPolicyKey(item) } as const;
+    } catch {
+      return { status: 'error' } as const;
+    }
+  };
+
+  const handleSalesDraftCommand = async (command: SalesAllocationCommand, operationId: string): Promise<boolean> => {
+    if (!checkActionGate('createSalesOrder') || !canPersistSalesDraft) return false;
+    if (isSavingRef.current || multiTabConflict) {
+      notify({ variant: 'warning', messageKey: 'backup.persistConflict' });
+      return false;
+    }
+    const source = businessDataRef.current;
+    workspaceWriteRef.current = true;
+    try {
+      if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const current = await storageRef.current.load('current');
+      if ((current?.revision ?? 0) !== revisionRef.current ||
+          ((!current || pendingSaveRef.current || JSON.stringify(source) !== lastSavedPayloadRef.current) &&
+            !await persistCurrentState())) {
+        notify({ variant: 'error', messageKey: 'backup.persistConflict' });
+        return false;
+      }
+      if (businessDataRef.current !== source) return false;
+      const result = await transactSalesAllocation(storageRef.current, {
+        actorId: currentUser.id, operationId, command, expectedRevision: revisionRef.current
+      }, options?.salesStockEvidence);
+      if (result.ok === false) {
+        if (result.error === 'stale') {
+          postingReloadRef.current = true;
+          setMultiTabConflict(true);
+        }
+        notify({ variant: 'error', messageKey: result.error === 'invoiceInvalid' ? 'toast.store.invoiceOutdatedGst'
+          : result.error === 'allocationConflict' ? 'toast.store.saleStockReconcile'
+          : result.error === 'stale' ? 'backup.persistConflict' : 'stockAllocation.draftFailed' });
+        return false;
+      }
+      if (businessDataRef.current !== source) {
+        postingReloadRef.current = true;
+        setMultiTabConflict(true);
+        notify({ variant: 'error', messageKey: 'backup.persistConflict' });
+        return false;
+      }
+      publishCommittedSnapshot(result.snapshot, true);
+      return true;
+    } catch {
+      notify({ variant: 'error', messageKey: 'stockAllocation.draftFailed' });
+      return false;
+    } finally {
+      workspaceWriteRef.current = false;
+      if (pendingSaveRef.current && !postingReloadRef.current) void persistCurrentState();
+    }
   };
 
   const approvalPostEnabled = permitsFixturePosting();
@@ -2051,6 +2148,10 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
       if ('reason' in result) {
         if (result.reason === 'conflict' || result.reason === 'storage_failed') backupFailure(result.reason);
         if (result.reason === 'no_previous') setHasPreviousSnapshot(false);
+        if (result.reason === 'allocation_history') {
+          notify({ variant: 'error', messageKey: 'stockAllocation.historyProtected' });
+          return { ok: false, reason: 'denied' };
+        }
         if (result.reason === 'approval_history') {
           notify({ variant: 'error', messageKey: 'backup.undoApprovalUnavailable' });
           return { ok: false, reason: 'denied' };
@@ -2072,6 +2173,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
   const handleClearSavedData = async (): Promise<ClearSavedDataResult> => {
     if (!checkActionGate('clearSavedData')) return { ok: false, reason: 'denied' };
+    const persisted = await storageRef.current.load('current').catch(() => null);
+    if (businessDataRef.current.salesAllocation?.history.receipts.length || persisted?.data.salesAllocation?.history.receipts.length) {
+      notify({ variant: 'error', messageKey: 'stockAllocation.historyProtected' });
+      return { ok: false, reason: 'denied' };
+    }
 
     try {
       await clearRiskInboxReviews();
@@ -2082,7 +2188,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
 
     try {
       await storageRef.current.clearAll();
-    } catch {
+    } catch (error) {
+      if (error instanceof SnapshotStorageError && error.code === 'protected_history') {
+        notify({ variant: 'error', messageKey: 'stockAllocation.historyProtected' });
+        return { ok: false, reason: 'denied' };
+      }
       // Continue resetting in-memory state even if storage clear fails
     }
 
@@ -2317,6 +2427,11 @@ export function useInventoryStore(options?: UseInventoryStoreOptions) {
     handleReceivePO,
     handleUpdateSOStatus,
     handleAddSO,
+    savedSalesDraft,
+    salesAllocation,
+    getStockAllocationEvidence,
+    canPersistSalesDraft,
+    handleSalesDraftCommand,
     handleAddPayment,
     getWorkspaceInvoiceView,
     handleOpenPaymentReminder,

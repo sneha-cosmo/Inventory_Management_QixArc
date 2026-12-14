@@ -1,3 +1,4 @@
+import { hasSalesHold } from '../rules/stockAllocation/salesDrafts';
 import type { Staff } from '../types';
 import { normalizePostingRecords, type PostingRecords } from '../persistence/postingRecords';
 import { buildSnapshot, deepClone, estimateSnapshotBytes, MAX_SNAPSHOT_BYTES, validateSnapshot, type BackupSnapshot, type PersistedStoreData } from '../persistence/snapshot';
@@ -151,6 +152,11 @@ export function createApprovalEngine(storage: SnapshotStorage, policies: Readonl
           const result = validatePostingResult(policy.planPosting({
             snapshot: deepClone(validated.snapshot), request: deepClone(prior!), operationId: command.commandId, actorId
           }), policy, validated.snapshot);
+          if (request.kind === 'purchase-return' && result.changes.inventory?.some(item =>
+            item.currentStock < (validated.snapshot.data.inventory.find(row => row.id === item.id)?.currentStock ?? 0) &&
+            hasSalesHold(validated.snapshot.data.salesAllocation, item.id))) {
+            throw new ApprovalError('conflict', 'Purchase return would reduce stock held for a sales draft.');
+          }
           event.effectIds = [...result.effectIds];
           changes = result.changes;
         }

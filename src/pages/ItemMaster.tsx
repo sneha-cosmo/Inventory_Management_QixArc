@@ -4,6 +4,7 @@ import {
   Barcode,
   FolderArchive,
   FolderTree,
+  Layers3,
   Pencil,
   Printer,
   Package,
@@ -64,6 +65,7 @@ export default function ItemMasterPage({
   canManageCategories,
   onSaveCategory,
   onClassifyItem,
+  onStockAllocation,
   onBulkImport,
   onDeleteItem,
   salesOrders,
@@ -85,6 +87,7 @@ export default function ItemMasterPage({
   canManageCategories: boolean;
   onSaveCategory: (category: Category, editing: boolean) => Promise<CategorySaveResult>;
   onClassifyItem: (item: InventoryItem, value: ItemClassification) => Promise<CategorySaveResult>;
+  onStockAllocation?: (itemId: string, trigger: HTMLElement) => void;
   onBulkImport: React.ComponentProps<typeof BulkImportModal>['onImportComplete'];
   onDeleteItem: (id: string) => void;
   salesOrders?: ReadonlyArray<SalesOrder>;
@@ -496,6 +499,14 @@ export default function ItemMasterPage({
                             <Barcode className="w-3.5 h-3.5 mr-1" />
                             {t['barcode.actionButton']}
                           </Button>
+                          {onStockAllocation && (
+                            <Button type="button" variant="outline" size="icon"
+                              aria-label={t['stockAllocation.title'] + ' · ' + item.name}
+                              title={t['stockAllocation.title']}
+                              onClick={event => onStockAllocation(item.id, event.currentTarget)}>
+                              <Layers3 size={16} aria-hidden="true" />
+                            </Button>
+                          )}
                           {canManageCategories && (
                             <Button type="button" variant="outline" size="icon" onClick={() => setClassificationItem(item)}
                               aria-label={t['categories.classify'] + ' · ' + item.name} title={t['categories.classify']}>

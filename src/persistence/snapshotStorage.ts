@@ -1,5 +1,6 @@
 import { BackupSnapshot, deepClone } from './snapshot';
 import { matchesApprovalHistory } from '../rules/approvalWorkflow';
+import { matchesSalesAllocation } from '../rules/stockAllocation/salesDrafts';
 import { matchesPostingRecords } from './postingRecords';
 
 export type SnapshotSlotKey = 'current' | 'previous';
@@ -10,7 +11,8 @@ export type StorageErrorCode =
   | 'blocked'
   | 'read_failed'
   | 'write_failed'
-  | 'previous_write_failed';
+  | 'previous_write_failed'
+  | 'protected_history';
 
 export class SnapshotStorageError extends Error {
   public readonly code: StorageErrorCode;
@@ -50,7 +52,8 @@ export function saveCurrentSnapshot(storage: SnapshotStorage, next: BackupSnapsh
   return storage.transactCurrent(current => {
     if ((current?.revision ?? 0) !== expectedRevision ||
         !matchesApprovalHistory(current?.data.approvalWorkflow, next.data.approvalWorkflow) ||
-        !matchesPostingRecords(current?.data, next.data)) {
+        !matchesPostingRecords(current?.data, next.data) ||
+        !matchesSalesAllocation(current?.data.salesAllocation, next.data.salesAllocation)) {
       return { result: false };
     }
     return { result: true, next };
@@ -60,6 +63,12 @@ export function saveCurrentSnapshot(storage: SnapshotStorage, next: BackupSnapsh
 const DB_NAME = 'invpredict';
 const DB_VERSION = 1;
 const STORE_NAME = 'snapshots';
+
+function protectSalesHistory(...snapshots: Array<BackupSnapshot | undefined>): void {
+  if (snapshots.some(snapshot => snapshot?.data.salesAllocation?.history.receipts.length)) {
+    throw new SnapshotStorageError('protected_history', 'Saved sales allocation history cannot be cleared.');
+  }
+}
 
 function classifyDomError(err: unknown, fallbackCode: StorageErrorCode): SnapshotStorageError {
   if (err instanceof SnapshotStorageError) return err;
@@ -149,6 +158,7 @@ export class MemorySnapshotStorage implements SnapshotStorage {
     if (!this.available) {
       throw new SnapshotStorageError('unavailable', 'Memory storage marked unavailable');
     }
+    protectSalesHistory(this.store.get('current'), this.store.get('previous'));
     this.store.clear();
   }
 
@@ -373,7 +383,17 @@ export class IndexedDbSnapshotStorage implements SnapshotStorage {
       await new Promise<void>((resolve, reject) => {
         const tx = db!.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
-        store.clear();
+        const current = store.get('current');
+        const previous = store.get('previous');
+        previous.onsuccess = () => {
+          try {
+            protectSalesHistory(current.result as BackupSnapshot | undefined, previous.result as BackupSnapshot | undefined);
+            store.clear();
+          } catch (error) {
+            reject(error);
+            tx.abort();
+          }
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(classifyDomError(tx.error, 'write_failed'));
         tx.onabort = () => reject(classifyDomError(tx.error, 'write_failed'));

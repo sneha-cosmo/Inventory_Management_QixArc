@@ -1,6 +1,7 @@
 import { applyMergePlan, buildSnapshot, MAX_SNAPSHOT_BYTES, estimateSnapshotBytes, planMerge, validateSnapshot,
   type BackupSnapshot, type MergePlan, type PersistedStoreData } from '../persistence/snapshot';
 import { SnapshotStorageError, type SnapshotStorage } from '../persistence/snapshotStorage';
+import { matchesSalesAllocation } from '../rules/stockAllocation/salesDrafts';
 import { matchesPostingRecords } from '../persistence/postingRecords';
 import { matchesApprovalHistory } from '../rules/approvalWorkflow';
 import { createAuditEvent } from '../rules/audit';
@@ -12,13 +13,14 @@ type Failure = { ok: false; reason: 'conflict' | 'storage_failed' };
 export type BackupMergeCommit = Failure |
   { ok: false; reason: 'blocking_errors' | 'nothing_to_add' | 'previous_save_failed'; plan: MergePlan } |
   { ok: true; snapshot: BackupSnapshot; hasPrevious: boolean; plan: MergePlan; addedCount: number };
-export type BackupUndoCommit = Failure | { ok: false; reason: 'no_previous' | 'approval_history' } |
+export type BackupUndoCommit = Failure | { ok: false; reason: 'no_previous' | 'approval_history' | 'allocation_history' } |
   { ok: true; snapshot: BackupSnapshot };
 
 function matchesWorkspace(current: BackupSnapshot | null, expected: BackupSnapshot) {
   return (current?.revision ?? 0) === expected.revision &&
     matchesApprovalHistory(current?.data.approvalWorkflow, expected.data.approvalWorkflow) &&
-    matchesPostingRecords(current?.data, expected.data);
+    matchesPostingRecords(current?.data, expected.data) &&
+    matchesSalesAllocation(current?.data.salesAllocation, expected.data.salesAllocation);
 }
 
 function commitSnapshot(source: BackupSnapshot, data: PersistedStoreData, expected: BackupSnapshot) {
@@ -68,6 +70,9 @@ export async function commitBackupUndo(storage: SnapshotStorage, expected: Backu
     return await storage.transactCurrent<BackupUndoCommit>((current, previous) => {
       if (!matchesWorkspace(current, expected)) return { result: { ok: false, reason: 'conflict' } };
       if (!previous) return { result: { ok: false, reason: 'no_previous' } };
+      if (!matchesSalesAllocation(expected.data.salesAllocation, previous.data.salesAllocation)) {
+        return { result: { ok: false, reason: 'allocation_history' } };
+      }
       if (expected.data.approvalWorkflow?.events.length || previous.data.approvalWorkflow?.events.length) {
         return { result: { ok: false, reason: 'approval_history' } };
       }

@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Scan, Plus, Truck, FileText, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { Scan, Plus, Truck, FileText, CheckCircle2, Layers3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -38,7 +38,7 @@ import {
   Staff,
   Warehouse
 } from '../types';
-import { Language, tText } from '../locales';
+import { Language, LOCALES, tText } from '../locales';
 import { Clock as AppClock } from '../rules/clock';
 import { deliveryFollowUp } from '../rules/derived';
 import { validateSaleQuantity } from '../rules/stock';
@@ -49,6 +49,9 @@ import { useActionGate } from '../hooks/useInventoryStore';
 import { useWedgeScanner } from '../hooks/useWedgeScanner';
 import { resolveItem } from '../rules/scanParsing';
 import { notify } from '../utils/toastBus';
+import type { PersistedSalesDraft, SalesDraftInput } from '../rules/stockAllocation/salesDrafts';
+import type { AllocationScope } from '../rules/stockAllocation/drawerView';
+import type { SalesAllocationCommand } from '../services/stockAllocationTransactions';
 
 export default function SalesPage({
   salesOrders,
@@ -59,6 +62,10 @@ export default function SalesPage({
   onOpenPaymentReminder,
   onAddNewItem,
   onAddSO,
+  savedDraft,
+  recordedOrderIds,
+  onStockAllocation,
+  onSalesDraftCommand,
   addAuditLog,
   language = 'en',
   warehouses,
@@ -85,6 +92,10 @@ export default function SalesPage({
   onOpenPaymentReminder?: (customerId: string, invoiceIds: string[]) => { url: string } | null;
   onAddNewItem?: (barcode: string) => void;
   onAddSO: (so: SalesOrder) => boolean | undefined;
+  savedDraft?: PersistedSalesDraft;
+  recordedOrderIds?: ReadonlySet<string>;
+  onStockAllocation?: (scope: AllocationScope, trigger: HTMLElement) => void;
+  onSalesDraftCommand?: (command: SalesAllocationCommand, operationId: string) => Promise<boolean>;
   addAuditLog?: AuditLogWriter;
   language?: Language;
   warehouses?: Warehouse[];
@@ -100,8 +111,15 @@ export default function SalesPage({
   const effectiveNow = now ?? AppClock.getCurrentDate();
   const [open, setOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
-  const [formData, setFormData] = useState({ customerId: '', itemId: '', quantity: '', rate: '' });
-  const [scannedCart, setScannedCart] = useState<Array<{ itemId: string; quantity: number; rate: number }>>([]);
+  const [formData, setFormData] = useState(() => {
+    const line = savedDraft?.lines.length === 1 ? savedDraft.lines[0] : undefined;
+    return { customerId: savedDraft?.customerId ?? '', itemId: line?.itemId ?? '',
+      quantity: line ? String(line.quantity) : '', rate: line ? String(line.rate) : '' };
+  });
+  const [scannedCart, setScannedCart] = useState<SalesOrder['items']>(() =>
+    savedDraft && savedDraft.lines.length > 1 ? [...savedDraft.lines] : []);
+  const [posting, setPosting] = useState(false);
+  const draftBusy = useRef(false);
 
   const selectedItem = inventory.find(i => i.id === formData.itemId);
   const availableStock = selectedItem ? selectedItem.currentStock : 0;
@@ -142,17 +160,46 @@ export default function SalesPage({
   const soTooltip = createSOGate.reason;
   const shipTooltip = shipOrderGate.reason;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const orderItems = scannedCart.length > 0 ? scannedCart : formData.itemId && formData.rate !== ''
+    ? [{ itemId: formData.itemId, quantity: requestedQty, rate: Number(formData.rate) }] : [];
+  const draftReady = !!formData.customerId && orderItems.length > 0 &&
+    orderItems.every(line => line.quantity > 0 && Number.isFinite(line.quantity) && Number.isFinite(line.rate) && line.rate >= 0);
+
+  const draftInput = (): SalesDraftInput => {
+    const availableLines = [...(savedDraft?.lines ?? [])];
+    return {
+      id: savedDraft?.id ?? crypto.randomUUID(), customerId: formData.customerId,
+      lines: orderItems.map(({ itemId, quantity, rate }) => {
+        const matchIndex = availableLines.findIndex(line => line.itemId === itemId);
+        const existing = matchIndex >= 0 ? availableLines.splice(matchIndex, 1)[0] : undefined;
+        return { id: existing?.id ?? crypto.randomUUID(), itemId, quantity, rate,
+          ...(existing?.warehouseId ? { warehouseId: existing.warehouseId } : {}) };
+      })
+    };
+  };
+
+  const runDraftCommand = async (command: SalesAllocationCommand): Promise<boolean> => {
+    if (draftBusy.current || !onSalesDraftCommand) return false;
+    draftBusy.current = true;
+    setPosting(true);
+    try {
+      return await onSalesDraftCommand(command, crypto.randomUUID());
+    } finally {
+      draftBusy.current = false;
+      setPosting(false);
+    }
+  };
+
+  const resetSaleForm = () => {
+    setScannedCart([]);
+    setFormData({ customerId: '', itemId: '', quantity: '', rate: '' });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!guardAction({ user: currentUser, action: 'createSalesOrder', addAuditLog, language })) return;
     if (!formData.customerId) return;
 
-    const orderItems =
-      scannedCart.length > 0
-        ? scannedCart
-        : formData.itemId
-          ? [{ itemId: formData.itemId, quantity: requestedQty, rate: Number(formData.rate) }]
-          : [];
 
     if (orderItems.length === 0) return;
 
@@ -177,7 +224,9 @@ export default function SalesPage({
     const customer = customers.find(c => c.id === formData.customerId);
     const total = orderItems.reduce((sum, l) => sum + l.quantity * l.rate, 0);
     const soId = `SO-${AppClock.getCurrentDate().getTime()}`;
-    const created = onAddSO({
+    const created = savedDraft && onSalesDraftCommand
+      ? await runDraftCommand({ kind: 'createOrder', draftId: savedDraft.id, draft: draftInput() })
+      : onAddSO({
       id: soId,
       customerId: formData.customerId,
       customerName: customer?.name || 'Walk-in Customer',
@@ -188,8 +237,7 @@ export default function SalesPage({
     });
     if (!created) return;
     setOpen(false);
-    setScannedCart([]);
-    setFormData({ customerId: '', itemId: '', quantity: '', rate: '' });
+    resetSaleForm();
   };
 
   const addItemToScannedCart = (scannedItem: InventoryItem): number => {
@@ -294,6 +342,12 @@ export default function SalesPage({
             </div>
           </div>
         )}
+        {savedDraft && onStockAllocation && (
+          <Button type="button" variant="outline"
+            onClick={event => onStockAllocation({ kind: 'draft', id: savedDraft.id }, event.currentTarget)}>
+            <Layers3 size={16} aria-hidden="true" /> {LOCALES[language]['stockAllocation.manage']}
+          </Button>
+        )}
         {canCreateSO ? (
           <Button onClick={() => setOpen(true)} className="bg-indigo-600 text-white rounded-xl font-bold">
             <Plus className="mr-2 h-4 w-4" /> {language === 'ta' ? 'புதிய விற்பனை ஆணை' : 'New Sales Order'}
@@ -372,6 +426,11 @@ export default function SalesPage({
                       <TableCell>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <Badge className="bg-blue-100 text-blue-700 capitalize">{so.status}</Badge>
+                          {recordedOrderIds?.has(so.id) && (
+                            <Badge variant="outline" className="border-indigo-200 text-indigo-800">
+                              {LOCALES[language]['stockAllocation.recorded']}
+                            </Badge>
+                          )}
                           {followUp.needsFollowUp && followUp.chipLabel && (
                             <Badge className="bg-amber-50 text-amber-900 border border-amber-300 text-[9px] font-bold">
                               {followUp.chipLabel}
@@ -447,6 +506,14 @@ export default function SalesPage({
                             )
                           )}
 
+                          {onStockAllocation && (
+                            <Button type="button" variant="outline" size="icon"
+                              aria-label={LOCALES[language]['stockAllocation.title'] + ' · ' + so.id}
+                              title={LOCALES[language]['stockAllocation.title']}
+                              onClick={event => onStockAllocation({ kind: 'order', id: so.id }, event.currentTarget)}>
+                              <Layers3 size={16} aria-hidden="true" />
+                            </Button>
+                          )}
                           <ViewInvoiceDialog
                             trigger={<Button variant="ghost" size="sm" className="text-indigo-600 font-bold"><FileText className="w-4 h-4 mr-1" /> {language === 'ta' ? 'காண்க' : 'View'}</Button>}
                             invoice={inv}
@@ -481,7 +548,7 @@ export default function SalesPage({
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={value => { if (!draftBusy.current) setOpen(value); }}>
         <DialogContent>
           <form onSubmit={handleSubmit}>
             <DialogHeader><DialogTitle>New Sales Order</DialogTitle></DialogHeader>
@@ -627,15 +694,28 @@ export default function SalesPage({
                 </>
               )}
             </div>
-            <DialogFooter>
+            <DialogFooter className="flex-wrap">
+              {onSalesDraftCommand && (
+                <Button type="button" variant="outline" disabled={posting || !draftReady} onClick={async () => {
+                  if (await runDraftCommand({ kind: 'saveDraft', draft: draftInput() })) setOpen(false);
+                }}>
+                  {LOCALES[language]['stockAllocation.saveDraft']}
+                </Button>
+              )}
+              {savedDraft && onSalesDraftCommand && (
+                <Button type="button" variant="outline" disabled={posting} onClick={async () => {
+                  if (await runDraftCommand({ kind: 'cancelDraft', draftId: savedDraft.id })) {
+                    resetSaleForm();
+                    setOpen(false);
+                  }
+                }}>
+                  {LOCALES[language]['stockAllocation.discardDraft']}
+                </Button>
+              )}
               <Button
                 type="submit"
-                disabled={
-                  scannedCart.length > 0
-                    ? isCartOverStock
-                    : isOverStock || availableStock <= 0
-                }
-                className="w-full bg-indigo-600 text-white font-bold disabled:opacity-50"
+                disabled={posting || (scannedCart.length > 0 ? isCartOverStock : isOverStock || availableStock <= 0)}
+                className="w-full bg-indigo-600 text-white font-bold disabled:opacity-50 sm:w-auto"
               >
                 Create SO & Invoice
               </Button>

@@ -23,6 +23,7 @@ import type { NotificationSettings, UserNotificationState } from '../utils/notif
 import type { TaxSettings } from '../rules/tax';
 import { normalizeCategoryName, validateItemClassification } from '../rules/itemCategories';
 import { matchesApprovalHistory, validateApprovalWorkflow, type ApprovalWorkflowState } from '../rules/approvalWorkflow';
+import { matchesSalesAllocation, validateSalesAllocation, type SalesAllocationData } from '../rules/stockAllocation/salesDrafts';
 import { matchesPostingRecords, normalizePostingRecords, validatePostingRecords, type PostingRecords } from './postingRecords';
 
 export const BACKUP_FORMAT = 'invpredict-backup' as const;
@@ -54,6 +55,7 @@ export interface PersistedStoreData extends Partial<PostingRecords> {
   staff: Staff[];
   auditLogs: AuditLog[];
   approvalWorkflow?: ApprovalWorkflowState;
+  salesAllocation?: SalesAllocationData;
   ewayBills: EwayBill[];
   stockLevels: StockLevel[];
   transfers: StockTransfer[];
@@ -692,6 +694,15 @@ export function validateSnapshot(input: unknown): SnapshotValidationResult {
       }
     }
 
+    const allocationError = validateSalesAllocation(dataObj.salesAllocation);
+    if (allocationError) errors.push(allocationError);
+    else if (isPlainObject(dataObj.salesAllocation) && Array.isArray(dataObj.salesOrders)) {
+      const sales = dataObj.salesOrders;
+      const drafts = (dataObj.salesAllocation as unknown as SalesAllocationData).drafts;
+      if (drafts.some(draft => draft.postedOrderId && !sales.some(row => isPlainObject(row) && row.id === draft.postedOrderId))) {
+        errors.push('Backup stock allocation history refers to a missing posted sale.');
+      }
+    }
     const approvalError = validateApprovalWorkflow(dataObj.approvalWorkflow);
     if (approvalError) errors.push(approvalError);
     else {
@@ -987,6 +998,9 @@ export function planMerge(current: BackupSnapshot, incoming: BackupSnapshot): Me
   const cascadeSkips: MergeCascadeSkip[] = [];
   const warnings: string[] = [];
   const blockingErrors: string[] = [];
+  if (!matchesSalesAllocation(cur.salesAllocation, inc.salesAllocation)) {
+    blockingErrors.push('Backup sales draft or allocation history differs. A merge would separate it from its stock or sales records.');
+  }
   if (!matchesPostingRecords(cur, inc)) {
     blockingErrors.push('Backup posting records differ. Adding records could split a financial or stock posting from its history.');
   }
